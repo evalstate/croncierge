@@ -1,8 +1,9 @@
-"""Watch a real MCP callback cross two loopback servers. Run with uv run demo.py."""
+"""Watch a real MCP callback cross two loopback servers. Run with uv run croncierge dev demo."""
 
 import argparse
 import asyncio
 import json
+import logging
 import os
 import secrets
 import signal
@@ -10,6 +11,7 @@ import socket
 import sys
 import tempfile
 import webbrowser
+from collections import deque
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,14 +22,21 @@ import uvicorn
 from fastmcp import Client
 from starlette.applications import Starlette
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.responses import FileResponse, HTMLResponse, Response, StreamingResponse
+from starlette.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+    StreamingResponse,
+)
 from starlette.routing import Route
 
-from examples.worker import run
+from examples.worker import Conflict, Worker, connected
 
+logger = logging.getLogger(__name__)
 EXAMPLES = Path(__file__).resolve().parent / "examples"
 LOCAL = "127.0.0.1"
-NOTE = "Review the smoke test results for release 2.8."
 
 
 def loopback(value: str) -> str:
@@ -87,16 +96,13 @@ async def process(args: list[str], *, token: str | None = None):
 
 
 class Desk:
-    """A local observer. Only the worker talks to both MCP servers."""
+    """Expose a bounded activity log and the demo's own two schedule slots."""
 
-    def __init__(self, scheduler, inbox, token, args):
-        self.scheduler = scheduler
-        self.inbox = inbox
-        self.token = token
+    def __init__(self, scheduler, inbox, args):
         self.args = args
-        self.cancel = asyncio.Event()
-        self.task = None
-        self.trace = []
+        self.worker: Worker
+        self.trace: deque[dict] = deque(maxlen=100)
+        self.sequence = 0
         self.changed = asyncio.Event()
         self.report(
             "ready",
@@ -105,15 +111,16 @@ class Desk:
             seconds=args.delay,
             note=args.note,
         )
+        self.ready = self.trace[0]
 
     def report(self, stage, **data):
+        self.sequence += 1
         record = {
             "stage": stage,
+            "id": self.sequence,
             "at": datetime.now(UTC).isoformat(timespec="milliseconds"),
             **data,
         }
-        if stage == "start":
-            self.trace = self.trace[:1]
         self.trace.append(record)
         self.changed.set()
         self.changed = asyncio.Event()
@@ -125,33 +132,26 @@ class Desk:
                 flush=True,
             )
 
-    async def execute(self, note, seconds):
-        self.cancel.clear()
-        self.report("start", note=note, seconds=seconds)
-        try:
-            await run(
-                self.scheduler["url"],
-                self.inbox["url"],
-                self.token,
-                self.args.output,
-                note,
-                seconds,
-                self.cancel,
-                self.report,
-            )
-        except Exception as exc:
-            cause = exc
-            while isinstance(cause, BaseExceptionGroup):
-                cause = cause.exceptions[0]
-            self.report("failed", reason=str(cause) or type(cause).__name__)
-            if self.args.once:
-                raise
-
     async def stream(self, request):
         async def updates():
             while True:
                 changed = self.changed
-                yield "data: " + json.dumps(self.trace) + "\n\n"
+                records = list(self.trace)
+                if records[0]["stage"] != "ready":
+                    records.insert(0, self.ready)
+                records.append(
+                    {
+                        "stage": "state",
+                        "schedules": {
+                            k: s.model_dump(mode="json")
+                            for k, s in self.worker.active.items()
+                        },
+                        "interval": self.worker.ping_seconds,
+                        "pings": self.worker.pings,
+                        "disconnected": self.worker.disconnected,
+                    }
+                )
+                yield "data: " + json.dumps(records) + "\n\n"
                 await changed.wait()
 
         return StreamingResponse(
@@ -163,40 +163,87 @@ class Desk:
     async def command(self, request):
         if request.headers.get("origin") != str(request.base_url).rstrip("/"):
             return Response(status_code=403)
-        if self.task and self.trace[-1]["stage"] in {"saved", "cancelled", "failed"}:
-            await self.task
-        busy = self.task is not None and not self.task.done()
-        if request.method == "DELETE":
-            if not busy or self.trace[-1]["stage"] != "exit":
-                return Response(status_code=409)
-            self.cancel.set()
+        if self.worker.disconnected:
+            return PlainTextResponse(
+                "The worker disconnected. Restart the demo.", status_code=503
+            )
+        if request.url.path == "/schedules":
+            data = None
         else:
-            if request.headers.get("content-type") != "application/json":
+            if (
+                request.headers.get("content-type", "").split(";")[0]
+                != "application/json"
+            ):
                 return Response(status_code=415)
             try:
                 data = await request.json()
-                note, seconds = data["note"], data["seconds"]
-            except (ValueError, TypeError, KeyError):
+            except ValueError:
                 return Response(status_code=400)
-            if not isinstance(note, str) or not note.strip() or len(note) > 240:
+            if not isinstance(data, dict) or data.get("kind", "wake") not in (
+                "wake",
+                "ping",
+            ):
                 return Response(status_code=400)
-            if type(seconds) is not int or not 2 <= seconds <= 120:
+        try:
+            async with self.worker.lock:
+                if data is None:
+                    return JSONResponse(await self.worker.inspect())
+                return await self._control(request.method, data)
+        except Conflict as exc:
+            return PlainTextResponse(str(exc), status_code=409)
+        except Exception as exc:
+            logger.exception("Demo command failed")
+            reason = str(exc) or type(exc).__name__
+            self.report("failed", reason=reason)
+            return PlainTextResponse(reason, status_code=502)
+
+    async def _control(self, method: str, data: dict):
+        kind = data.get("kind", "wake")
+        if method == "POST":
+            note = data.get("note", "")
+            seconds = data.get("seconds", self.args.delay)
+            if (
+                set(data) - {"kind", "note", "seconds"}
+                or not isinstance(note, str)
+                or len(note) > 240
+                or type(seconds) is not int
+                or not 2 <= seconds <= 120
+                or (kind == "ping" and "seconds" in data)
+            ):
+                return PlainTextResponse(
+                    "Use a wake-up delay of 2 to 120 seconds and a note up to 240 characters.",
+                    status_code=400,
+                )
+            await self.worker.create(kind, note, seconds)
+        else:
+            schedule_id = data.get("schedule_id")
+            if not isinstance(schedule_id, str) or not schedule_id:
                 return Response(status_code=400)
-            if self.task is not None and not self.task.done():
-                return Response(status_code=409)
-            self.task = asyncio.create_task(self.execute(note, seconds))
+            if method == "DELETE":
+                if set(data) - {"kind", "schedule_id"}:
+                    return Response(status_code=400)
+                action = "cancel"
+            else:
+                action = data.get("action")
+                allowed = ("pause", "resume") if kind == "ping" else ("snooze",)
+                if (
+                    set(data) - {"kind", "action", "schedule_id"}
+                    or action not in allowed
+                ):
+                    return Response(status_code=400)
+            await self.worker.change(kind, action, schedule_id)
         return Response(status_code=202)
 
 
 async def viewer(desk):
-    async def bell(request):
-        return FileResponse(EXAMPLES / "bell.svg", media_type="image/svg+xml")
+    async def asset(request):
+        return FileResponse(EXAMPLES / request.url.path.removeprefix("/"))
 
     async def index(request):
         return HTMLResponse(
             (EXAMPLES / "viewer.html").read_text(encoding="utf-8"),
             headers={
-                "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+                "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
                 "Cache-Control": "no-store",
             },
         )
@@ -204,9 +251,12 @@ async def viewer(desk):
     app = Starlette(
         routes=[
             Route("/", index),
-            Route("/bell.svg", bell),
+            Route("/bell.svg", asset),
+            Route("/viewer.js", asset),
+            Route("/viewer.css", asset),
             Route("/trace", desk.stream),
-            Route("/call", desk.command, methods=["POST", "DELETE"]),
+            Route("/call", desk.command, methods=["POST", "PATCH", "DELETE"]),
+            Route("/schedules", desk.command, methods=["POST"]),
         ]
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[LOCAL])
@@ -225,12 +275,7 @@ async def viewer(desk):
         )
         if not desk.args.no_open:
             asyncio.get_running_loop().run_in_executor(None, webbrowser.open, url)
-        try:
-            await runner.serve(sockets=[sock])
-        finally:
-            if desk.task and not desk.task.done():
-                desk.task.cancel()
-                await asyncio.gather(desk.task, return_exceptions=True)
+        await runner.serve(sockets=[sock])
 
 
 async def main():
@@ -247,7 +292,7 @@ async def main():
         "--once", action="store_true", help="Run once, print JSON Lines and exit."
     )
     parser.add_argument(
-        "--note", default=NOTE, help="A short note to pass through the callback."
+        "--note", default="", help="A short note to pass through the callback."
     )
     parser.add_argument(
         "--delay", type=int, default=8, help="Delay in seconds, from 2 to 120."
@@ -259,16 +304,15 @@ async def main():
         help="Local receipt directory.",
     )
     args = parser.parse_args()
-    if not 2 <= args.delay <= 120 or not args.note.strip() or len(args.note) > 240:
-        parser.error(
-            "Use a delay of 2 to 120 seconds and a note of 1 to 240 characters."
-        )
+    if not 2 <= args.delay <= 120 or len(args.note) > 240:
+        parser.error("Use a delay of 2 to 120 seconds and a note up to 240 characters.")
     args.output = args.output.resolve()
     if not args.once:
         print("Connecting to Croncierge and starting a local review inbox…", flush=True)
     os.environ["NO_PROXY"] = "127.0.0.1,localhost,::1"
     with tempfile.TemporaryDirectory() as tmp:
         async with AsyncExitStack() as stack:
+            scheduler: dict
             if args.url:
                 async with httpx2.AsyncClient(trust_env=False) as http:
                     status = (await http.post(args.url, json={})).status_code
@@ -305,11 +349,22 @@ async def main():
                     inbox["url"],
                     flush=True,
                 )
-            desk = Desk(scheduler, inbox, token, args)
-            if args.once:
-                await desk.execute(args.note, args.delay)
-            else:
-                await viewer(desk)
+            desk = Desk(scheduler, inbox, args)
+            async with connected(
+                scheduler["url"], inbox["url"], token, args.output, desk.report
+            ) as worker:
+                desk.worker = worker
+                if args.once:
+                    async with asyncio.timeout(args.delay + 45):
+                        async with worker.lock:
+                            await worker.create("wake", args.note, args.delay)
+                        await worker.delivered.wait()
+                        if worker.disconnected:
+                            raise RuntimeError(
+                                "Lost the worker before verifying the callback."
+                            )
+                else:
+                    await viewer(desk)
 
 
 if __name__ == "__main__":

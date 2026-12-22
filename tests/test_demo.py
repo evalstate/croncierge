@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -109,7 +109,8 @@ async def test_viewer_cancels_a_pending_call_on_the_actual_scheduler(viewer, tmp
     assert (await viewer.post("/call", json=params)).status_code == 202
     trace = await wait_for(viewer, "exit")
     assert (await viewer.post("/call", json=params)).status_code == 409
-    assert (await viewer.delete("/call")).status_code == 202
+    current = {"schedule_id": trace["exit"]["receipt"]["schedule"]["id"]}
+    assert (await viewer.request("DELETE", "/call", json=current)).status_code == 202
     cancelled = await wait_for(viewer, "cancelled")
     assert (
         cancelled["cancelled"]["schedule_id"]
@@ -117,6 +118,52 @@ async def test_viewer_cancels_a_pending_call_on_the_actual_scheduler(viewer, tmp
     )
     assert "received" not in cancelled and "saved" not in cancelled
     assert not list(tmp_path.rglob("*.json"))
+
+
+async def test_viewer_is_scoped_to_its_own_schedules_and_plan(viewer):
+    assert (
+        await viewer.post("/schedules", headers={"Origin": "https://other.example"})
+    ).status_code == 403
+    for invalid in (
+        {"kind": "ping", "seconds": 1},
+        {"kind": "other"},
+        {"kind": "wake", "url": "https://other.example"},
+        {"note": "a" * 241},
+        {"seconds": True},
+        ["wake"],
+    ):
+        assert (await viewer.post("/call", json=invalid)).status_code == 400
+    assert (await viewer.post("/call", content=b"{}")).status_code == 415
+    assert (await viewer.post("/call", json={"kind": "ping"})).status_code == 202
+    trace = await wait_for(viewer, "exit")
+    schedule = trace["exit"]["receipt"]["schedule"]
+    assert trace["state"]["interval"] == 5
+    assert schedule["rule"]["interval_seconds"] == 5
+    assert datetime.fromisoformat(schedule["rule"]["until"]) <= (
+        datetime.fromisoformat(trace["exit"]["at"]) + timedelta(minutes=5)
+    )
+    current = {"kind": "ping", "schedule_id": schedule["id"]}
+    assert (
+        await viewer.patch("/call", json={**current, "action": "snooze"})
+    ).status_code == 400
+    assert (
+        await viewer.patch("/call", json={**current, "action": "pause"})
+    ).status_code == 202
+    listing = (await viewer.post("/schedules")).json()
+    [paused] = listing["schedules"]
+    assert paused["paused"] and paused["id"] == schedule["id"]
+    assert listing["request"] == {"topic": trace["listening"]["topic"]}
+    assert (await viewer.request("DELETE", "/call", json=current)).status_code == 202
+
+    # An old tab must not be able to cancel a replacement ping.
+    assert (await viewer.post("/call", json={"kind": "ping"})).status_code == 202
+    assert (await viewer.request("DELETE", "/call", json=current)).status_code == 409
+    assert (
+        await viewer.request("DELETE", "/call", json={"kind": "ping"})
+    ).status_code == 400
+    [replacement] = (await viewer.post("/schedules")).json()["schedules"]
+    assert replacement["id"] != schedule["id"]
+    assert not replacement["paused"]
 
 
 @pytest.fixture
@@ -137,55 +184,117 @@ async def test_chrome_shows_a_real_receipt_and_cancels_at_phone_width(
         errors = []
         page.on("pageerror", errors.append)
         await page.goto(str(viewer.base_url))
-        await chrome.expect(page.get_by_text("Live on localhost")).to_be_visible()
-        await chrome.expect(
-            page.get_by_text("Both servers are listening")
-        ).to_be_visible()
+        expect = chrome.expect
+        await expect(page.locator("#connection.live")).to_have_text(
+            re.compile(r"127\.0\.0\.1:\d+")
+        )
+        await expect(page.get_by_text("Subscribed to schedule.fired")).to_be_visible()
         assert await page.locator("aside img").evaluate("img => img.naturalWidth > 0")
 
         async def inspect(stage):
-            row = page.locator(f"details[data-stage='{stage}']")
+            row = page.locator(f"details[data-stage='{stage}']").last
             await row.locator("summary").click()
             raw = row.locator("pre")
-            await chrome.expect(raw).to_be_visible()
+            await expect(raw).to_be_visible()
             return json.loads(await raw.inner_text())
 
         note = "Review <build 284> & compare staging metrics."
         await page.get_by_label("Note for the worker").fill(note)
-        await page.get_by_label("Call back in").fill("12")
-        await page.get_by_role("button", name="Schedule a callback").click()
-        await chrome.expect(page.locator("#status")).to_have_text(
-            "The caller has exited", timeout=30000
-        )
-        assert await page.locator("#countdown").inner_text()
+        await page.get_by_label("Call back in").select_option("10")
+        await page.get_by_role("button", name="Wake me in 10s").click()
+        await expect(page.locator("#wakeStatus")).to_be_visible(timeout=30000)
+        assert await page.locator("#wakeTime").inner_text()
         exited = await inspect("exit")
         assert exited["code"] == 0
         schedule = exited["receipt"]["schedule"]
         assert schedule["note"] == note
-        assert await page.get_by_text("Push stream opened").is_visible()
 
         # Reloading the observer should reattach to the same worker.
         await page.reload()
-        await chrome.expect(page.locator("#proof")).to_be_visible(timeout=35000)
-        await chrome.expect(page.locator("#memo")).to_have_text(note)
+        await expect(page.locator("#wakeStatus")).to_be_visible()
+        await expect(page.locator("#proof")).to_be_visible(timeout=35000)
+        await expect(page.locator("#memo")).to_have_text(note)
         received = await inspect("received")
         assert received["event"]["data"]["schedule_id"] == schedule["id"]
         assert datetime.fromisoformat(exited["at"]) < datetime.fromisoformat(
             received["at"]
         )
         [receipt] = (tmp_path / ".croncierge" / "demo").glob("*.json")
-        assert await page.locator("#path").get_attribute("title") == str(receipt)
+        assert await page.locator("#copy").get_attribute("title") == str(receipt)
         assert json.loads(receipt.read_text()) == received["event"]
 
-        await page.set_viewport_size({"width": 390, "height": 844})
+        await page.get_by_role("button", name="Details").click()
+        await expect(
+            page.get_by_text("record_callback", exact=True)
+        ).to_be_in_viewport()
+        await expect(page.locator("details[data-stage=received] pre")).to_be_visible()
+        await page.get_by_role("button", name="Summary").click()
+        await page.set_viewport_size({"width": 375, "height": 740})
         assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        await page.get_by_label("Call back in").fill("30")
-        await page.get_by_role("button", name="Schedule another call").click()
-        await page.get_by_role("button", name="Cancel this call").click()
-        await chrome.expect(
-            page.get_by_text("Cancelled before delivery")
-        ).to_be_visible()
-        await chrome.expect(page.locator("#proof")).to_be_hidden()
+        await page.get_by_label("Call back in").select_option("30")
+        await page.get_by_role("button", name="Wake me in 30s").click()
+        await expect(page.locator("#wakeStatus")).to_be_visible(timeout=30000)
+        before = (await inspect("exit"))["receipt"]["schedule"]
+        await page.get_by_role("button", name="Snooze for 10 more seconds").click()
+        after = (await inspect("updated"))["receipt"]["schedule"]
+        assert after["id"] == before["id"]
+        assert datetime.fromisoformat(after["next_at"]) == datetime.fromisoformat(
+            before["next_at"]
+        ) + timedelta(seconds=10)
+        await page.get_by_role("button", name="Cancel").click()
+        await expect(page.get_by_text("Wake-up cancelled")).to_be_visible()
         assert list(receipt.parent.glob("*.json")) == [receipt]
+        assert not errors
+        await browser.close()
+
+
+async def test_chrome_overlapping_wake_and_pings_share_a_live_worker(
+    chrome, viewer, tmp_path
+):
+    async with chrome.async_playwright() as driver:
+        browser = await driver.chromium.launch(channel="chrome")
+        context = await browser.new_context(viewport={"width": 1150, "height": 810})
+        page = await context.new_page()
+        other = await context.new_page()
+        errors = []
+        for tab in (page, other):
+            tab.on("pageerror", errors.append)
+            await tab.goto(str(viewer.base_url))
+        expect = chrome.expect
+        await other.get_by_label("Note for the worker").fill("Check deployment.")
+        await other.get_by_role("button", name="Ping every 5s").click()
+        await expect(page.locator("#pingStatus")).to_be_visible(timeout=30000)
+        await other.close()
+        await page.get_by_label("Note for the worker").fill("Review metrics.")
+        await page.get_by_label("Call back in").select_option("10")
+        await page.get_by_role("button", name="Wake me in 10s").click()
+        await expect(page.get_by_text("Ping 1 received")).to_be_visible(timeout=30000)
+        await expect(page.get_by_text("Saved to inbox")).to_be_in_viewport()
+        await page.get_by_role("button", name="Pause").click()
+        await page.get_by_role("button", name="View schedules").click()
+        dialog = page.get_by_role("dialog")
+        await expect(dialog).to_contain_text("Paused")
+        await expect(dialog).to_contain_text("Wake-up call")
+        await page.get_by_role("button", name="Refresh").click()
+        await page.keyboard.press("Escape")
+        await expect(dialog).to_be_hidden()
+        await expect(page.locator("#memo")).to_have_text(
+            "Review metrics.", timeout=30000
+        )
+        # The second ping deadline passed with the schedule paused.
+        await expect(page.get_by_text("Ping 2 received")).to_have_count(0)
+        await page.get_by_role("button", name="Resume").click()
+        await expect(page.get_by_text("Ping 2 received")).to_be_visible(timeout=18000)
+        await page.get_by_role("button", name="Stop").click()
+        await expect(page.locator("#ping")).to_be_visible()
+        await page.get_by_role("button", name="View schedules").click()
+        await expect(dialog).to_contain_text("No schedules")
+        records = [
+            json.loads(p.read_text())
+            for p in (tmp_path / ".croncierge" / "demo").glob("*.json")
+        ]
+        assert len(records) == len({r["eventId"] for r in records}) == 3
+        pings = [r["data"] for r in records if r["data"]["note"] == "Check deployment."]
+        assert len(pings) == 2 and pings[0]["schedule_id"] == pings[1]["schedule_id"]
         assert not errors
         await browser.close()
