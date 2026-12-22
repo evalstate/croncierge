@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import httpx
+import httpx2
 import uvicorn
 from fastmcp import Client
 from starlette.applications import Starlette
@@ -270,7 +270,7 @@ async def main():
     with tempfile.TemporaryDirectory() as tmp:
         async with AsyncExitStack() as stack:
             if args.url:
-                async with httpx.AsyncClient(trust_env=False) as http:
+                async with httpx2.AsyncClient(trust_env=False) as http:
                     status = (await http.post(args.url, json={})).status_code
                 async with Client(
                     args.url, auth=os.getenv("CRONCIERGE_TOKEN")
