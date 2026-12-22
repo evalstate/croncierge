@@ -3,18 +3,18 @@
   "theme": "almond",
   "version": 2,
   "name": "Croncierge",
-  "description": "Schedule wake-up calls for AI agents with FastMCP and MCP Events.",
+  "description": "Schedule one-time and recurring callbacks over MCP Events.",
   "colors": {
-    "primary": "#12634F",
-    "light": "#83E1C1",
-    "dark": "#298774"
+    "primary": "#394BC0",
+    "light": "#AAB8FF",
+    "dark": "#5668CF"
   },
   "favicon": "/images/favicon.svg",
   "navigation": {
     "groups": [
       {
         "group": "Get started",
-        "icon": "bell-concierge",
+        "icon": "house",
         "pages": [
           "welcome",
           "quickstart"
@@ -59,8 +59,8 @@
   "styling": {
     "codeblocks": {
       "theme": {
-        "light": "snazzy-light",
-        "dark": "dark-plus"
+        "light": "github-light-default",
+        "dark": "github-dark-default"
       }
     }
   },
@@ -70,10 +70,9 @@
   },
   "background": {
     "color": {
-      "light": "#FFFEFB",
-      "dark": "#102B27"
-    },
-    "decoration": "gradient"
+      "light": "#FFFFFF",
+      "dark": "#171932"
+    }
   },
   "logo": {
     "light": "/images/wordmark-light.svg",

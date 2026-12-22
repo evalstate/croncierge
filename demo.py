@@ -244,8 +244,16 @@ class Desk:
 
 
 async def viewer(desk):
+    docs = EXAMPLES.parent / "docs"
+    assets = {
+        "/favicon.svg": docs / "images" / "favicon.svg",
+        "/daybreak.js": docs / "daybreak.js",
+        "/viewer.js": EXAMPLES / "viewer.js",
+        "/viewer.css": EXAMPLES / "viewer.css",
+    }
+
     async def asset(request):
-        return FileResponse(EXAMPLES / request.url.path.removeprefix("/"))
+        return FileResponse(assets[request.scope["path"]])
 
     async def index(request):
         return HTMLResponse(
@@ -273,9 +281,7 @@ async def viewer(desk):
         lifespan=lifespan,
         routes=[
             Route("/", index),
-            Route("/bell.svg", asset),
-            Route("/viewer.js", asset),
-            Route("/viewer.css", asset),
+            *(Route(path, asset) for path in assets),
             Route("/trace", desk.stream),
             Route("/call", desk.command, methods=["POST", "PATCH", "DELETE"]),
             Route("/schedules", desk.command, methods=["POST"]),

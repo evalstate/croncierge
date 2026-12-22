@@ -1,0 +1,33 @@
+/* Leave the title and navigation on clear paper below the waterline. */
+[data-layout-item="layout"] {
+  --sky: clamp(112px, 12vw, 172px);
+  isolation: isolate;
+  padding-top: calc(var(--sky) - 20px);
+  position: relative;
+}
+[data-layout-item="layout"]:not(:has(> .daybreak))::before {
+  content: "";
+  background: url("/images/daybreak.png") 66.5% top / cover no-repeat;
+}
+[data-layout-item="layout"]::before,
+.daybreak {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  pointer-events: none;
+  width: 100%;
+  height: var(--sky);
+  image-rendering: pixelated;
+  border-radius: inherit;
+}
+[data-layout-item="eyebrow"] {
+  display: none;
+}
+[data-layout-item="page-title"] {
+  text-wrap: balance;
+  color: light-dark(#171d42, #f6f7ff);
+  letter-spacing: -0.035em;
+}
+[data-layout-item="sidebar-item"][aria-current="page"] {
+  background-color: light-dark(#e6ebff, #273254);
+}

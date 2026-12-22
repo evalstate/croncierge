@@ -70,7 +70,7 @@ async def test_demo_connects_independent_processes_and_verifies_saved_event(
     page = await viewer.get("/")
     assert page.status_code == 200
     assert (
-        (await viewer.get("/bell.svg"))
+        (await viewer.get("/favicon.svg"))
         .headers["content-type"]
         .startswith("image/svg+xml")
     )
@@ -182,6 +182,50 @@ def chrome():
         "playwright.async_api",
         reason="Run with uv run --group browser pytest to include Chrome.",
     )
+
+
+async def test_demo_landscape_respects_motion_preferences(chrome, viewer):
+    async with chrome.async_playwright() as driver:
+        browser = await driver.chromium.launch(channel="chrome")
+        page = await browser.new_page(
+            color_scheme="dark",
+            reduced_motion="reduce",
+            viewport={"width": 360, "height": 780},
+        )
+        await page.clock.install()
+        await page.goto(str(viewer.base_url))
+        await chrome.expect(page.locator("#connection.live")).to_be_visible()
+        scene = page.locator("canvas.daybreak")
+        await chrome.expect(scene).to_have_attribute("aria-hidden", "true")
+
+        async def frame():
+            await page.clock.fast_forward(1500)
+            return await scene.evaluate("canvas => canvas.toDataURL()")
+
+        async def change_motion(preference):
+            # Chromium dispatches the media query change after emulate_media returns.
+            await page.evaluate("""() => {
+                window.motionChanged = new Promise(resolve =>
+                    matchMedia("(prefers-reduced-motion: reduce)")
+                        .addEventListener("change", () => resolve(true), {once: true})
+                );
+            }""")
+            await page.emulate_media(reduced_motion=preference)
+            async with asyncio.timeout(5):
+                await page.evaluate("window.motionChanged")
+
+        await chrome.expect(scene).to_be_visible()
+        still = await frame()
+        assert await frame() == still
+        await change_motion("no-preference")
+        moving = await frame()
+        assert await frame() != moving
+        await change_motion("reduce")
+        assert await frame() == still
+        await chrome.expect(
+            page.get_by_role("button", name="Wake me in 8s")
+        ).to_be_enabled()
+        await browser.close()
 
 
 async def test_chrome_shows_a_real_receipt_and_cancels_at_phone_width(

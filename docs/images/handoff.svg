@@ -1,33 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="816" height="378" viewBox="0 0 816 378" role="img" aria-labelledby="title desc">
-  <title id="title">The release review, from request to callback</title>
-  <desc id="desc">A worker subscribes to releases. At 09:00 the caller creates a schedule and exits. At 09:15 Croncierge sends the callback to the worker.</desc>
-  <rect width="816" height="378" rx="18" fill="#fcf6e8"/>
-  <path d="M0 66V18Q0 0 18 0H798Q816 0 816 18V66Z" fill="#093832"/>
-  <g font-family="Georgia,serif" font-size="25" text-anchor="middle" fill="#fff9ef">
-    <text x="174" y="42">Caller</text>
-    <text x="430" y="42" fill="#ffdc91">Croncierge</text>
-    <text x="686" y="42">Worker</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="704" height="292" viewBox="0 0 704 292" role="img" aria-labelledby="title desc">
+  <title id="title">A callback between two clients</title>
+  <desc id="desc">A worker subscribes to releases. The caller schedules a check at 09:00 and exits. At 09:15 the worker receives the event from Croncierge.</desc>
+  <style>
+    svg { --ink: #1c2347; --soft: #5d6483; --line: #aeb6d5; --blue: #394bc0; --paper: #f5f7ff; }
+    @media (prefers-color-scheme: dark) {
+      svg { --ink: #f2f4ff; --soft: #bac2e5; --line: #687298; --blue: #aebdff; --paper: #282d4b; }
+    }
+    text { fill: var(--ink); text-anchor: middle; font: 19px "Helvetica Neue", Helvetica, Arial, sans-serif; }
+    .actor text { font-size: 22px; font-weight: 600; letter-spacing: -.5px; }
+    .code text { font: 18px "SFMono-Regular", Consolas, monospace; fill: var(--blue); }
+    @media (max-width: 460px) {
+      text { font-size: 24px; }
+      .actor text { font-size: 26px; }
+      .code text { font-size: 22px; }
+    }
+  </style>
+  <rect width="704" height="292" rx="14" fill="var(--paper)"/>
+  <g class="actor">
+    <text x="110" y="41">Caller</text>
+    <text x="362" y="41">Croncierge</text>
+    <text x="612" y="41">Worker</text>
   </g>
-  <path d="M174 66V236M430 66V343M686 66V343" stroke="#8a9f8a" stroke-width="2" stroke-dasharray="4 5"/>
-  <path d="M686 126H438M174 200H422M430 315H678" stroke="#116851" stroke-width="3"/>
-  <path d="m431 126 15-8v16ZM429 200l-15-8v16ZM685 315l-15-8v16Z" fill="#116851"/>
-  <g fill="#116851">
-    <circle cx="686" cy="126" r="6"/>
-    <circle cx="174" cy="200" r="6"/>
-    <circle cx="430" cy="315" r="6"/>
+  <path d="M110 58V192 M362 58V252 M612 58V252" stroke="var(--line)" stroke-width="2" stroke-dasharray="3 6"/>
+  <g fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round">
+    <path d="M612 106H366m10-9-10 9 10 9 M110 160H358m-10-9 10 9-10 9 M362 246H608m-10-9 10 9-10 9"/>
   </g>
-  <g font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="20" text-anchor="middle" fill="#093832">
-    <text x="558" y="110">Listen for releases</text>
-    <text x="302" y="184">Schedule a review</text>
-    <text x="558" y="299" font-family="Menlo,Consolas,monospace" font-size="19">schedule.fired</text>
-    <rect x="105" y="235" width="138" height="36" rx="18" fill="#eadfc8"/>
-    <text x="174" y="259" font-size="18">Caller exits</text>
-    <text x="686" y="354" font-size="18">Review begins</text>
+  <g fill="var(--blue)">
+    <circle cx="612" cy="106" r="6"/>
+    <circle cx="110" cy="160" r="6"/>
   </g>
-  <g font-family="Menlo,Consolas,monospace" font-size="20" fill="#386456">
-    <text x="23" y="206">09:00</text>
-    <text x="23" y="321">09:15</text>
+  <text x="487" y="91">Subscribe</text>
+  <text x="234" y="145">In 15 minutes</text>
+  <text x="110" y="217">Caller exits</text>
+  <g class="code">
+    <text x="53" y="166">09:00</text>
+    <text x="53" y="252">09:15</text>
+    <text x="487" y="230">schedule.fired</text>
   </g>
-  <circle cx="430" cy="251" r="22" fill="#ffdb84" stroke="#ad7120" stroke-width="1.5"/>
-  <path d="M430 236V251L441 255" stroke="#644018" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <path d="M102 246H344" stroke="var(--line)" stroke-width="2" stroke-dasharray="3 6"/>
+  <circle cx="362" cy="246" r="13" fill="#ff604d"/>
+  <path d="M362 238v8h7" fill="none" stroke="white" stroke-width="3"/>
 </svg>
