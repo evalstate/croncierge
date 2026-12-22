@@ -46,8 +46,15 @@ def instant(value: str, timezone: str | None) -> datetime:
 
 def cron_after(expr: str, timezone: str, after: datetime) -> datetime | None:
     try:
-        return next(CronSim(expr, after.astimezone(zone(timezone)))).astimezone(UTC)
-    except (StopIteration, OverflowError):
+        # During the second pass through a repeated hour, CronSim can return
+        # fixed wall times from the first pass. Advance the same iterator until
+        # the instant is strictly in the future. Hourly jobs keep both folds.
+        for local in CronSim(expr, after.astimezone(zone(timezone))):
+            candidate = local.astimezone(UTC)
+            if candidate > after:
+                return candidate
+        return None
+    except OverflowError:
         return None
     except CronSimError as exc:
         raise ValueError(

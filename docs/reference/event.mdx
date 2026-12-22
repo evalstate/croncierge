@@ -43,6 +43,6 @@ FastMCP exposes `event.event_id` and `event.data` in Python. Parse the latter wi
 
 One firing can reach several clients. A retry or resumed stream can also deliver it again to one client. If processing has side effects, persist the event ID with the effect or pass it to a tool that supports idempotent requests. Deduplicating by schedule ID would discard future occurrences.
 
-Croncierge uses best-effort delivery. The standalone timer claims a due schedule in SQLite before publishing the event. A failure between those steps can lose the callback. A [cancellation](/reference/tools#cancel_schedule) after the claim cannot recall it.
+Croncierge uses best-effort delivery. After a restart, the timer picks up overdue schedules that are still in SQLite. It claims a due schedule before publishing the event. A failure between those steps can lose the callback. A [cancellation](/reference/tools#cancel_schedule) after the claim cannot recall it.
 
 A fresh subscription begins at the current position. Reconnect using a saved cursor to request [bounded replay](/subscriptions#reconnect). A truncated stream or a webhook gap means some events may be unavailable. There is no durable backlog of missed alarms.

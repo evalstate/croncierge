@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
@@ -10,6 +11,8 @@ from pathlib import Path
 from typing import Protocol
 
 from .models import Schedule
+
+logger = logging.getLogger(__name__)
 
 
 class Book(Protocol):
@@ -120,7 +123,7 @@ class SQLiteBook:
     def take_due(
         self, now: datetime, started_at: datetime
     ) -> tuple[list[Schedule], datetime | None]:
-        """Claim a bounded batch exactly once. Omit slots missed during downtime."""
+        """Claim each due schedule once, including those overdue at startup."""
         fired = []
         with self._transaction(write=True) as db:
             rows = db.execute(
@@ -131,8 +134,11 @@ class SQLiteBook:
             ).fetchall()
             for (body,) in rows:
                 schedule = Schedule.model_validate_json(body)
-                if schedule.next_at >= started_at:
-                    fired.append(schedule)
+                if schedule.next_at < started_at:
+                    logger.info(
+                        "Recovering overdue schedule %s on startup", schedule.id
+                    )
+                fired.append(schedule)
                 following = schedule.advance(now)
                 if following:
                     self._save(db, following)

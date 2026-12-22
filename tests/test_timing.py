@@ -145,3 +145,19 @@ def test_ancient_cron_anchor_uses_the_current_clock():
 def test_recurrence_stops_at_the_end_of_the_calendar(when, start):
     rule = resolve(when, now=NOW, start=start, timezone="UTC")
     assert rule.after(rule.first) is None
+
+
+def test_daily_cron_during_the_second_one_am_is_strictly_in_the_future():
+    second_hour = datetime(2027, 11, 7, 6, 5, tzinfo=UTC)
+    tomorrow = datetime(2027, 11, 8, 6, 30, tzinfo=UTC)
+    existing = resolve("30 1 * * *", timezone=NY, now=NOW)
+    assert existing.after(second_hour) == tomorrow
+    assert resolve("30 1 * * *", timezone=NY, now=second_hour).first == tomorrow
+
+
+def test_cron_moves_past_every_elapsed_minute_in_a_fold():
+    second_hour = datetime(2027, 11, 7, 6, 5, tzinfo=UTC)
+    rule = resolve("15,30,45 1 * * *", timezone=NY, now=NOW)
+    assert rule.after(second_hour) == datetime(2027, 11, 8, 6, 15, tzinfo=UTC)
+    bounded = resolve("30 1 * * *", timezone=NY, now=NOW, until="2027-11-07T07:00Z")
+    assert bounded.after(second_hour) is None

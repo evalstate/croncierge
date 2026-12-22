@@ -21,7 +21,8 @@ from croncierge import EVENT, AllowedWebhooks, create_server
 from croncierge.webhooks import encrypted_store
 
 
-async def test_signed_lease_survives_renewal_restart_and_retry(tmp_path):
+@pytest.mark.parametrize("overdue", [False, True])
+async def test_signed_lease_survives_renewal_restart_and_retry(tmp_path, overdue):
     secret = new_webhook_secret()
     key = Fernet.generate_key().decode()
     token = "dev-owner"
@@ -96,6 +97,9 @@ async def test_signed_lease_survives_renewal_restart_and_retry(tmp_path):
             if path.is_file():
                 assert secret.encode() not in path.read_bytes()
                 assert token.encode() not in path.read_bytes()
+        if overdue:
+            # The original process is gone before this reminder comes due.
+            await asyncio.sleep(3.1)
         async with serve(app()):
             await completed.wait()
         assert len(received) == 2

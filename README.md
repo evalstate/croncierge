@@ -99,7 +99,7 @@ if __name__ == "__main__":
 
 A connected worker can receive **push** events. An authenticated host with a verified **webhook** can receive callbacks after the original session closes, as long as it keeps its lease current. Hosts can also **poll** with an event cursor. The [subscription guide](docs/subscriptions.mdx) shows how to listen for all callbacks, a single schedule, or one topic.
 
-Croncierge keeps time independently of connected clients. It skips deadlines missed during downtime. A firing can go unheard if nobody is listening. A disconnected agent needs a host that can start a new session.
+Croncierge keeps time independently of connected clients. After a restart, it fires each overdue schedule once. A firing can go unheard if nobody is listening. A disconnected agent needs a host that can start a new session.
 
 The host chooses what happens next. Treat notes and context as untrusted data. Croncierge accepts no per-job destinations or downstream credentials. All clients of one self-hosted server share an agenda. [Protect access](docs/hosting.mdx) before exposing it beyond your machine.
 
