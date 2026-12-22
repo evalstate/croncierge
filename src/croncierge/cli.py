@@ -2,11 +2,12 @@
 
 import argparse
 import os
+from pathlib import Path
 
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 
 from .server import create_server
-from .webhooks import AllowedWebhooks
+from .webhooks import AllowedWebhooks, encrypted_store
 
 
 def main() -> None:
@@ -43,7 +44,17 @@ def main() -> None:
         if token
         else None
     )
-    hooks = AllowedWebhooks(args.webhook_origin) if args.webhook_origin else None
+    hooks = None
+    if args.webhook_origin:
+        key = os.environ.get("CRONCIERGE_WEBHOOK_KEY")
+        if not key:
+            parser.error(
+                "Set CRONCIERGE_WEBHOOK_KEY to a persistent Fernet key for webhook leases."
+            )
+        directory = Path(args.db).expanduser().with_suffix(".webhooks")
+        hooks = AllowedWebhooks(
+            args.webhook_origin, store=encrypted_store(directory, key)
+        )
     server = create_server(args.db, auth=auth, webhooks=hooks)
     if args.stdio:
         server.run(transport="stdio", show_banner=False)

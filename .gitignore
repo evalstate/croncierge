@@ -12,6 +12,7 @@ build/
 !.env.example
 *.db
 *.db-*
+*.webhooks/
 *.sqlite*
 *.pem
 *.key

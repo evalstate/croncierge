@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -28,6 +29,18 @@ def _origin(url: str, *, config: bool = False) -> tuple[str, int]:
     ):
         raise ValueError("Expected an HTTPS origin with no path or credentials.")
     return parts.hostname, parts.port or 443
+
+
+def encrypted_store(directory: Path, key: str):
+    """Keep webhook leases and signing secrets encrypted across restarts."""
+    from cryptography.fernet import Fernet
+    from key_value.aio.stores.filetree import FileTreeStore
+    from key_value.aio.wrappers.encryption import FernetEncryptionWrapper
+
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    return FernetEncryptionWrapper(
+        FileTreeStore(data_directory=directory), fernet=Fernet(key)
+    )
 
 
 class AllowedWebhooks(WebhookDelivery):
