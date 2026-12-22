@@ -1,9 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="216" height="44" viewBox="0 0 216 44" role="img" aria-label="Croncierge">
-  <g transform="translate(-2 1) scale(.68)">
-    <rect width="64" height="64" rx="14" fill="#093832"/>
-    <path fill="#ffcc70" d="M26 9h12v5h-4v4a23 23 0 0 1 21 23H9a23 23 0 0 1 21-23v-4h-4zM6 45h52v6H6z"/>
-    <circle cx="32" cy="32" r="10" fill="#fff7db"/>
-    <path d="m27 29 5 4 6-6" fill="none" stroke="#093832" stroke-width="3.5" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 36" width="180" height="36" role="img" aria-label="Croncierge">
+  <g transform="translate(0 1) scale(1.4)">
+    <path fill="#ff604d" d="M8 2h8v1h2v2h2v2h1v2h1v5H2V9h1V7h1V5h2V3h2z"/>
+    <path fill="#fff" d="M11 5h2v5h4v2h-6z"/>
+    <path fill="#5267d9" d="M0 16h15v2H0zm17 0h7v2h-7zM5 20h4v2H5zm6 0h8v2h-8z"/>
   </g>
-  <text x="50" y="34" font-family="Georgia,'Times New Roman',serif" font-size="36" letter-spacing="-1.4" fill="#ffdc91">Croncierge</text>
+  <text x="42" y="26.5" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="27" font-weight="700" letter-spacing="-1.1" fill="#f6f7ff">Croncierge</text>
 </svg>
