@@ -47,12 +47,14 @@ def test_pause_expired_alarm_can_snooze(book):
     assert book.take_due(snoozed.next_at, NOW) == ([snoozed], None)
 
 
-def test_reopen_skips_missed_slots(book):
+def test_reopen_fires_overdue_alarm_and_coalesces_series_once(book):
     series = book.create(Schedule.create("coffee", "every 1m", now=NOW))
-    book.create(Schedule.create("coffee", "in 20m", now=NOW))
+    alarm = book.create(Schedule.create("coffee", "in 20m", now=NOW))
     later = NOW + timedelta(hours=8)
     reopened = SQLiteBook(book.path)
-    assert reopened.take_due(later, later) == ([], later + timedelta(minutes=1))
+    deadline = later + timedelta(minutes=1)
+    assert reopened.take_due(later, later) == ([series, alarm], deadline)
+    assert SQLiteBook(book.path).take_due(later, later) == ([], deadline)
     assert reopened.list_schedules()[0].id == series.id
     assert len(reopened.list_schedules()) == 1
 
@@ -88,3 +90,14 @@ def test_invalid_snooze_and_payloads():
         s.update(now=NOW, context={"msg": "!" * 16385})
     with pytest.raises(ValueError):
         s.update(now=NOW, topic="https://example.com/")
+
+
+def test_a_late_daily_tick_during_a_clock_fold_does_not_refire(book):
+    before = datetime(2027, 11, 7, 4, tzinfo=UTC)
+    later = datetime(2027, 11, 7, 6, 5, tzinfo=UTC)
+    next_day = datetime(2027, 11, 8, 6, 30, tzinfo=UTC)
+    s = book.create(
+        Schedule.create("daily", "30 1 * * *", timezone="America/New_York", now=before)
+    )
+    assert book.take_due(later, before) == ([s], next_day)
+    assert book.take_due(later, before) == ([], next_day)
