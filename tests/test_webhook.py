@@ -1,6 +1,7 @@
 import asyncio
 from datetime import timedelta
 
+import pytest
 from cryptography.fernet import Fernet
 from fastmcp import Client
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
@@ -10,6 +11,7 @@ from fastmcp_events import (
     subscribe_webhook,
     verify_webhook,
 )
+from fastmcp_events.webhook_delivery import _Failure
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
@@ -100,3 +102,26 @@ async def test_signed_lease_survives_renewal_restart_and_retry(tmp_path):
         assert received[0][0] == received[1][0]
         assert received[0][1]["eventId"] == received[1][1]["eventId"]
         assert received[1][1]["data"]["name"] == "test"
+
+
+@pytest.mark.parametrize(
+    "origins",
+    [
+        [],
+        ["http://example.org"],
+        ["https://example.org/hook"],
+        ["https://example.org?token=x"],
+        ["https://user@example.org"],
+        ["https://example.org:0"],
+    ],
+)
+def test_invalid_origin_configuration_is_rejected(origins):
+    with pytest.raises(ValueError):
+        AllowedWebhooks(origins)
+
+
+async def test_removed_origin_cannot_receive_a_previously_authorized_delivery():
+    hooks = AllowedWebhooks(["https://new.example.org"])
+    with pytest.raises(_Failure) as exc:
+        await hooks._pinned_address("old.example.org", 443)
+    assert exc.value.retry is False

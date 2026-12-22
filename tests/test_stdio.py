@@ -11,7 +11,8 @@ from fastmcp_events import EventsClientExtension, subscribe_events
 from croncierge import EVENT
 
 
-async def test_stdio_new_alarm_preempts_long_wait(tmp_path):
+async def test_stdio_new_alarm_preempts_long_wait(tmp_path, monkeypatch):
+    monkeypatch.delenv("CRONCIERGE_TOKEN", raising=False)
     transport = StdioTransport(
         command=sys.executable,
         args=["-m", "croncierge.cli", "--stdio", "--db", str(tmp_path / "db.sqlite")],
