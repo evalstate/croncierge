@@ -54,3 +54,11 @@ When only reserved capacity remains, the scheduler holds recurring callbacks so 
 A failed payment on an existing Pro subscription starts a 72-hour grace period. If the plan drops to Free, previously accepted alarms still use their reservations. An alarm that fires after a restart counts toward its original UTC month.
 
 An upgrade preserves this month's usage. Eligible schedules resume at their next future time. Croncierge skips elapsed slots and leaves any schedule you paused yourself alone.
+
+## Upgrade from your MCP host
+
+When Stripe is configured, Free accounts see `checkout_tool: "get_checkout_link"` in the `get_account` response. If a schedule exceeds a Free limit, the error suggests an upgrade only when the schedule would fit on Pro. Neither action opens a checkout session.
+
+When the user asks to upgrade, call `get_checkout_link` with `{"cycle": "monthly"}` or `{"cycle": "annual"}`. Share the private URL only with that user. They review the price and approve payment on Stripe. The bearer token stays with the MCP host.
+
+Call `get_account` again to confirm the plan change. If the original scheduling request was rejected, retry it after the upgrade.
