@@ -161,3 +161,30 @@ def test_cron_moves_past_every_elapsed_minute_in_a_fold():
     assert rule.after(second_hour) == datetime(2027, 11, 8, 6, 15, tzinfo=UTC)
     bounded = resolve("30 1 * * *", timezone=NY, now=NOW, until="2027-11-07T07:00Z")
     assert bounded.after(second_hour) is None
+
+
+def test_relative_bounds_share_one_clock_and_include_the_last_slot():
+    rule = resolve("every 5m", now=NOW, until="in 1h")
+    assert rule.first == NOW + timedelta(minutes=5)
+    assert rule.until is not None
+    assert rule.until == NOW + timedelta(hours=1)
+    assert rule.after(NOW + timedelta(minutes=55)) == rule.until
+    assert rule.after(rule.until) is None
+    delayed = resolve("every 5m", now=NOW, start="in 30m", until="in 1h")
+    assert delayed.first == NOW + timedelta(minutes=30)
+    assert delayed.until == rule.until
+
+
+def test_relative_bounds_can_limit_wall_clock_cron():
+    rule = resolve(
+        "*/5 * * * *", now=NOW, timezone="UTC", start="in 8m", until="in 13m"
+    )
+    assert rule.first == NOW + timedelta(minutes=8)
+    assert rule.after(rule.first) == NOW + timedelta(minutes=13)
+    assert rule.after(NOW + timedelta(minutes=13)) is None
+
+
+@pytest.mark.parametrize("bound", ["every 1h", "in 0m", "in 367d"])
+def test_invalid_relative_bounds(bound):
+    with pytest.raises(ValueError):
+        resolve("every 5m", now=NOW, until=bound)

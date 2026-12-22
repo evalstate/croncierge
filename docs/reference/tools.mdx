@@ -27,8 +27,8 @@ Creates a schedule and returns a [receipt](#receipt). Each call creates a new ID
 | `name` | string, required | Display label, 1–160 characters. |
 | `when` | string, required | A [time expression](/schedules), 1–128 characters. |
 | `timezone` | string | IANA zone. Required for cron and local timestamps without offsets. |
-| `start` | string | Inclusive ISO lower bound for a recurrence. Anchors an interval. |
-| `until` | string | Inclusive ISO upper bound for a recurrence. |
+| `start` | string | Inclusive lower bound and interval anchor. Accepts an ISO time or a delay such as `in 10m`. |
+| `until` | string | Inclusive upper bound. Accepts an ISO time or a delay such as `in 1h` from the request. |
 | `topic` | string | Defaults to `default`. Use 1–96 ASCII letters, digits, or underscores. After the first character, `.`, `/`, and `-` are also allowed. |
 | `note` | string | Up to 4,096 characters. Defaults to an empty string. |
 | `context` | object | JSON object up to 16 KiB when serialized. Defaults to an empty object. |
@@ -37,8 +37,9 @@ Keep secrets out of `note` and `context`. Every matching subscriber can receive 
 
 ### Receipt
 
-`create_schedule` and `update_schedule` return two fields.
+`create_schedule` and `update_schedule` return a receipt.
 
+- `now` is the server clock in UTC when it resolved this request. All relative times use that same instant.
 - `schedule` contains `id`, `name`, `topic`, `note`, `context`, `rule`, `next_at`, and `paused`. Keep the server-assigned ID for future edits.
 - `upcoming` lists up to three upcoming timestamps in the specified time zone, or UTC by default. A paused schedule returns an empty list.
 

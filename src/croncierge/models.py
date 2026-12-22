@@ -113,11 +113,7 @@ class Schedule(BaseModel):
         if snooze_until is not None:
             if paused:
                 raise ValueError("Choose pause or snooze.")
-            target = (
-                resolve(snooze_until, now=now).first
-                if snooze_until.lower().startswith("in ")
-                else instant(snooze_until, self.rule.timezone)
-            )
+            target = instant(snooze_until, self.rule.timezone, now=now)
             if target <= now or target < self.next_at:
                 raise ValueError(
                     "Snooze to a future time at or after the next occurrence."
@@ -136,12 +132,13 @@ class Schedule(BaseModel):
 
 
 class Receipt(BaseModel):
+    now: AwareDatetime = Field(default_factory=lambda: datetime.now(UTC))
     schedule: Schedule
     upcoming: list[datetime]
 
     @classmethod
-    def of(cls, schedule: Schedule) -> Receipt:
-        return cls(schedule=schedule, upcoming=schedule.preview())
+    def of(cls, schedule: Schedule, *, now: datetime) -> Receipt:
+        return cls(now=now, schedule=schedule, upcoming=schedule.preview())
 
 
 class Fired(BaseModel):

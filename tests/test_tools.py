@@ -131,7 +131,12 @@ async def test_pause_and_resume_preserve_a_future_deadline(client):
     assert paused["upcoming"] == []
     assert paused["schedule"]["paused"] is True
     assert await listing(client, include_paused=False) == []
-    assert await edit(client, schedule, paused=False) == initial
+    resumed = await edit(client, schedule, paused=False)
+    assert resumed["schedule"] == initial["schedule"]
+    assert resumed["upcoming"] == initial["upcoming"]
+    assert datetime.fromisoformat(resumed["now"]) >= datetime.fromisoformat(
+        initial["now"]
+    )
 
 
 async def test_snooze_replaces_just_the_next_deadline(client):
@@ -210,3 +215,19 @@ async def test_invalid_create_cannot_leave_a_schedule_behind(client, extra):
 async def test_reject_invalid_page_bounds(client, page):
     with pytest.raises(ToolError):
         await listing(client, **page)
+
+
+async def test_receipt_clock_matches_relative_start_end_and_snooze(client):
+    initial = await create(client, when="every 5m", start="in 10m", until="in 1h")
+    now = datetime.fromisoformat(initial["now"])
+    rule = initial["schedule"]["rule"]
+    assert datetime.fromisoformat(rule["first"]) == now + timedelta(minutes=10)
+    assert datetime.fromisoformat(rule["until"]) == now + timedelta(hours=1)
+    result = await client.call_tool(
+        "update_schedule",
+        {"schedule_id": initial["schedule"]["id"], "snooze_until": "in 14m"},
+    )
+    updated = result.structured_content
+    assert datetime.fromisoformat(updated["upcoming"][0]) == datetime.fromisoformat(
+        updated["now"]
+    ) + timedelta(minutes=14)

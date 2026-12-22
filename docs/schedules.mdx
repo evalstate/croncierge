@@ -35,6 +35,8 @@ An alarm must be in the future. Croncierge rejects a local time that falls in a 
 
 ## Fixed intervals
 
+For a check every five minutes for the next hour, pass `when="every 5m"` and `until="in 1h"`. The last check falls exactly on the hour boundary, so you get twelve callbacks. Both `start` and `until` can be delays from the server’s `now`. Adding `start="in 30m"` gives seven checks, from minute 30 through minute 60.
+
 An interval follows a steady cadence. Without `start`, `every 10m` first fires ten minutes from creation. With a future `start`, the first callback is **at** that instant. A past start anchors the cadence to the first aligned time still in the future.
 
 To check a deployment at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the schedule leaves the agenda.
@@ -78,5 +80,7 @@ Keep `schedule.id` from the creation receipt. You can also find it with [`list_s
 | Stop completely | `cancel_schedule` with the ID |
 
 Snoozing a 09:10 callback until 09:17 on a ten-minute schedule gives you a callback at 09:17 and another at 09:20. Snoozing also resumes a paused schedule. If a one-time alarm passes while paused, give it a future snooze time or cancel it.
+
+If a callback has already arrived, create a new one-time alarm with `when="in 10m"` and the same topic to ask again in ten minutes. A delivered one-time alarm has no remaining deadline to edit. A recurring schedule keeps its usual timing.
 
 A cancellation removes future deadlines. The worker can still receive an event that Croncierge had already claimed for delivery.
