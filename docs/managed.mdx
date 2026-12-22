@@ -1,0 +1,52 @@
+---
+title: "Croncierge.ai"
+description: "How the managed preview handles account access, retries, and the monthly firing allowance."
+---
+
+Croncierge.ai runs the same [scheduler](/schedules) for separate accounts. If you have access to a preview deployment, connect your MCP host to the endpoint supplied by its operator and sign in. To try the scheduling tools locally without an account, use the [quickstart](/quickstart).
+
+An agent on one host can set an alarm for a worker on another. Both clients need the same verified account identity. Each receiving host still manages its own [subscription](/subscriptions). The five scheduling tools, filters, and [event payload](/reference/event) work the same way across deployments.
+
+## Retry a request
+
+On the managed service, `create_schedule` accepts an optional `idempotency_key` of 1–128 characters. Choose one key for each intended schedule. If the connection fails before the receipt arrives, repeat the same arguments and key within 24 hours.
+
+```json create_schedule
+{
+  "name": "Review build 284",
+  "when": "in 15m",
+  "topic": "releases",
+  "context": {"build": 284},
+  "idempotency_key": "production/build-284/first-review"
+}
+```
+
+The first successful call returns `created: true`. An identical retry returns `created: false` with the original deadline, even if the alarm has fired or been canceled. Reusing the key for different arguments raises an error. To check whether a schedule is still active, use [`list_schedules`](/reference/tools#list_schedules).
+
+## Count firings
+
+A firing counts once when the scheduler records it. Ten listeners, a webhook retry, and a replay all use the same firing. It still counts when there are no listeners. Deadlines skipped during server downtime use no allowance.
+
+Call `get_account` with `{}` to see your plan and usage. A creation receipt also includes `account` and `projected_firings_this_month`. The projection describes the new schedule before any account limit applies.
+
+| Preview plan | Firings per UTC month | Active schedules | Minimum recurrence |
+| --- | ---: | ---: | ---: |
+| Free | 5,000 | 25 | 10 minutes |
+| Pro | 50,000 | 100 | 1 minute |
+
+A check every ten minutes uses 4,464 firings in a 31-day month. The Free plan would have 536 left for other work. A one-time alarm reserves capacity in the month it will fire. You can store up to four times the active schedule limit, including paused schedules.
+
+## Understand a hold
+
+When only reserved capacity remains, the scheduler holds recurring callbacks so the alarms can still fire. When an account uses its entire allowance, the scheduler stops evaluating its schedules until the next UTC month or an upgrade restores capacity. You can still inspect the agenda and manage your account.
+
+| `get_account` field | What it tells you |
+| --- | --- |
+| `active`, `fired` | Active schedule count and firings used this month |
+| `reserved_alarms`, `recurring_remaining` | Capacity set aside for one-time alarms and capacity available for recurrences |
+| `resets_at` | Start of the next UTC month |
+| `recurring_held_until` | When a capacity hold on recurrences is due to end |
+| `blocked_until` | When the whole account is due to resume after exhaustion |
+| `plan_limited_ids` | Recurring schedules held because they exceed the current plan |
+
+An upgrade preserves this month's usage. Eligible schedules resume at their next future time. Croncierge skips elapsed slots and leaves any schedule you paused yourself alone.

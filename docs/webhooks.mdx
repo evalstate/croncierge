@@ -1,0 +1,100 @@
+---
+title: "Webhook delivery"
+sidebarTitle: "Webhooks"
+description: "Let an authenticated host receive signed callbacks after its MCP connection closes."
+---
+
+A webhook is a delivery method for an [MCP subscription](/subscriptions). A host registers a receiver, proves control of it, and renews the subscription. The agent setting an alarm only supplies the time and the context. It never selects a destination.
+
+If a worker can hold a push connection open, [start there](/subscriptions#listen-with-fastmcp). A webhook is useful when the host can run an HTTPS endpoint and dispatch a new worker on demand.
+
+## Authorize the receiver
+
+First [protect the HTTP server](/hosting#protect-access) with `CRONCIERGE_TOKEN`. Set `CRONCIERGE_WEBHOOK_KEY` to a persistent Fernet key. Generate the key once and save it securely. Croncierge uses it to encrypt subscription records in a directory next to the database.
+
+```bash
+export CRONCIERGE_WEBHOOK_KEY="$(uv run --locked python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+uv run --locked croncierge --db ./data/agenda.db --webhook-origin https://hooks.example.org
+```
+
+Replace `https://hooks.example.org` with the receiver's actual origin. Each `--webhook-origin` authorizes an exact HTTPS host and port. Repeat the flag for more origins. Leave off paths and credentials. The receiver must resolve to a publicly routable address. FastMCP checks the destination when it connects.
+
+In this example, keep `data/agenda.db.webhooks/` and the encryption key across restarts. Losing either means clients may need to subscribe again.
+
+## Verify each request
+
+The host and its receiver share a signing secret. Generate it once with `fastmcp_events.new_webhook_secret()` and provide it to both as `RECEIVER_SECRET`. Keep the server's Fernet key separate.
+
+This minimal Starlette receiver answers verification challenges and displays the IDs of verified events. Save it as `receiver.py` and run `uv run --locked uvicorn receiver:app --port 8090` behind your approved HTTPS origin. Route `POST /events` to it before subscribing.
+
+```python receiver.py
+import os
+
+from fastmcp_events import WebhookVerificationError, verify_webhook
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+secret = os.environ["RECEIVER_SECRET"]
+
+
+async def receive(request):
+    try:
+        message = verify_webhook(secret, request.headers, await request.body())
+    except WebhookVerificationError:
+        return Response(status_code=401)
+    if message.get("type") == "verification":
+        return JSONResponse({"challenge": message["challenge"]})
+    if message.get("type") == "gap":
+        print("Delivery gap. Check the current release.", flush=True)
+    else:
+        print(message["eventId"], flush=True)
+    return Response(status_code=204)
+
+
+app = Starlette(routes=[Route("/events", receive, methods=["POST"])])
+```
+
+Verify the original request bytes before reading any fields. In a real handler, save the event and its ID before acknowledging it. Use the ID to make retries safe. FastMCP 4.2.11 defaults to a ten-minute retry window for transient failures. A successful HTTP response tells the sender that the receiver accepted the event. The host still has to perform the work.
+
+## Register and renew
+
+Run the subscription client with the same `RECEIVER_SECRET` as the receiver and the bearer token for Croncierge. Adjust the URLs to your deployment. This example requests a one-day subscription for the `releases` topic and prints the lease metadata.
+
+```python subscribe.py
+import asyncio
+import os
+
+from fastmcp import Client
+from fastmcp_events import EventsClientExtension, subscribe_webhook
+
+from croncierge import EVENT
+
+
+async def subscribe():
+    async with Client(
+        "http://127.0.0.1:8765/mcp",
+        auth=os.environ["CRONCIERGE_TOKEN"],
+        extensions=[EventsClientExtension()],
+    ) as host:
+        lease = await subscribe_webhook(
+            host,
+            EVENT,
+            {"topic": "releases"},
+            url="https://hooks.example.org/events",
+            secret=os.environ["RECEIVER_SECRET"],
+            cursor=os.getenv("RECEIVER_CURSOR"),
+            ttl_ms=86_400_000,
+        )
+        print(lease.id, lease.refresh_before, lease.cursor, lease.truncated)
+
+
+if __name__ == "__main__":
+    asyncio.run(subscribe())
+```
+
+Save the cursor for the next request. Renew **before the returned `refresh_before`** with the same authenticated principal, event name, arguments, and URL. Pass the saved cursor as `RECEIVER_CURSOR`. FastMCP challenges the receiver during renewal too. For a new subscription, omit the cursor to start from now.
+
+Croncierge allows leases up to 24 hours. A schedule for next month is fine. Its receiving host needs to keep renewing until the alarm fires. If the lease lapses, a cursor can help recover only the events that remain in the [buffer](/reference/event#duplicates-and-gaps).
+
+To stop delivery early, call `unsubscribe_webhook` with the same client, event, arguments, and URL. This leaves the schedules intact.

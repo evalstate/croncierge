@@ -1,0 +1,82 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "almond",
+  "version": 2,
+  "name": "Croncierge",
+  "description": "Schedule wake-up calls for AI agents with FastMCP and MCP Events.",
+  "colors": {
+    "primary": "#12634F",
+    "light": "#83E1C1",
+    "dark": "#123D37"
+  },
+  "favicon": "/images/favicon.svg",
+  "navigation": {
+    "groups": [
+      {
+        "group": "Get started",
+        "icon": "bell-concierge",
+        "pages": [
+          "welcome",
+          "quickstart"
+        ]
+      },
+      {
+        "group": "Use Croncierge",
+        "icon": "clock",
+        "pages": [
+          "schedules",
+          "subscriptions"
+        ]
+      },
+      {
+        "group": "Run a server",
+        "icon": "server",
+        "pages": [
+          "hosting",
+          "webhooks",
+          "managed"
+        ]
+      },
+      {
+        "group": "Reference",
+        "icon": "book",
+        "pages": [
+          "reference/tools",
+          "reference/event"
+        ]
+      }
+    ]
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "GitHub",
+        "icon": "github",
+        "href": "https://github.com/jlowin/croncierge"
+      }
+    ]
+  },
+  "styling": {
+    "codeblocks": {
+      "theme": {
+        "light": "snazzy-light",
+        "dark": "dark-plus"
+      }
+    }
+  },
+  "appearance": {
+    "default": "system",
+    "strict": false
+  },
+  "background": {
+    "color": {
+      "light": "#FFFEFB",
+      "dark": "#102B27"
+    },
+    "decoration": "gradient"
+  },
+  "logo": {
+    "light": "/images/wordmark-light.svg",
+    "dark": "/images/wordmark-dark.svg"
+  }
+}
