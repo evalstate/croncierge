@@ -10,14 +10,12 @@
   </picture>
 </p>
 
-<p align="center"><strong>It’s about time your tools called you back.</strong></p>
+<p align="center"><strong>It’s about time your tools called&nbsp;you&nbsp;back.</strong></p>
 
 <p align="center">
   <a href="docs/quickstart.mdx"><b>Quickstart</b></a> &nbsp; · &nbsp;
-  <a href="docs/schedules.mdx">Schedules</a> &nbsp; · &nbsp;
-  <a href="docs/subscriptions.mdx">Subscriptions</a> &nbsp; · &nbsp;
-  <a href="docs/hosting.mdx">Self-hosting</a> &nbsp; · &nbsp;
-  <a href="https://github.com/jlowin/croncierge/actions/workflows/checks.yml">CI</a>
+  <a href="docs/reference/tools.mdx">Tools</a> &nbsp; · &nbsp;
+  <a href="docs/hosting.mdx">Hosting</a>
 </p>
 
 **Croncierge is a [FastMCP](https://gofastmcp.com/docs/servers/events) server for one-time and recurring callbacks.** Give it a time and the context you’ll need later. When the time comes, Croncierge sends a [`schedule.fired`](docs/reference/event.mdx) event to subscribed MCP clients.
