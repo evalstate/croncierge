@@ -205,11 +205,19 @@ function update() {
   controls();
 }
 
+// A callback that arrives while the page is open rings the largest bell.
+function ring(snapshot) {
+  const last = Math.max(...records.map((row) => row.id));
+  if (snapshot.some((row) => row.stage === "received" && row.id > last))
+    document.dispatchEvent(new Event("ring"));
+}
+
 feed.onmessage = (event) => {
   const snapshot = JSON.parse(event.data);
   state = snapshot.pop();
   const ready = snapshot[0];
-  if (session !== ready.at) {
+  if (session === ready.at) ring(snapshot);
+  else {
     $("seconds").replaceChildren();
     $("log").replaceChildren();
     $("proof").hidden = true;

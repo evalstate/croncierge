@@ -5,9 +5,9 @@
   "name": "Croncierge",
   "description": "Schedule one-time and recurring callbacks over MCP Events.",
   "colors": {
-    "primary": "#394BC0",
-    "light": "#AAB8FF",
-    "dark": "#5668CF"
+    "primary": "#1F55D6",
+    "light": "#8FB6FF",
+    "dark": "#2A62E4"
   },
   "favicon": "/images/favicon.svg",
   "navigation": {
@@ -75,7 +75,7 @@
     }
   },
   "logo": {
-    "light": "/images/wordmark-light.svg",
-    "dark": "/images/wordmark-dark.svg"
+    "light": "/images/wordmark-light.png",
+    "dark": "/images/wordmark-dark.png"
   }
 }

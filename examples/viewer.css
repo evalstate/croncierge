@@ -3,10 +3,10 @@
   --page: light-dark(#fff, #16192f);
   --ink: light-dark(#181e42, #f3f4ff);
   --quiet: light-dark(#5d637e, #afb6d6);
-  --accent: light-dark(#394bc0, #abbaff);
-  --solid: light-dark(#303fba, #abbaff);
+  --accent: light-dark(#1f55d6, #8fb6ff);
+  --solid: light-dark(#1f55d6, #8fb6ff);
   --over-solid: light-dark(#fff, #151936);
-  --sun: #ff604d;
+  --gold: #f7bd14;
   --line: light-dark(#d8ddf1, #383e61);
   --wash: light-dark(#f4f6ff, #222743);
   --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
@@ -24,12 +24,16 @@ body {
   color: var(--ink);
   font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
 }
-.daybreak {
+.bells {
   width: 100%;
   height: clamp(130px, min(21vw, 30svh), 320px);
   display: block;
-  image-rendering: pixelated;
   pointer-events: none;
+}
+@media (prefers-color-scheme: dark) {
+  .bells {
+    --night: 1;
+  }
 }
 h1,
 h2,
@@ -42,11 +46,10 @@ h2 {
   font: 700 24px/1.2 "Helvetica Neue", Helvetica, Arial, sans-serif;
   letter-spacing: -0.045em;
 }
-h1 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 34px;
+h1 img {
+  display: block;
+  width: 206px;
+  height: auto;
 }
 input,
 button,
@@ -101,7 +104,7 @@ summary::before {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--sun);
+  background: var(--gold);
 }
 #connection.live::before {
   background: var(--accent);
@@ -335,8 +338,8 @@ details[data-stage="received"] summary {
   font-weight: 600;
 }
 details[data-stage="received"] summary::before {
-  background: var(--sun);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--sun) 16%, transparent);
+  background: var(--gold);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 16%, transparent);
 }
 pre {
   margin: 0 0 8px 24px;
@@ -435,13 +438,8 @@ dd {
     flex-wrap: wrap;
     gap: 6px;
   }
-  h1 {
-    font-size: 25px;
-    gap: 6px;
-  }
   h1 img {
-    width: 26px;
-    height: 26px;
+    width: 160px;
   }
   h2 {
     font-size: 21px;

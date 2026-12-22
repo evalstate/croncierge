@@ -2,9 +2,9 @@
   <title id="title">A callback between two clients</title>
   <desc id="desc">A worker subscribes to releases. The caller schedules a check at 09:00 and exits. At 09:15 the worker receives the event from Croncierge.</desc>
   <style>
-    svg { --ink: #1c2347; --soft: #5d6483; --line: #aeb6d5; --blue: #394bc0; --paper: #f5f7ff; }
+    svg { --ink: #1c2347; --soft: #5d6483; --line: #aeb6d5; --blue: #1f55d6; --paper: #f5f7ff; }
     @media (prefers-color-scheme: dark) {
-      svg { --ink: #f2f4ff; --soft: #bac2e5; --line: #687298; --blue: #aebdff; --paper: #282d4b; }
+      svg { --ink: #f2f4ff; --soft: #bac2e5; --line: #687298; --blue: #8fb6ff; --paper: #282d4b; }
     }
     text { fill: var(--ink); text-anchor: middle; font: 19px "Helvetica Neue", Helvetica, Arial, sans-serif; }
     .actor text { font-size: 22px; font-weight: 600; letter-spacing: -.5px; }
@@ -38,6 +38,7 @@
     <text x="487" y="230">schedule.fired</text>
   </g>
   <path d="M102 246H344" stroke="var(--line)" stroke-width="2" stroke-dasharray="3 6"/>
-  <circle cx="362" cy="246" r="13" fill="#ff604d"/>
-  <path d="M362 238v8h7" fill="none" stroke="white" stroke-width="3"/>
+  <circle cx="362" cy="246" r="15" fill="#2fcbd1"/>
+  <circle cx="362" cy="246" r="11" fill="#1f5fe6"/>
+  <circle cx="362" cy="246" r="4.2" fill="#f7bd14" stroke="#fff" stroke-width="2"/>
 </svg>

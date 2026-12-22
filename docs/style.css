@@ -1,23 +1,28 @@
-/* Leave the title and navigation on clear paper below the waterline. */
+/* Leave the title and navigation on clear paper below the bells. */
 [data-layout-item="layout"] {
-  --sky: clamp(112px, 12vw, 172px);
+  --desk: clamp(128px, 14vw, 200px);
   isolation: isolate;
-  padding-top: calc(var(--sky) - 20px);
+  padding-top: calc(var(--desk) - 28px);
   position: relative;
 }
-[data-layout-item="layout"]:not(:has(> .daybreak))::before {
+[data-layout-item="layout"]:not(:has(> .bells))::before {
   content: "";
-  background: url("/images/daybreak.png") 66.5% top / cover no-repeat;
+  background: url("/images/bells-still.webp") center top / cover no-repeat;
+}
+.dark [data-layout-item="layout"]:not(:has(> .bells))::before {
+  background-image: url("/images/bells-still-dark.webp");
+}
+.dark .bells {
+  --night: 1;
 }
 [data-layout-item="layout"]::before,
-.daybreak {
+.bells {
   position: absolute;
   z-index: -1;
   inset: 0 0 auto;
   pointer-events: none;
   width: 100%;
-  height: var(--sky);
-  image-rendering: pixelated;
+  height: var(--desk);
   border-radius: inherit;
 }
 [data-layout-item="eyebrow"] {

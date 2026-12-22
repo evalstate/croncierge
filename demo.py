@@ -247,7 +247,9 @@ async def viewer(desk):
     docs = EXAMPLES.parent / "docs"
     assets = {
         "/favicon.svg": docs / "images" / "favicon.svg",
-        "/daybreak.js": docs / "daybreak.js",
+        "/wordmark-light.png": docs / "images" / "wordmark-light.png",
+        "/wordmark-dark.png": docs / "images" / "wordmark-dark.png",
+        "/bells.js": docs / "bells.js",
         "/viewer.js": EXAMPLES / "viewer.js",
         "/viewer.css": EXAMPLES / "viewer.css",
     }

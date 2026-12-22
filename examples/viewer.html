@@ -6,7 +6,7 @@
     <title>Croncierge</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/viewer.css" />
-    <script src="/daybreak.js" defer></script>
+    <script src="/bells.js" defer></script>
     <script src="/viewer.js" defer></script>
   </head>
   <body id="demo">
@@ -14,7 +14,12 @@
       <article>
         <aside>
           <header>
-            <h1><img src="/favicon.svg" width="36" height="36" alt="" />Croncierge</h1>
+            <h1>
+              <picture>
+                <source media="(prefers-color-scheme: dark)" srcset="/wordmark-dark.png" />
+                <img src="/wordmark-light.png" width="953" height="185" alt="Croncierge" />
+              </picture>
+            </h1>
             <span id="connection" role="status">Connecting</span>
           </header>
           <form id="form">
