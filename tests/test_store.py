@@ -1,4 +1,7 @@
+import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -118,3 +121,50 @@ def test_timer_lock_is_shared_by_aliases_and_does_not_block_agenda_writes(
             pytest.fail("Two timers acquired the same database")
     with second.own_timer():
         assert second.list_schedules() == [stored]
+
+
+@pytest.mark.parametrize("damage", ["new_field", "wrong_id", "no_zone", "bad_zone"])
+def test_bad_definition_does_not_block_other_callbacks(book, damage, caplog):
+    broken = book.create(
+        Schedule.create("private note", "0 13 * * *", timezone="UTC", now=NOW)
+    )
+    good = book.create(Schedule.create("wake", "in 2h", now=NOW))
+    later = book.create(Schedule.create("later", "in 3h", now=NOW))
+    raw = broken.model_dump(mode="json")
+    if damage == "new_field":
+        raw["future_field"] = "private note"
+    elif damage == "wrong_id":
+        raw["id"] = later.id
+    elif damage == "no_zone":
+        del raw["rule"]["timezone"]
+    else:
+        raw["rule"]["timezone"] = "Unknown/Zone"
+    original = json.dumps(raw)
+    with closing(sqlite3.connect(book.path)) as db, db:
+        db.execute("UPDATE schedules SET body=? WHERE id=?", (original, broken.id))
+
+    assert book.take_due(good.next_at, NOW) == ([good], later.next_at)
+    reopened = SQLiteBook(book.path)
+    assert reopened.take_due(good.next_at, good.next_at) == ([], later.next_at)
+    assert reopened.list_schedules() == [later]
+    assert broken.id in caplog.text and "private note" not in caplog.text
+    with closing(sqlite3.connect(book.path)) as db:
+        assert db.execute(
+            "SELECT body FROM quarantined_schedules WHERE id=?", (broken.id,)
+        ).fetchone() == (original,)
+    assert reopened.cancel(broken.id)
+    assert not reopened.cancel(broken.id)
+    assert reopened.take_due(later.next_at, NOW) == ([later], None)
+
+
+def test_edit_cannot_overwrite_another_schedule_through_an_inconsistent_id(book):
+    broken = book.create(Schedule.create("broken", "in 1h", now=NOW))
+    valid = book.create(Schedule.create("review", "in 2h", now=NOW))
+    with closing(sqlite3.connect(book.path)) as db, db:
+        db.execute(
+            "UPDATE schedules SET body=? WHERE id=?",
+            (broken.model_copy(update={"id": valid.id}).model_dump_json(), broken.id),
+        )
+    with pytest.raises(ValueError, match=broken.id):
+        book.change(broken.id, lambda s: s.update(now=NOW, paused=True))
+    assert book.list_schedules(schedule_id=valid.id) == [valid]
