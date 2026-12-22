@@ -49,6 +49,11 @@ class SQLiteBook:
                 );
                 CREATE INDEX IF NOT EXISTS next_due ON schedules(deadline)
                     WHERE deadline IS NOT NULL;
+                CREATE TABLE IF NOT EXISTS quarantined_schedules (
+                    id TEXT PRIMARY KEY,
+                    body TEXT NOT NULL,
+                    quarantined_at REAL NOT NULL
+                );
             """)
 
     @contextmanager
@@ -115,13 +120,13 @@ class SQLiteBook:
         with self._transaction() as db:
             rows = db.execute(
                 """
-                SELECT body FROM schedules WHERE (? IS NULL OR topic=?)
+                SELECT id,body FROM schedules WHERE (? IS NULL OR topic=?)
                 AND (? IS NULL OR id=?) AND (? OR deadline IS NOT NULL)
                 ORDER BY deadline IS NULL, deadline,id LIMIT ? OFFSET ?
             """,
                 (topic, topic, schedule_id, schedule_id, include_paused, limit, offset),
             )
-            return [Schedule.model_validate_json(row[0]) for row in rows]
+            return [Schedule.from_record(key, body) for key, body in rows]
 
     def change(
         self, schedule_id: str, edit: Callable[[Schedule], Schedule]
@@ -132,14 +137,18 @@ class SQLiteBook:
             ).fetchone()
             if not row:
                 raise ValueError("Schedule not found.")
-            schedule = edit(Schedule.model_validate_json(row[0]))
+            schedule = edit(Schedule.from_record(schedule_id, row[0]))
             self._save(db, schedule)
             return schedule
 
     def cancel(self, schedule_id: str) -> bool:
         with self._transaction(write=True) as db:
+            if db.execute("DELETE FROM schedules WHERE id=?", (schedule_id,)).rowcount:
+                return True
             return (
-                db.execute("DELETE FROM schedules WHERE id=?", (schedule_id,)).rowcount
+                db.execute(
+                    "DELETE FROM quarantined_schedules WHERE id=?", (schedule_id,)
+                ).rowcount
                 == 1
             )
 
@@ -151,18 +160,29 @@ class SQLiteBook:
         with self._transaction(write=True) as db:
             rows = db.execute(
                 """
-                SELECT body FROM schedules WHERE deadline <= ? ORDER BY deadline,id LIMIT 128
+                SELECT id,body FROM schedules WHERE deadline <= ? ORDER BY deadline,id LIMIT 128
             """,
                 (now.timestamp(),),
             ).fetchall()
-            for (body,) in rows:
-                schedule = Schedule.model_validate_json(body)
+            for key, body in rows:
+                try:
+                    schedule = Schedule.from_record(key, body)
+                    following = schedule.advance(now)
+                except (ValueError, OverflowError):
+                    # Keep the original bytes for repair. A database failure still
+                    # rolls back the entire claim, including this move.
+                    db.execute(
+                        "INSERT INTO quarantined_schedules(id,body,quarantined_at) VALUES(?,?,?)",
+                        (key, body, now.timestamp()),
+                    )
+                    db.execute("DELETE FROM schedules WHERE id=?", (key,))
+                    logger.error("Quarantining unreadable schedule %s", key)
+                    continue
                 if schedule.next_at < started_at:
                     logger.info(
                         "Recovering overdue schedule %s on startup", schedule.id
                     )
                 fired.append(schedule)
-                following = schedule.advance(now)
                 if following:
                     self._save(db, following)
                 else:
