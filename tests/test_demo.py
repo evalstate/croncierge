@@ -117,3 +117,75 @@ async def test_viewer_cancels_a_pending_call_on_the_actual_scheduler(viewer, tmp
     )
     assert "received" not in cancelled and "saved" not in cancelled
     assert not list(tmp_path.rglob("*.json"))
+
+
+@pytest.fixture
+def chrome():
+    return pytest.importorskip(
+        "playwright.async_api",
+        reason="Run with uv run --group browser pytest to include Chrome.",
+    )
+
+
+async def test_chrome_shows_a_real_receipt_and_cancels_at_phone_width(
+    chrome, viewer, tmp_path
+):
+    """Exercise the visible controls and the raw records behind each row."""
+    async with chrome.async_playwright() as driver:
+        browser = await driver.chromium.launch(channel="chrome")
+        page = await browser.new_page(viewport={"width": 1200, "height": 825})
+        errors = []
+        page.on("pageerror", errors.append)
+        await page.goto(str(viewer.base_url))
+        await chrome.expect(page.get_by_text("Live on localhost")).to_be_visible()
+        await chrome.expect(
+            page.get_by_text("Both servers are listening")
+        ).to_be_visible()
+        assert await page.locator("aside img").evaluate("img => img.naturalWidth > 0")
+
+        async def inspect(stage):
+            row = page.locator(f"details[data-stage='{stage}']")
+            await row.locator("summary").click()
+            raw = row.locator("pre")
+            await chrome.expect(raw).to_be_visible()
+            return json.loads(await raw.inner_text())
+
+        note = "Review <build 284> & compare staging metrics."
+        await page.get_by_label("Note for the worker").fill(note)
+        await page.get_by_label("Call back in").fill("12")
+        await page.get_by_role("button", name="Schedule a callback").click()
+        await chrome.expect(page.locator("#status")).to_have_text(
+            "The caller has exited", timeout=30000
+        )
+        assert await page.locator("#countdown").inner_text()
+        exited = await inspect("exit")
+        assert exited["code"] == 0
+        schedule = exited["receipt"]["schedule"]
+        assert schedule["note"] == note
+        assert await page.get_by_text("Push stream opened").is_visible()
+
+        # Reloading the observer should reattach to the same worker.
+        await page.reload()
+        await chrome.expect(page.locator("#proof")).to_be_visible(timeout=35000)
+        await chrome.expect(page.locator("#memo")).to_have_text(note)
+        received = await inspect("received")
+        assert received["event"]["data"]["schedule_id"] == schedule["id"]
+        assert datetime.fromisoformat(exited["at"]) < datetime.fromisoformat(
+            received["at"]
+        )
+        [receipt] = (tmp_path / ".croncierge" / "demo").glob("*.json")
+        assert await page.locator("#path").get_attribute("title") == str(receipt)
+        assert json.loads(receipt.read_text()) == received["event"]
+
+        await page.set_viewport_size({"width": 390, "height": 844})
+        assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        await page.get_by_label("Call back in").fill("30")
+        await page.get_by_role("button", name="Schedule another call").click()
+        await page.get_by_role("button", name="Cancel this call").click()
+        await chrome.expect(
+            page.get_by_text("Cancelled before delivery")
+        ).to_be_visible()
+        await chrome.expect(page.locator("#proof")).to_be_hidden()
+        assert list(receipt.parent.glob("*.json")) == [receipt]
+        assert not errors
+        await browser.close()
