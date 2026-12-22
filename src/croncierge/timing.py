@@ -20,14 +20,31 @@ def zone(name: str) -> ZoneInfo:
         raise ValueError(f"Unknown IANA time zone {name!r}") from exc
 
 
-def instant(value: str, timezone: str | None) -> datetime:
-    """Resolve a wall time, requiring an explicit offset in a DST fold."""
+def _duration(match: re.Match[str]) -> timedelta:
+    _, count, unit = match.groups()
+    seconds = int(count) * _UNITS[unit.lower()]
+    if seconds > 366 * 24 * 3600:
+        raise ValueError("Durations over 366 days require an absolute time or cron.")
+    return timedelta(seconds=seconds)
+
+
+def instant(
+    value: str, timezone: str | None, *, now: datetime | None = None
+) -> datetime:
+    """Resolve a wall time or a delay relative to this request's clock."""
+    if now is not None and (match := _DURATION.fullmatch(value.strip())):
+        if match[1].lower() != "in":
+            raise ValueError("Use a single time, such as 'in 5m' or an ISO datetime.")
+        return now.astimezone(UTC) + _duration(match)
     try:
         dt = datetime.fromisoformat(value.strip())
     except ValueError as exc:
-        raise ValueError(
-            "Use an ISO datetime, 'in 5m', 'every 1h', or five-field cron."
-        ) from exc
+        hint = (
+            "Use an ISO datetime or a delay such as 'in 5m'."
+            if now is not None
+            else "Use an ISO datetime, 'in 5m', 'every 1h', or five-field cron."
+        )
+        raise ValueError(hint) from exc
     if dt.tzinfo is not None:
         return dt.astimezone(UTC)
     if timezone is None:
@@ -118,20 +135,14 @@ def resolve(
     when = when.strip()
     if not 1 <= len(when) <= 128:
         raise ValueError("Provide a schedule expression of 1 to 128 characters.")
-    anchor = instant(start, timezone) if start is not None else None
-    end = instant(until, timezone) if until is not None else None
+    anchor = instant(start, timezone, now=now) if start is not None else None
+    end = instant(until, timezone, now=now) if until is not None else None
     interval = None
     cron = None
     if match := _DURATION.fullmatch(when):
-        mode, count, unit = match.groups()
-        seconds = int(count) * _UNITS[unit.lower()]
-        if seconds > 366 * 24 * 3600:
-            raise ValueError(
-                "Durations over 366 days require an absolute time or cron."
-            )
-        step = timedelta(seconds=seconds)
-        if mode.lower() == "every":
-            interval = seconds
+        step = _duration(match)
+        if match[1].lower() == "every":
+            interval = int(step.total_seconds())
             first = anchor or (now + step)
             if first <= now:
                 first += ((now - first) // step + 1) * step

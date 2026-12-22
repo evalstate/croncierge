@@ -21,7 +21,7 @@ On the managed service, `create_schedule` accepts an optional `idempotency_key` 
 }
 ```
 
-The first successful call returns `created: true`. An identical retry returns `created: false` with the original deadline, even if the alarm has fired or been canceled. Reusing the key for different arguments raises an error. To check whether a schedule is still active, use [`list_schedules`](/reference/tools#list_schedules).
+The first successful call returns `created: true`. An identical retry returns `created: false` with the original deadline, even if the alarm has fired or been canceled. The receipt’s `now` reports the time of this request. A retry keeps the original `start` and `until` even when they were relative delays. Reusing the key for different arguments raises an error. To check whether a schedule is still active, use [`list_schedules`](/reference/tools#list_schedules).
 
 ## Count firings
 
@@ -38,7 +38,7 @@ A check every ten minutes uses 4,464 firings in a 31-day month. The Free plan wo
 
 ## Understand a hold
 
-When only reserved capacity remains, the scheduler holds recurring callbacks so the alarms can still fire. When an account uses its entire allowance, the scheduler stops evaluating its schedules until the next UTC month or an upgrade restores capacity. You can still inspect the agenda and manage your account.
+When only reserved capacity remains, the scheduler holds recurring callbacks so the alarms can still fire. When an account exhausts its allowance and has no outstanding reservations, the scheduler stops evaluating its schedules until the next UTC month or an upgrade restores capacity. You can still inspect the agenda and manage your account.
 
 | `get_account` field | What it tells you |
 | --- | --- |
@@ -48,5 +48,9 @@ When only reserved capacity remains, the scheduler holds recurring callbacks so 
 | `recurring_held_until` | When a capacity hold on recurrences is due to end |
 | `blocked_until` | When the whole account is due to resume after exhaustion |
 | `plan_limited_ids` | Recurring schedules held because they exceed the current plan |
+| `payment_grace_until` | When the grace period for a failed Pro payment ends |
+| `quarantined_ids` | Stored schedules that the timer could not read or advance |
+
+A failed payment on an existing Pro subscription starts a 72-hour grace period. If the plan drops to Free, previously accepted alarms still use their reservations. An alarm that fires after a restart counts toward its original UTC month.
 
 An upgrade preserves this month's usage. Eligible schedules resume at their next future time. Croncierge skips elapsed slots and leaves any schedule you paused yourself alone.
