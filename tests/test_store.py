@@ -101,3 +101,20 @@ def test_a_late_daily_tick_during_a_clock_fold_does_not_refire(book):
     )
     assert book.take_due(later, before) == ([s], next_day)
     assert book.take_due(later, before) == ([], next_day)
+
+
+def test_timer_lock_is_shared_by_aliases_and_does_not_block_agenda_writes(
+    book, tmp_path
+):
+    alias = tmp_path / "alias.db"
+    try:
+        alias.symlink_to(book.path)
+    except OSError:
+        pytest.skip("Creating a symlink requires privileges on this system.")
+    second = SQLiteBook(alias)
+    with book.own_timer():
+        stored = book.create(Schedule.create("review", "in 1h", now=NOW))
+        with pytest.raises(RuntimeError, match="HTTP"), second.own_timer():
+            pytest.fail("Two timers acquired the same database")
+    with second.own_timer():
+        assert second.list_schedules() == [stored]

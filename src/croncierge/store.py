@@ -52,6 +52,29 @@ class SQLiteBook:
             """)
 
     @contextmanager
+    def own_timer(self) -> Generator[None, None, None]:
+        """Hold a process lock without blocking writes to the agenda itself."""
+        # SQLite's file lock is released by the OS even on a crash. Never unlink
+        # the sidecar, since another process might already have it open.
+        path = self.path.resolve()
+        with closing(
+            sqlite3.connect(path.with_name(path.name + ".lock"), timeout=0)
+        ) as lock:
+            try:
+                lock.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError as error:
+                if error.sqlite_errorcode not in (
+                    sqlite3.SQLITE_BUSY,
+                    sqlite3.SQLITE_LOCKED,
+                ):
+                    raise
+                raise RuntimeError(
+                    f"Another Croncierge server already runs {path}. "
+                    "Connect both clients to one HTTP server or choose a different --db."
+                ) from None
+            yield
+
+    @contextmanager
     def _transaction(
         self, *, write: bool = False
     ) -> Generator[sqlite3.Connection, None, None]:

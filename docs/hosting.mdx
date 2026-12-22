@@ -31,7 +31,9 @@ The default database is `~/.croncierge/schedules.db`. Choose another location wi
 uv run --locked croncierge --db ./data/releases.db --port 8765
 ```
 
-Run one process per agenda. The process holds the live push connections and a timer that wakes when an earlier deadline is added. A service manager can restart it using the same command. Use a persistent machine or container for this deployment. A platform that stops the process between requests can miss callbacks.
+Run one process per agenda. Croncierge holds a lock beside the database while the timer runs. A second process using the same agenda fails at startup. The operating system releases the lock when the process exits. Leave the `.lock` file in place.
+
+The process holds the live push connections and a timer that wakes when an earlier deadline is added. A service manager can restart it using the same command. Use a persistent machine or container for this deployment. A platform that stops the process between requests can miss callbacks.
 
 When the server restarts, it fires each overdue schedule once. If an hourly check was due at 09:00 and the server returns at 11:15, the event keeps its 09:00 deadline. The next check is at noon. Manual pauses survive.
 
@@ -99,4 +101,6 @@ A desktop host can launch Croncierge over standard input and output. In hosts th
 }
 ```
 
-This process normally exits with the host. Its database survives, but no timer runs while it is closed. Use HTTP for bearer authentication or webhooks. Leave `CRONCIERGE_TOKEN` unset for stdio.
+For two hosts sharing one agenda, run a single HTTP server and connect both clients to its URL. Give independent stdio hosts separate `--db` paths.
+
+The stdio process normally exits with the host. Its database survives, but no timer runs while it is closed. Use HTTP for bearer authentication or webhooks. Leave `CRONCIERGE_TOKEN` unset for stdio.

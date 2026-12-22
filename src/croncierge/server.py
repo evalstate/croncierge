@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -160,8 +161,15 @@ def create_server(
         return deadline
 
     timer = Timer(tick)
+
+    @asynccontextmanager
+    async def lifespan(server: FastMCP):
+        with store.own_timer():
+            async with timer.lifespan(server) as context:
+                yield context
+
     server = FastMCP(
-        "Croncierge", instructions=INSTRUCTIONS, lifespan=timer.lifespan, auth=auth
+        "Croncierge", instructions=INSTRUCTIONS, lifespan=lifespan, auth=auth
     )
     server.add_extension(events)
     install_tools(server, lambda: store, timer, create=store.create)

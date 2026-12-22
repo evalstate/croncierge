@@ -33,3 +33,42 @@ async def test_stdio_new_alarm_preempts_long_wait(tmp_path, monkeypatch):
             )
             event = await received
             assert event.data["name"] == "sooner"
+
+
+async def test_a_second_stdio_process_cannot_compete_for_the_same_agenda(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("CRONCIERGE_TOKEN", raising=False)
+    args = ["-m", "croncierge.cli", "--stdio", "--db", str(tmp_path / "shared.db")]
+
+    def host():
+        return Client(
+            StdioTransport(command=sys.executable, args=args, keep_alive=False)
+        )
+
+    async with asyncio.timeout(45), host() as first:
+        original = await first.call_tool(
+            "create_schedule", {"name": "alarm", "when": "in 2h"}
+        )
+        second = await asyncio.create_subprocess_exec(
+            sys.executable,
+            *args,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            _, err = await asyncio.wait_for(second.communicate(b""), 15)
+        finally:
+            if second.returncode is None:
+                second.kill()
+                await second.wait()
+        assert second.returncode != 0
+        assert b"already" in err and b"HTTP" in err
+        assert len((await first.call_tool("list_schedules", {})).data) == 1
+
+    async with host() as replacement:
+        listed = await replacement.call_tool("list_schedules", {})
+        assert listed.structured_content["result"] == [
+            original.structured_content["schedule"]
+        ]
