@@ -244,7 +244,7 @@ void main() {
       paint();
       // Reading a pixel waits for the frame. Without a GPU, paint less often and leave the CPU free.
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-      next = began + Math.max(30, 8 * (performance.now() - began));
+      next = began + Math.min(1000, Math.max(30, 8 * (performance.now() - began)));
     }
     if (!motion.matches) frame = requestAnimationFrame(render);
   }
