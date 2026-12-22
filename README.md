@@ -1,6 +1,16 @@
 <p align="center">
-  <img src="docs/images/croncierge.svg" width="960" alt="Croncierge · Wake-up calls for AI agents">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/daybreak-loop.png">
+    <img src="docs/images/daybreak.png" width="960" alt="">
+  </picture>
+  <br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wordmark-dark.svg">
+    <img src="docs/images/wordmark-light.svg" width="290" alt="Croncierge">
+  </picture>
 </p>
+
+<p align="center"><strong>It’s about time your tools called you back.</strong></p>
 
 <p align="center">
   <a href="docs/quickstart.mdx"><b>Quickstart</b></a> &nbsp; · &nbsp;
@@ -10,11 +20,11 @@
   <a href="https://github.com/jlowin/croncierge/actions/workflows/checks.yml">CI</a>
 </p>
 
-**Croncierge is a [FastMCP](https://gofastmcp.com/docs/servers/events) server that calls back on schedule.** Leave a time, a note, and the context another agent will need. The caller is free to check out. When the time comes, Croncierge publishes a `schedule.fired` event to subscribed MCP clients.
+**Croncierge is a [FastMCP](https://gofastmcp.com/docs/servers/events) server for one-time and recurring callbacks.** Give it a time and the context you’ll need later. When the time comes, Croncierge sends a [`schedule.fired`](docs/reference/event.mdx) event to subscribed MCP clients.
 
-Suppose your release agent finishes a deployment at 9:00. You want fifteen minutes of traffic before you check the error rate. The agent leaves the build number with Croncierge and ends its session. At 9:15, a listening worker receives the number and calls a monitoring tool with its own credentials.
+The caller can end its session as soon as it has a receipt. For example, a release agent can schedule a check for fifteen minutes after a deployment and exit. A monitoring worker gets the build number in the callback and checks the error rate with its own tools.
 
-## See it happen
+## Try a callback
 
 With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, run the demo locally. It starts two MCP servers on your machine and opens a live view in your browser. No API keys or cloud accounts are required.
 
@@ -26,7 +36,7 @@ uv run --locked croncierge dev demo
 
 Add a note and choose **Wake me in 8s**. The caller exits. Eight seconds later, a worker receives `schedule.fired` and calls `record_callback` on a second MCP server. Use **Copy receipt path** to find the JSON file that server wrote.
 
-[![A wake-up delivered to the inbox while a second schedule counts down to its next ping.](docs/images/live-callback.png)](docs/quickstart.mdx)
+[![The live viewer shows the caller exiting, the worker receiving the callback and the inbox saving the note about build 284.](docs/images/live-callback.png)](docs/quickstart.mdx)
 
 Try **Ping every 5s** while a wake-up is pending. Pause the pings, open **View schedules**, and watch the wake-up arrive on its own. Switch from **Summary** to **Details** to see the actual MCP requests, events, and receipts.
 
@@ -40,7 +50,7 @@ For your own agenda, start Croncierge in a terminal you can leave running. It ne
 uv run --locked croncierge
 ```
 
-**A schedule sets the time. A subscription tells the host which events to receive.** They can belong to different clients. Start the [example listener](examples/listen.py) in a second terminal and leave it connected.
+A schedule sets the time. A subscription tells the host which events to receive. Start the [example listener](examples/listen.py) in a second terminal and leave it connected.
 
 ```bash
 uv run --locked python examples/listen.py --topic releases
@@ -69,7 +79,7 @@ Every [schedule](docs/schedules.mdx) needs a name and a time. A topic lets one s
 
 Use `preview_schedule` to check up to three upcoming times, `list_schedules` to find an ID, `update_schedule` to pause, resume, or snooze, and `cancel_schedule` to end future calls. The [tool reference](docs/reference/tools.mdx) covers the exact inputs.
 
-## Who answers?
+## Listen for callbacks
 
 Here’s the core of the [FastMCP worker](examples/worker.py). The worker subscribes to the `releases` topic, even if the callers that will use it haven’t started yet.
 
