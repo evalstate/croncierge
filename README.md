@@ -24,13 +24,13 @@ cd croncierge
 uv run --locked croncierge dev demo
 ```
 
-Enter a note you’ll recognize and choose **Schedule a callback**. Watch the caller exit while the countdown continues. When the worker receives the event, it calls `record_callback` on a second MCP server. That server writes the event to a local JSON file.
+Add a note and choose **Wake me in 8s**. The caller exits. Eight seconds later, a worker receives `schedule.fired` and calls `record_callback` on a second MCP server. Use **Copy receipt path** to find the JSON file that server wrote.
 
-[![A live Croncierge run showing the caller exiting, the worker receiving the matching schedule ID, and the review inbox saving the event.](docs/images/live-callback.png)](docs/quickstart.mdx)
+[![A wake-up delivered to the inbox while a second schedule counts down to its next ping.](docs/images/live-callback.png)](docs/quickstart.mdx)
 
-**Check the handoff yourself.** Expand *Caller exited* and *Worker received schedule.fired* to compare IDs and timestamps. Open the receipt in `.croncierge/demo/` to find your note. Try a second call and cancel it before the deadline. The inbox should have just the first file.
+Try **Ping every 5s** while a wake-up is pending. Pause the pings, open **View schedules**, and watch the wake-up arrive on its own. Switch from **Summary** to **Details** to see the actual MCP requests, events, and receipts.
 
-Press Ctrl+C in the terminal to stop the demo. The original `uv run --locked python demo.py` entry point works too. Use `--no-open` to choose your own browser, or `--once` for a JSON Lines trace.
+Press Ctrl+C in the terminal to stop the demo. Use `--no-open` to choose your own browser, or `--once` for a single callback and a JSON Lines trace.
 
 ## Keep a schedule
 
@@ -114,7 +114,7 @@ uv run --locked ty check
 uv run --locked pytest -q --cov=src --cov-branch
 ```
 
-[GitHub Actions](.github/workflows/checks.yml) also drives the live viewer in headless Chrome. With Google Chrome installed, run `uv run --locked --group browser pytest -q tests/test_demo.py` to include the browser test.
+[GitHub Actions](.github/workflows/checks.yml) also drives the live viewer in headless Chrome. With Google Chrome installed, run `uv run --locked --group browser pytest -q tests/test_demo.py` to include the browser tests.
 
 The [Mintlify documentation](docs/welcome.mdx) lives in [`docs/`](docs). With Node.js 22.20 or newer installed, run `uv run --locked croncierge dev docs` from the checkout to open a live preview. Both `dev` commands accept `--no-open`.
 

@@ -18,7 +18,7 @@ uv run --locked croncierge
 The default endpoint is `http://127.0.0.1:8765/mcp`. Point your MCP host at that URL. To check an existing server, run the demo in another terminal from the same checkout. This version **adds a real alarm** to your running server.
 
 ```bash
-uv run --locked python demo.py --url http://127.0.0.1:8765/mcp
+uv run --locked croncierge dev demo --url http://127.0.0.1:8765/mcp
 ```
 
 The viewer checks tool discovery before it starts the worker. If a host can see the five tools but never responds to an alarm, check that it also supports [MCP Events](/subscriptions) and has opened a matching subscription.
