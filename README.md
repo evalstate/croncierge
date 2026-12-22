@@ -105,7 +105,7 @@ The host chooses what happens next. Treat notes and context as untrusted data. C
 
 ## Development
 
-Croncierge supports Python 3.11 and later. CI runs on 3.14. The lockfile pins FastMCP 4.2.11 and its experimental Events API. To check a change locally, run the same commands as [GitHub Actions](.github/workflows/checks.yml).
+Croncierge supports Python 3.11 and later. CI runs on 3.14. The lockfile pins FastMCP 4.2.11 and its experimental Events API. Run the core checks locally with uv.
 
 ```bash
 uv run --locked ruff format --check .
@@ -113,6 +113,8 @@ uv run --locked ruff check .
 uv run --locked ty check
 uv run --locked pytest -q --cov=src --cov-branch
 ```
+
+[GitHub Actions](.github/workflows/checks.yml) also drives the live viewer in headless Chrome. With Google Chrome installed, run `uv run --locked --group browser pytest -q tests/test_demo.py` to include the browser test.
 
 The [Mintlify documentation](docs/welcome.mdx) lives in [`docs/`](docs). To preview it with Node.js 22.20 or later, run `cd docs && npx --yes mint@4.3.204 dev`.
 
