@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Croncierge · Live callback</title>
+    <link rel="icon" type="image/svg+xml" href="/bell.svg" />
+    <style>
+      :root {
+        --pine: #093b35;
+        --ink: #0b352f;
+        --quiet: #4d6863;
+        --gold: #f3c973;
+        --paper: #fffaf0;
+        --line: #d7dfd9;
+        --serif: Georgia, "Times New Roman", serif;
+        --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--pine);
+        color: var(--ink);
+        font:
+          16px/1.48 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Arial,
+          sans-serif;
+      }
+      main {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 30px 42px 24px;
+      }
+      header,
+      footer,
+      .line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      header,
+      footer {
+        color: #e2f1e8;
+      }
+      header {
+        margin-bottom: 26px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font: normal 40px/1.08 var(--serif);
+        letter-spacing: -1.5px;
+        color: var(--gold);
+      }
+      h2 {
+        font: normal 34px/1.15 var(--serif);
+        letter-spacing: -0.9px;
+      }
+      header p {
+        margin-top: 5px;
+        color: #d8ebe2;
+        font-size: 15px;
+      }
+      #connection {
+        font-size: 14px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      #connection:before {
+        content: "";
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--gold);
+      }
+      #connection.live:before {
+        background: #83e5b4;
+      }
+      article {
+        position: relative;
+        display: grid;
+        grid-template-columns: 39% minmax(0, 1fr);
+        background: white;
+        border-radius: 17px;
+        overflow: hidden;
+        box-shadow: 0 18px 52px #001d1b38;
+      }
+      article:before,
+      article:after {
+        position: absolute;
+        content: "";
+        width: 28px;
+        height: 28px;
+        left: calc(39% - 14px);
+        background: var(--pine);
+        border-radius: 100%;
+        top: -14px;
+      }
+      article:after {
+        top: auto;
+        bottom: -14px;
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        text-align: center;
+        background: var(--paper);
+        padding: 36px 36px 32px;
+        border-right: 2px dashed #d3d3bb;
+      }
+      aside img {
+        display: block;
+        margin: 0 auto 14px;
+        width: 162px;
+        max-width: 65%;
+      }
+      aside > p {
+        margin: 12px auto 24px;
+        color: var(--quiet);
+        max-width: 33ch;
+        font-size: 15px;
+      }
+      form {
+        text-align: left;
+      }
+      label {
+        display: block;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      textarea,
+      input,
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      input,
+      textarea {
+        background: white;
+        border: 1px solid #a8b9ad;
+        border-radius: 8px;
+        padding: 11px 13px;
+      }
+      textarea {
+        display: block;
+        width: 100%;
+        resize: vertical;
+        min-height: 80px;
+        margin: 6px 0 15px;
+        line-height: 1.45;
+      }
+      input {
+        width: 78px;
+        padding: 8px 5px 8px 12px;
+        margin-right: 6px;
+        font-variant-numeric: tabular-nums;
+      }
+      button {
+        cursor: pointer;
+        border: 0;
+        border-radius: 8px;
+        font-weight: 600;
+        background: var(--pine);
+        color: #fffdf4;
+        padding: 13px 18px;
+        width: 100%;
+      }
+      button:hover {
+        background: #145b50;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.68;
+      }
+      :focus-visible {
+        outline: 3px solid #2179ca;
+        outline-offset: 3px;
+      }
+      #book {
+        margin-top: 20px;
+      }
+      #cancel {
+        background: transparent;
+        color: #8a311b;
+        box-shadow: inset 0 0 0 1px #b46851;
+        margin-top: 12px;
+      }
+      #cancel:hover {
+        background: #f9e9d9;
+      }
+      #result {
+        margin-top: 20px;
+        padding-top: 17px;
+        border-top: 1px solid #d8d7c9;
+        font-size: 15px;
+        color: var(--quiet);
+      }
+      #result strong {
+        display: block;
+        color: var(--ink);
+        font-weight: 600;
+        font-size: 17px;
+      }
+      #countdown {
+        font: normal 34px/1.3 var(--serif);
+        font-variant-numeric: tabular-nums;
+      }
+      #notice {
+        color: #893720;
+        margin-top: 10px;
+        font-size: 14px;
+      }
+      section {
+        padding: 35px 36px 28px;
+        min-width: 0;
+      }
+      section h2 {
+        font-size: 30px;
+      }
+      .small {
+        font-size: 13px;
+        color: var(--quiet);
+      }
+      #log {
+        margin: 16px 0 0;
+        position: relative;
+      }
+      details:not(:last-of-type):after {
+        content: "";
+        position: absolute;
+        top: 36px;
+        bottom: -8px;
+        left: 9px;
+        width: 2px;
+        background: #b9d6c7;
+      }
+      details {
+        position: relative;
+        padding: 10px 0 10px 34px;
+      }
+      details:before {
+        content: "";
+        box-sizing: border-box;
+        position: absolute;
+        left: 1px;
+        top: 13px;
+        height: 18px;
+        width: 18px;
+        border: 4px solid #e2f2e8;
+        background: #207454;
+        border-radius: 50%;
+        box-shadow: 0 0 0 3px #fff;
+      }
+      details:last-of-type:before {
+        background: #0e734f;
+      }
+      summary {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto 10px;
+        gap: 0 12px;
+        align-items: center;
+        cursor: pointer;
+        list-style: none;
+        border-radius: 4px;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary:hover strong {
+        color: #08715e;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      summary strong {
+        font-size: 16px;
+        font-weight: 600;
+      }
+      summary time {
+        font: 13px var(--mono);
+        color: var(--quiet);
+      }
+      summary span {
+        grid-column: 1/-1;
+        margin-top: 2px;
+        color: var(--quiet);
+        font-size: 14px;
+        overflow-wrap: anywhere;
+      }
+      summary i {
+        width: 7px;
+        height: 7px;
+        transform: rotate(45deg);
+        border-right: 1.6px solid #55766e;
+        border-bottom: 1.6px solid #55766e;
+      }
+      details[open] i {
+        transform: rotate(225deg);
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        padding: 15px 16px;
+        background: #f1f5f2;
+        border-radius: 8px;
+        font: 12px/1.6 var(--mono);
+        margin: 10px 0 2px;
+      }
+      #expect {
+        margin: 28px 0 0 34px;
+        padding: 22px 24px;
+        border-radius: 10px;
+        background: #f1f6f2;
+      }
+      #expect h3 {
+        font: normal 23px var(--serif);
+        margin: 0 0 12px;
+      }
+      #expect p {
+        color: #36554a;
+        margin-top: 10px;
+        font-size: 15px;
+      }
+      #proof {
+        margin: 14px 0 0 34px;
+        padding: 14px 16px;
+        border-radius: 8px;
+        background: #e6f5e9;
+        font-size: 14px;
+      }
+      #proof p {
+        overflow-wrap: anywhere;
+      }
+      #proof code {
+        display: block;
+        overflow-wrap: anywhere;
+        font: 12px/1.5 var(--mono);
+        margin-top: 5px;
+      }
+      #copy {
+        width: auto;
+        font-size: 13px;
+        white-space: nowrap;
+        color: #125942;
+        background: transparent;
+        padding: 3px 0;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      footer {
+        margin-top: 21px;
+        font-size: 13px;
+        color: #c2ded3;
+        flex-wrap: wrap;
+      }
+      footer code {
+        color: white;
+        font: 13px var(--mono);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (min-width: 941px) and (max-height: 850px) {
+        main {
+          padding: 20px 40px 16px;
+        }
+        header {
+          margin-bottom: 17px;
+        }
+        header p {
+          margin-top: 2px;
+        }
+        aside {
+          padding: 26px 34px 22px;
+        }
+        aside img {
+          width: 142px;
+        }
+        section {
+          padding: 25px 32px 20px;
+        }
+        #log {
+          margin: 10px 0 0;
+        }
+        details {
+          padding-block: 6px;
+        }
+        details:before {
+          top: 9px;
+        }
+        details:not(:last-of-type):after {
+          top: 32px;
+          bottom: -4px;
+        }
+        #proof {
+          padding: 11px 14px;
+        }
+        footer {
+          margin-top: 15px;
+        }
+      }
+      @media (max-width: 940px) {
+        main {
+          padding: 26px 22px;
+        }
+        aside,
+        section {
+          padding: 28px 22px;
+        }
+        summary time {
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 740px) {
+        main {
+          padding: 20px 14px;
+        }
+        header {
+          align-items: start;
+          margin: 0 4px 18px;
+        }
+        header p {
+          font-size: 13px;
+          max-width: 29ch;
+        }
+        #connection {
+          font-size: 12px;
+          text-align: right;
+          max-width: 95px;
+        }
+        #connection:before {
+          flex-shrink: 0;
+        }
+        h1 {
+          font-size: 33px;
+        }
+        h2 {
+          font-size: 30px;
+        }
+        article {
+          display: block;
+        }
+        aside {
+          border: 0;
+          border-bottom: 2px dashed #d3d3bb;
+        }
+        aside img {
+          width: 112px;
+          margin-bottom: 8px;
+        }
+        aside > p {
+          margin: 10px auto 16px;
+        }
+        article:after,
+        article:before {
+          display: none;
+        }
+        section h2 {
+          font-size: 24px;
+        }
+        section .line {
+          align-items: baseline;
+          flex-wrap: wrap;
+          gap: 4px;
+        }
+        summary {
+          grid-template-columns: minmax(0, 1fr) 10px;
+        }
+        summary strong {
+          font-size: 15px;
+        }
+        summary time {
+          grid-row: 2;
+          margin: 4px 0;
+        }
+        summary i {
+          grid-row: 1;
+          grid-column: 2;
+        }
+        #expect,
+        #proof {
+          margin-left: 0;
+        }
+        footer {
+          display: block;
+          line-height: 2;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>Croncierge</h1>
+          <p>A live demonstration of MCP Events</p>
+        </div>
+        <div id="connection" role="status">Connecting</div>
+      </header>
+      <article>
+        <aside>
+          <img src="/bell.svg" width="162" alt="" />
+          <h2>Wake-up call</h2>
+          <p>The caller leaves a note and exits. A separate worker listens for the callback.</p>
+          <form id="form">
+            <label for="note">Note for the worker</label>
+            <textarea id="note" rows="2" maxlength="240" required></textarea>
+            <div class="line">
+              <label for="seconds">Call back in</label>
+              <div>
+                <input id="seconds" type="number" required min="2" max="120" value="8" step="1" />
+                seconds
+              </div>
+            </div>
+            <button id="book" type="submit" disabled>Schedule a callback</button>
+          </form>
+          <div id="result" hidden>
+            <strong id="status" role="status"></strong>
+            <div id="countdown"></div>
+            <div id="detail"></div>
+          </div>
+          <button type="button" id="cancel" hidden>Cancel this call</button>
+          <div id="notice" role="alert"></div>
+        </aside>
+        <section aria-label="Live activity">
+          <div class="line">
+            <h2>Connection log</h2>
+            <span class="small">Select a row to inspect JSON</span>
+          </div>
+          <div id="log"></div>
+          <div id="expect">
+            <h3>What to watch for</h3>
+            <p>The worker will open a push stream before the caller creates the schedule.</p>
+            <p>
+              Compare the caller’s exit time with the event’s arrival. The same schedule ID should
+              appear in both records.
+            </p>
+            <p>
+              The worker will then call <code>record_callback</code> on the inbox server. Open the
+              saved file to check your note.
+            </p>
+          </div>
+          <div id="proof" hidden>
+            <div class="line">
+              <strong>Verified inbox receipt</strong
+              ><button type="button" id="copy">Copy path</button>
+            </div>
+            <p id="memo"></p>
+            <code id="path"></code>
+          </div>
+        </section>
+      </article>
+      <footer>
+        <div>Croncierge &nbsp; <code id="scheduler"></code></div>
+        <div>Review inbox &nbsp; <code id="inbox"></code></div>
+        <span>All times UTC</span>
+      </footer>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const write = (id, text) => {
+        $(id).textContent = text;
+      };
+      const stamp = (iso) => iso.slice(11, 23);
+      const short = (id) => id.slice(0, 12);
+      const source = new EventSource("/trace");
+      let previous,
+        deadline,
+        online = false,
+        busy = false;
+
+      function describe(row) {
+        switch (row.stage) {
+          case "ready": {
+            const auth =
+              row.scheduler.unauthenticated_status === 401 ? "Bearer token verified. " : "";
+            return [
+              "Both servers are listening",
+              auth +
+                row.scheduler.tools.length +
+                " scheduler tools and " +
+                row.inbox.tools.length +
+                " inbox tool discovered over HTTP.",
+            ];
+          }
+          case "start":
+            return [
+              "Connecting the worker",
+              "Opening separate MCP clients for the scheduler and inbox.",
+            ];
+          case "connected":
+            return [
+              "Worker connected",
+              "Process " +
+                row.pid +
+                " discovered " +
+                row.events[0].name +
+                " and " +
+                row.tools[0] +
+                ".",
+            ];
+          case "listening":
+            return ["Push stream opened", "Listening for the topic " + row.topic + "."];
+          case "caller":
+            return [
+              "Caller started",
+              "Process " + row.pid + " will call create_schedule with “" + row.request.when + "”.",
+            ];
+          case "exit":
+            return [
+              "Caller exited",
+              "Process " +
+                row.pid +
+                " exited with status " +
+                row.code +
+                ". Schedule " +
+                short(row.receipt.schedule.id) +
+                " was saved.",
+            ];
+          case "received":
+            return [
+              "Worker received schedule.fired",
+              "Schedule " +
+                short(row.event.data.schedule_id) +
+                " matched. Received " +
+                row.latency_ms +
+                " ms after the deadline.",
+            ];
+          case "saved":
+            return [
+              "Inbox saved the event",
+              "The worker called record_callback and verified the file contents.",
+            ];
+          case "cancelled":
+            return [
+              "Call cancelled",
+              "Croncierge removed schedule " +
+                short(row.schedule_id) +
+                ". The inbox tool was never called.",
+            ];
+          case "failed":
+            return ["Run interrupted", row.reason];
+        }
+      }
+
+      function renderRow(row) {
+        const [title, description] = describe(row);
+        const details = document.createElement("details");
+        details.dataset.stage = row.stage;
+        const summary = document.createElement("summary");
+        const strong = document.createElement("strong");
+        const time = document.createElement("time");
+        const text = document.createElement("span");
+        const raw = document.createElement("pre");
+        strong.textContent = title;
+        time.dateTime = row.at;
+        time.textContent = stamp(row.at);
+        text.textContent = description;
+        raw.textContent = JSON.stringify(row, null, 2);
+        summary.append(strong, time, document.createElement("i"), text);
+        details.append(summary, raw);
+        return details;
+      }
+
+      function controls() {
+        $("book").disabled = busy || !online;
+        $("seconds").disabled = $("note").disabled = busy;
+        $("cancel").disabled = !online;
+      }
+
+      function remaining() {
+        if (deadline) {
+          const ms = deadline - Date.now();
+          write("countdown", ms > 0 ? (ms / 1000).toFixed(1) + " s" : "Awaiting push");
+        } else {
+          write("countdown", "");
+        }
+      }
+
+      function render(trace) {
+        const ready = trace[0];
+        const last = trace.at(-1);
+        const record = Object.fromEntries(trace.map((row) => [row.stage, row]));
+        const run = record.start ?? ready;
+        if (previous !== run.at) {
+          $("note").value = run.note;
+          $("seconds").value = run.seconds;
+          previous = run.at;
+          write("notice", "");
+          write("copy", "Copy path");
+        }
+        write("scheduler", ready.scheduler.url);
+        write("inbox", ready.inbox.url);
+        const open = new Set(
+          Array.from(document.querySelectorAll("details[open]"), (node) => node.dataset.stage),
+        );
+        const rows = trace
+          .filter((row) => row.stage !== "start" || !record.connected)
+          .map(renderRow);
+        for (const row of rows) row.open = open.has(row.dataset.stage);
+        $("log").replaceChildren(...rows);
+        busy = !["ready", "failed", "cancelled", "saved"].includes(last.stage);
+        $("book").hidden = busy;
+        $("cancel").hidden = last.stage !== "exit";
+        $("expect").hidden = last.stage !== "ready";
+        $("result").hidden = last.stage === "ready";
+        $("proof").hidden = !record.saved;
+        write("book", last.stage === "ready" ? "Schedule a callback" : "Schedule another call");
+        deadline = null;
+        let status = "",
+          detail = "";
+        switch (last.stage) {
+          case "start":
+          case "connected":
+          case "listening":
+            status = "Connecting clients…";
+            break;
+          case "caller":
+            status = "Creating the schedule…";
+            break;
+          case "exit":
+            deadline = Date.parse(last.receipt.schedule.next_at);
+            status = "The caller has exited";
+            detail = "Due at " + stamp(last.receipt.schedule.next_at) + " UTC";
+            break;
+          case "received":
+            status = "Saving the callback…";
+            break;
+          case "saved":
+            status = "Callback received";
+            detail =
+              "The caller exited " +
+              ((Date.parse(record.received.at) - Date.parse(record.exit.at)) / 1000).toFixed(2) +
+              " seconds before delivery.";
+            write(
+              "path",
+              last.path.split(".croncierge/demo/").length > 1
+                ? ".croncierge/demo/" + last.path.split(".croncierge/demo/").pop()
+                : last.path,
+            );
+            $("path").title = last.path;
+            write("memo", record.received.event.data.note);
+            break;
+          case "cancelled":
+            status = "Cancelled before delivery";
+            break;
+          case "failed":
+            status = "Couldn’t complete this call";
+            detail = last.reason;
+            break;
+        }
+        write("status", status);
+        write("detail", detail);
+        remaining();
+        controls();
+      }
+      setInterval(remaining, 100);
+      source.onmessage = (event) => {
+        online = true;
+        write("connection", "Live on localhost");
+        $("connection").classList.add("live");
+        render(JSON.parse(event.data));
+      };
+      source.onerror = () => {
+        online = false;
+        write("connection", "Connection lost");
+        $("connection").classList.remove("live");
+        controls();
+      };
+      async function command(method, body) {
+        try {
+          const response = await fetch("/call", {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body,
+          });
+          if (!response.ok) throw Error("Request failed (" + response.status + ").");
+        } catch (error) {
+          write("notice", error.message + " Check the connection log and try again.");
+          controls();
+        }
+      }
+      $("form").onsubmit = (event) => {
+        event.preventDefault();
+        if (!$("note").value.trim()) return write("notice", "Enter a note for the worker.");
+        $("book").disabled = true;
+        command(
+          "POST",
+          JSON.stringify({ note: $("note").value, seconds: $("seconds").valueAsNumber }),
+        );
+      };
+      $("cancel").onclick = () => {
+        $("cancel").disabled = true;
+        command("DELETE");
+      };
+      $("copy").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText($("path").title);
+          write("copy", "Copied");
+        } catch {
+          write("notice", "Select the path below the receipt to copy it.");
+        }
+      };
+    </script>
+  </body>
+</html>
