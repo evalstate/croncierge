@@ -11,7 +11,7 @@ import uvicorn
 
 @asynccontextmanager
 async def serve(app, cert_dir=None):
-    tls = {}
+    keyfile = certfile = None
     context = None
     scheme = "http"
     if cert_dir:
@@ -22,13 +22,17 @@ async def serve(app, cert_dir=None):
         context = ssl.create_default_context()
         ca.configure_trust(context)
         scheme = "https"
-        tls = {
-            "ssl_keyfile": str(cert_dir / "key.pem"),
-            "ssl_certfile": str(cert_dir / "cert.pem"),
-        }
+        keyfile = str(cert_dir / "key.pem")
+        certfile = str(cert_dir / "cert.pem")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        config = uvicorn.Config(app, log_level="error", access_log=False, **tls)
+        config = uvicorn.Config(
+            app,
+            log_level="error",
+            access_log=False,
+            ssl_keyfile=keyfile,
+            ssl_certfile=certfile,
+        )
         runner = uvicorn.Server(config)
         task = asyncio.create_task(runner.serve(sockets=[sock]))
         try:
