@@ -68,3 +68,80 @@ def test_cron_and_dst():
 def test_invalid(when, kwargs):
     with pytest.raises(ValueError):
         resolve(when, now=NOW, **kwargs)
+
+
+def test_fixed_day_and_daily_cron_have_different_spring_deadlines():
+    start = "2027-03-13T09:00"
+    elapsed = resolve("every 1d", now=NOW, timezone=NY, start=start)
+    wall = resolve("0 9 * * *", now=NOW, timezone=NY, start=start)
+    assert elapsed.first == wall.first
+    assert elapsed.after(elapsed.first) == datetime(2027, 3, 14, 14, tzinfo=UTC)
+    assert wall.after(wall.first) == datetime(2027, 3, 14, 13, tzinfo=UTC)
+
+
+def test_hourly_cron_includes_both_sides_of_a_fold():
+    rule = resolve("0 * * * *", now=NOW, timezone=NY, start="2027-11-07T00:00")
+    first_one = datetime(2027, 11, 7, 5, tzinfo=UTC)
+    assert rule.after(rule.first) == first_one
+    assert rule.after(first_one) == datetime(2027, 11, 7, 6, tzinfo=UTC)
+
+
+def test_cron_respects_inclusive_local_bounds_in_a_fractional_zone():
+    rule = resolve(
+        "0 9 * * *",
+        now=NOW,
+        timezone="Asia/Kathmandu",
+        start="2027-01-01T09:00",
+        until="2027-01-01T09:00",
+    )
+    assert rule.first == rule.until == datetime(2027, 1, 1, 3, 15, tzinfo=UTC)
+    assert rule.after(rule.first) is None
+
+
+def test_cron_start_just_after_matching_minute_excludes_that_minute():
+    rule = resolve(
+        "0 9 * * *", now=NOW, timezone="UTC", start="2027-01-01T09:00:00.000001"
+    )
+    assert rule.first == datetime(2027, 1, 2, 9, tzinfo=UTC)
+
+
+def test_leap_day_cron_skips_non_leap_years():
+    rule = resolve("0 12 29 2 *", now=NOW, timezone="UTC")
+    assert rule.first == datetime(2028, 2, 29, 12, tzinfo=UTC)
+    assert rule.after(rule.first) == datetime(2032, 2, 29, 12, tzinfo=UTC)
+
+
+def test_interval_jumps_from_an_old_anchor_without_accumulating_drift():
+    rule = resolve("every 7s", now=NOW, start="2001-02-03T04:05:06.789Z")
+    anchor = datetime(2001, 2, 3, 4, 5, 6, 789000, tzinfo=UTC)
+    for offset in (0, 1, 60, 86401, 86400000):
+        reference = NOW + timedelta(seconds=offset, microseconds=123)
+        candidate = rule.after(reference)
+        assert candidate is not None
+        assert reference < candidate <= reference + timedelta(seconds=7)
+        assert (candidate - anchor) % timedelta(seconds=7) == timedelta(0)
+
+
+def test_clock_requires_an_offset():
+    with pytest.raises(ValueError, match="timezone-aware"):
+        resolve("in 1m", now=NOW.replace(tzinfo=None))
+
+
+def test_elapsed_duration_boundary():
+    assert resolve("in 366d", now=NOW).first == NOW + timedelta(days=366)
+    with pytest.raises(ValueError, match="366 days"):
+        resolve("every 367d", now=NOW)
+
+
+def test_ancient_cron_anchor_uses_the_current_clock():
+    rule = resolve("0 9 * * *", now=NOW, timezone="UTC", start="0001-01-01T00:00Z")
+    assert rule.first == datetime(2026, 12, 23, 9, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("when", "start"),
+    [("every 366d", "9998-12-31T12:00Z"), ("0 0 29 2 *", "9996-01-01T00:00Z")],
+)
+def test_recurrence_stops_at_the_end_of_the_calendar(when, start):
+    rule = resolve(when, now=NOW, start=start, timezone="UTC")
+    assert rule.after(rule.first) is None

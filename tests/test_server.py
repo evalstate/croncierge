@@ -107,3 +107,15 @@ async def test_transport_filters_and_live_start(tmp_path):
         assert not (
             await poll_events_mcp(c, EVENT, {"topic": "blue"}, cursor=cursor)
         ).events
+
+
+async def test_successful_creation_matches_saved_schedule_at_calendar_limit(tmp_path):
+    async with Client(create_server(tmp_path / "calendar.db")) as client:
+        result = await client.call_tool(
+            "create_schedule",
+            {"name": "Archive", "when": "every 366d", "start": "9998-12-31T12:00Z"},
+        )
+        receipt = result.structured_content
+        assert receipt["upcoming"] == ["9998-12-31T12:00:00Z"]
+        listing = await client.call_tool("list_schedules", {})
+        assert listing.structured_content["result"] == [receipt["schedule"]]
