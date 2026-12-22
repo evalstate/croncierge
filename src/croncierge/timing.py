@@ -108,7 +108,8 @@ class Rule(BaseModel):
             except OverflowError:
                 return None
         elif self.cron is not None:
-            assert self.timezone
+            if not self.timezone:
+                raise ValueError("A stored cron rule requires a time zone.")
             candidate = cron_after(self.cron, self.timezone, moment)
         else:
             return None

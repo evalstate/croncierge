@@ -41,6 +41,8 @@ When the server restarts, it fires each overdue schedule once. If an hourly chec
 
 A [webhook lease](/webhooks) can survive a restart. The standalone event buffer starts empty. A new push subscription can miss the recovery event if it connects after the timer runs.
 
+If the timer can't read a due schedule, it logs the schedule ID and keeps the original definition in the `quarantined_schedules` table. Other callbacks continue. Back up the database before inspecting the record. Once you've recovered the definition or created a replacement, `cancel_schedule` with the original ID removes the saved copy.
+
 ## Protect access
 
 By default anyone who can reach the local endpoint can view, edit, and cancel every schedule. All authenticated clients also share one agenda. Run separate instances with separate data directories and credentials for people who should have independent access. The [managed preview](/managed) handles separate accounts on one service.

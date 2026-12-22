@@ -168,3 +168,21 @@ def test_edit_cannot_overwrite_another_schedule_through_an_inconsistent_id(book)
     with pytest.raises(ValueError, match=broken.id):
         book.change(broken.id, lambda s: s.update(now=NOW, paused=True))
     assert book.list_schedules(schedule_id=valid.id) == [valid]
+
+
+def test_failed_quarantine_rolls_back_the_whole_claim(book):
+    good = book.create(Schedule.create("wake", "in 1m", now=NOW))
+    bad = book.create(Schedule.create("broken", "in 2m", now=NOW))
+    with closing(sqlite3.connect(book.path)) as db, db:
+        db.execute("UPDATE schedules SET body='invalid' WHERE id=?", (bad.id,))
+        db.execute("""
+            CREATE TRIGGER stop_move BEFORE INSERT ON quarantined_schedules
+            BEGIN SELECT RAISE(ABORT, 'write failed'); END
+        """)
+    with pytest.raises(sqlite3.IntegrityError, match="write failed"):
+        book.take_due(bad.next_at, NOW)
+    with closing(sqlite3.connect(book.path)) as db, db:
+        assert db.execute("SELECT count(*) FROM schedules").fetchone() == (2,)
+        db.execute("DROP TRIGGER stop_move")
+    assert book.take_due(bad.next_at, NOW) == ([good], None)
+    assert book.take_due(bad.next_at, NOW) == ([], None)

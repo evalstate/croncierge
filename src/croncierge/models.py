@@ -46,6 +46,18 @@ class Schedule(BaseModel):
         return data
 
     @classmethod
+    def from_record(cls, schedule_id: str, body: str) -> Schedule:
+        """A stored definition must never direct a write to a different row."""
+        try:
+            schedule = cls.model_validate_json(body)
+        except ValueError:
+            # Validation errors can include the full note and context.
+            raise ValueError(f"Cannot read stored schedule {schedule_id}.") from None
+        if schedule.id != schedule_id:
+            raise ValueError(f"Stored schedule ID does not match {schedule_id}.")
+        return schedule
+
+    @classmethod
     def create(
         cls,
         name: str,
