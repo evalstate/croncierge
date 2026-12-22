@@ -1,5 +1,6 @@
 """Check the developer launchers without requiring Node or opening a browser."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -62,18 +63,56 @@ def test_installed_wheel_points_to_checkout(tmp_path, monkeypatch, capsys):
     assert "uv run croncierge dev docs" in capsys.readouterr().err
 
 
-def test_developer_command_propagates_failure(monkeypatch):
-    def fail(command, *, cwd, env, check):
-        assert cwd == ROOT
+def test_developer_command_propagates_failure(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "croncierge.cli",
+            "dev",
+            "demo",
+            "--once",
+            "--delay",
+            "0",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "Use a delay of 2 to 120 seconds" in result.stderr
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process replacement")
+def test_demo_inherits_the_terminal_and_keeps_the_note_intact(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+
+    def run_demo(executable, command):
+        assert Path.cwd() == ROOT
+        assert executable == sys.executable
         assert command == [
             sys.executable,
             str(ROOT / "demo.py"),
+            "--no-open",
             "--note",
             "Review build 24",
         ]
-        return subprocess.CompletedProcess(command, 7)
+        raise SystemExit(0)
 
-    monkeypatch.setattr(cli.subprocess, "run", fail)
+    monkeypatch.setattr(cli.os, "execv", run_demo)
     with pytest.raises(SystemExit) as exc:
-        invoke(monkeypatch, "demo", "--note", "Review build 24")
+        invoke(monkeypatch, "demo", "--no-open", "--note", "Review build 24")
+    assert exc.value.code == 0
+
+
+def test_mintlify_exit_status_reaches_the_cli(monkeypatch):
+    monkeypatch.setattr(cli.shutil, "which", lambda command: f"/bin/{command}")
+    monkeypatch.setattr(
+        cli.subprocess,
+        "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(command, 7),
+    )
+    with pytest.raises(SystemExit) as exc:
+        invoke(monkeypatch, "docs")
     assert exc.value.code == 7

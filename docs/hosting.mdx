@@ -15,13 +15,15 @@ cd croncierge
 uv run --locked croncierge
 ```
 
-The default endpoint is `http://127.0.0.1:8765/mcp`. Point your MCP host at that URL. To check an existing server, run the demo in another terminal from the same checkout. This version **adds a real alarm** to your running server.
+The default endpoint is `http://127.0.0.1:8765/mcp`. Point your MCP host at that URL. To check an existing server, run the demo in another terminal from the same checkout. The buttons create real schedules on that server.
 
 ```bash
 uv run --locked croncierge dev demo --url http://127.0.0.1:8765/mcp
 ```
 
-The viewer checks tool discovery before it starts the worker. If a host can see the five tools but never responds to an alarm, check that it also supports [MCP Events](/subscriptions) and has opened a matching subscription.
+The viewer checks tool discovery before it starts the worker. Press Ctrl+C to end the session and cancel the demo’s pending schedules. Closing the browser alone leaves the worker running. If the demo process is killed or the server is unreachable during shutdown, check `list_schedules` for any remaining demo schedules.
+
+If a host can see the five tools but never responds to an alarm, check that it also supports [MCP Events](/subscriptions) and has opened a matching subscription.
 
 ## Keep the agenda
 
