@@ -8,7 +8,7 @@
   <br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/wordmark-dark.png">
-    <img src="docs/images/wordmark-light.png" width="300" alt="Croncierge">
+    <img src="docs/images/wordmark-light.png" width="340" alt="Croncierge">
   </picture>
 </p>
 

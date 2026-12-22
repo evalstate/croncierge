@@ -48,7 +48,7 @@ h2 {
 }
 h1 img {
   display: block;
-  width: 206px;
+  width: 236px;
   height: auto;
 }
 input,
@@ -439,7 +439,7 @@ dd {
     gap: 6px;
   }
   h1 img {
-    width: 160px;
+    width: 178px;
   }
   h2 {
     font-size: 21px;

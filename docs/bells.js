@@ -1,4 +1,4 @@
-// Five front desk bells, seen from above. Each dome is also a clock face.
+// Five front desk bells with a cron star for a button. Each ring sends up * * * * *.
 // The docs and the demo share this transparent watercolor.
 (() => {
   if (document.querySelector("canvas.bells")) return;
@@ -8,9 +8,8 @@ precision highp float;
 uniform vec2 size;      // canvas in pixels
 uniform float cell;     // one dither pixel
 uniform float dark;     // 1 on a dark page
-uniform float weight;   // thickens the hands for small marks
 uniform vec2 fade;      // where rings dissolve: bottom edge, other edges
-uniform vec4 bell[5];   // x, y and radius in canvas heights, then the hour
+uniform vec3 bell[5];   // x, y and radius in canvas heights
 uniform float age[5];   // seconds since each bell last rang
 
 const float PI = 3.14159265;
@@ -18,7 +17,7 @@ const vec3 AQUA = vec3(.04, .70, .74), COBALT = vec3(.14, .38, .94), GREEN = vec
 const vec3 VIOLET = vec3(.50, .30, .90), ROSE = vec3(.98, .32, .58), CORAL = vec3(1., .50, .36);
 const vec3 GOLD = vec3(1., .80, .14), SKY = vec3(.22, .66, .98);
 
-vec3 density, gold, light;  // pigment on paper, gold over the mask, glow on a dark page
+vec3 density, light;  // pigment on paper, glow on a dark page
 float grain, threshold, gap, mask, edge, cover;
 vec4 slow, mid, fine;
 
@@ -93,36 +92,63 @@ void rings(float d, float r, float t, vec3 a, vec3 b, vec3 c, float seed, float 
   }
 }
 
-void ring_bell(vec2 p, vec4 b, float t, float seed, vec3 a, vec3 c, vec3 e, float reach) {
+float slab(vec2 p, vec2 half_size, float r) {
+  vec2 q = abs(p) - half_size + r;
+  return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r;
+}
+float star(vec2 p, float arm, float width) {
+  float d = 9.;
+  for (int i = 0; i < 3; i++) {
+    float turn = float(i) * PI / 3.;
+    vec2 tip = arm * vec2(sin(turn), cos(turn));
+    d = min(d, line(p, -tip, tip));
+  }
+  return d - width;
+}
+// Five stars in an arc over the bell, one for each field of a cron expression.
+void stars(vec2 q, float r, float t, float seed) {
+  float show = smoothstep(0., .15, t) * smoothstep(3.6, 2.2, t);
+  if (show <= 0.) return;
+  float n = clamp(floor(atan(q.x, q.y) / .4 + .5), -2., 2.), rise = r * 1.5 + .13 * (1. - exp(-t * 1.3));
+  float arm = .008 + r * .125, d = star(q - rise * vec2(sin(n * .4), cos(n * .4)), arm, arm * .27);
+  if (d > .03) return;
+  float clear = show * smoothstep(edge, -edge, d + .35 * wobble(seed));
+  density *= 1. - clear;
+  light *= 1. - clear;
+  vec3 ink = n < -1.5 ? AQUA : n < -.5 ? COBALT : n < .5 ? VIOLET : n < 1.5 ? ROSE : CORAL;
+  float amount = show * wash(d, seed + n);
+  density -= log(ink) * amount * 1.05;
+  light += mix(ink, vec3(1.), .1) * amount * .62;
+}
+
+void ring_bell(vec2 p, vec3 b, float t, float seed, vec3 dome_ink, vec3 shade_ink, vec3 base_ink, float reach) {
   float r = b.z;
   if (r <= 0.) return;
-  vec2 q = p - b.xy;
-  float d = length(q), angle = atan(q.x, q.y);
-  rings(d, r, t, a.b < .2 ? ROSE : a, c.b < .4 ? VIOLET : c, e, seed, reach);
-  if (d > r * 1.08) return;
-  cover = max(cover, smoothstep(edge, -edge, d - r + wobble(seed + 2.)));
+  rings(length(p - b.xy - vec2(0., r * .1)), r * 1.02, t, dome_ink.b < .2 ? ROSE : dome_ink,
+        shade_ink.b < .4 ? VIOLET : shade_ink, base_ink, seed, reach);
+  stars(p - b.xy + vec2(0., r * .42), r, t, seed);
 
-  glaze(d - r, a, .6, seed + 2.);
-  glaze(d - r * .75, c, .62, seed + 4.);
-  glaze(length(q - r * vec2(.05, -.06)) - r * .54, e, .46, seed + 6.);
-  float shade = .8 * smoothstep(-.5, .95, dot(q / r, vec2(.6, -.8))) * smoothstep(r * .74, r * .7, d);
-  density -= log(e) * .3 * gap * step(threshold, shade);
+  float sway = .05 * exp(-t * 2.2) * sin(t * 26.), press = .07 * exp(-t * 6.);
+  vec2 u = mat2(cos(sway), sin(sway), -sin(sway), cos(sway)) * (p - b.xy) / r;
+  if (length(u) > 1.5) return;
+  vec2 q = u + vec2(0., .42);
+  float dome = max(length(q) - .88, -q.y) * r;
+  float base = slab(u + vec2(0., .6), vec2(1., .125), .11) * r;
+  float stem = slab(u - vec2(0., .46 - press), vec2(.055, .07), .02) * r;
+  float button = star(u - vec2(0., .735 - press), .225, .062) * r;
+  float body = min(min(dome, base), min(stem, button));
+  cover = max(cover, smoothstep(edge, -edge, body + .5 * wobble(seed + 2.)));
+  density *= 1. - smoothstep(edge, -edge, body);
 
-  float hour = PI / 6., tick = mod(angle + hour * .5, hour) - hour * .5;
-  float quarter = step(abs(mod(floor(angle / hour + .5) + 12., 3.)), .5);
-  keep(max(abs(tick) * d - r * mix(.011, .018, quarter) * weight, abs(d - r * .875) - r * mix(.04, .062, quarter)));
-  float m = fract(b.w) * 2. * PI, h = b.w * hour;
-  vec2 minute = r * vec2(sin(m), cos(m)), hand = r * vec2(sin(h), cos(h));
-  keep(line(q, minute * .2, minute * .66) - r * .017 * weight);
-  keep(line(q, hand * .2, hand * .44) - r * .03 * weight);
-  float glint = abs(angle + .85);
-  keep(max(abs(d - r * .66) - r * .014 * smoothstep(.62, 0., glint), (glint - .6) * r));
-
-  float press = .045 * exp(-t * 6.);  // the button dips when it rings
-  keep(d - r * (.215 - press));
-  float button = d - r * (.165 - press) + .25 * wobble(5.);
-  gold = max(gold, -log(GOLD) * 1.1 * smoothstep(edge, -edge, button) * (1. + .7 * (grain - .5))
-    * (.55 + .9 * slow.y + .35 * exp(-pow((button + .004) / .004, 2.))));
+  glaze(dome, dome_ink, .85, seed + 2.);
+  glaze(max(dome, (.72 - length(q - vec2(-.24, .22))) * r), shade_ink, .55, seed + 4.);
+  float shade = .9 * smoothstep(-.1, .9, u.x - .3 * q.y) * smoothstep(edge, -edge, dome);
+  density -= log(shade_ink) * .32 * gap * step(threshold, shade);
+  if (button > 0.) glaze(stem, base_ink, .9, seed + 5.);
+  glaze(base, base_ink, 1.05, seed + 6.);
+  glaze(button, base_ink, 1.05, seed + 7.);
+  float glint = abs(atan(q.y, -q.x) - .85);
+  keep(max(abs(length(q) - .66) - .045 * smoothstep(.55, 0., glint), glint - .5) * r);
 }
 
 void main() {
@@ -135,19 +161,19 @@ void main() {
   slow = vec4(four(p * 2.3), four(p * 2.9 + 31.), two(p * 4.7 + 57.), two(p * 1.3 + 83.));
   mid = vec4(two(p * 6.), two(p * 8. + 21.), two(p * 11. + 43.), two(p * 5. + 71.));
   fine = vec4(noise(p * 33.), noise(p * 41. + 7.), noise(p * 27. + 3.), noise(p * 52. + 5.));
-  density = gold = light = vec3(0.);
+  density = light = vec3(0.);
   mask = cover = 0.;
 
   float reach = smoothstep(0., fade.x, p.y);
   if (fade.y > 0.) reach *= smoothstep(0., fade.y, min(1. - p.y, min(p.x, w - p.x)));
-  ring_bell(p, bell[0], age[0], 0., AQUA, COBALT, VIOLET, reach);
+  ring_bell(p, bell[0], age[0], 0., GOLD, CORAL, COBALT, reach);
   ring_bell(p, bell[1], age[1], 2., ROSE, VIOLET, COBALT, reach);
   ring_bell(p, bell[2], age[2], 6., GREEN, AQUA, COBALT, reach);
-  ring_bell(p, bell[3], age[3], 4., GOLD, CORAL, ROSE, reach);
-  ring_bell(p, bell[4], age[4], 5., SKY, GREEN, AQUA, reach);
+  ring_bell(p, bell[3], age[3], 4., VIOLET, COBALT, ROSE, reach);
+  ring_bell(p, bell[4], age[4], 5., SKY, AQUA, VIOLET, reach);
 
   // On a light page, alpha lets the page show through as the paper.
-  vec3 paint = exp(-density * (1. - .97 * mask) - gold);
+  vec3 paint = exp(-density * (1. - .97 * mask));
   float clear = min(paint.r, min(paint.g, paint.b));
   vec4 day = vec4(paint - clear, 1. - clear);
   day = mix(day, vec4(paint, 1.), cover);
@@ -157,15 +183,16 @@ void main() {
   gl_FragColor = mix(day, night, dark);
 }`;
 
-  // Position across the canvas, height, radius, hour, and when it rings in the eight-second round.
+  // Position across the canvas, height, radius, and when it rings in the eight-second round.
   const DESK = [
-    [0.7, 0.63, 0.49, 7, 1.5],
-    [0.89, 0.79, 0.33, 9.5, 2.1],
-    [0.51, 0.86, 0.25, 1.25, 2.6],
-    [0.115, 0.76, 0.31, 4.75, 5.9],
-    [0.315, 0.9, 0.2, 11, 5.2],
+    [0.7, 0.35, 0.29, 1.5],
+    [0.888, 0.38, 0.21, 2.2],
+    [0.515, 0.28, 0.17, 2.9],
+    [0.115, 0.36, 0.2, 5.9],
+    [0.32, 0.24, 0.13, 5.2],
   ];
   const ROUND = 8;
+  const pixel = new Uint8Array(4);
 
   const scene = document.createElement("canvas");
   scene.className = "bells";
@@ -191,18 +218,17 @@ void main() {
   gl.vertexAttribPointer(gl.getAttribLocation(program, "a"), 2, gl.FLOAT, false, 0, 0);
   const uniform = (name) => gl.getUniformLocation(program, name);
   const [size, cell, dark, age, bell] = ["size", "cell", "dark", "age", "bell"].map(uniform);
-  gl.uniform1f(uniform("weight"), 1);
   gl.uniform2f(uniform("fade"), 0.5, 0);
 
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const demo = document.getElementById("demo");
   const start = performance.now();
   let rang = -Infinity;
-  let frame, painted = 0, visible = false;
+  let frame, next = 0, visible = false;
 
   function paint() {
     const now = motion.matches ? 3.9 : (performance.now() - start) / 1000;
-    const ages = DESK.map(([, , , , at]) => (now - at + 2 * ROUND) % ROUND);
+    const ages = DESK.map(([, , , at]) => (now - at + 2 * ROUND) % ROUND);
     // In the demo, the largest bell waits for a real callback.
     if (demo) ages[0] = motion.matches ? 60 : now - rang;
     const night = getComputedStyle(scene).getPropertyValue("--night").trim() === "1";
@@ -213,9 +239,12 @@ void main() {
   function render() {
     cancelAnimationFrame(frame);
     if (!visible || document.hidden || !scene.width) return;
-    if (motion.matches || performance.now() - painted > 30) {
+    const began = performance.now();
+    if (motion.matches || began >= next) {
       paint();
-      painted = performance.now();
+      // Reading a pixel waits for the frame. Without a GPU, paint less often and leave the CPU free.
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      next = began + Math.max(30, 8 * (performance.now() - began));
     }
     if (!motion.matches) frame = requestAnimationFrame(render);
   }
@@ -230,8 +259,8 @@ void main() {
     gl.uniform2f(size, scene.width, scene.height);
     gl.uniform1f(cell, (w < 700 ? 2 : 3) * scale);
     // Shrink the bells on narrow pages so they keep their distance.
-    const fit = Math.min(1, Math.max(0.74, w / h / 5));
-    gl.uniform4fv(bell, DESK.flatMap(([x, y, r, hour]) => [(x * w) / h, 1 - (1 - y) * fit, r * fit, hour]));
+    const fit = Math.min(1, w / h / 3.6);
+    gl.uniform3fv(bell, DESK.flatMap(([x, y, r]) => [(x * w) / h, y * fit, r * fit]));
     render();
   }).observe(scene);
   new IntersectionObserver(([entry]) => {

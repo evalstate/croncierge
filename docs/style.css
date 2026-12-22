@@ -2,7 +2,7 @@
 [data-layout-item="layout"] {
   --desk: clamp(128px, 14vw, 200px);
   isolation: isolate;
-  padding-top: calc(var(--desk) - 28px);
+  padding-top: calc(var(--desk) - 4px);
   position: relative;
 }
 [data-layout-item="layout"]:not(:has(> .bells))::before {
