@@ -35,3 +35,5 @@ jobs:
         run: npx --yes mint@4.3.204 validate --no-telemetry
       - name: Check links
         run: npx --yes mint@4.3.204 broken-links --no-telemetry
+      - name: Check color contrast and image descriptions
+        run: npx --yes mint@4.3.204 a11y --no-telemetry
