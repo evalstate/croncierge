@@ -64,9 +64,10 @@ def install_tools(
                 start=start,
                 until=until,
             )
-            saved = await asyncio.to_thread(create, schedule)
+            receipt = Receipt.of(schedule)
+            await asyncio.to_thread(create, schedule)
             timer.changed.set()
-            return Receipt.of(saved)
+            return receipt
 
     @mcp.tool(annotations={"readOnlyHint": True})
     async def preview_schedule(

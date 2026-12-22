@@ -44,10 +44,12 @@ def instant(value: str, timezone: str | None) -> datetime:
     return result
 
 
-def cron_after(expr: str, timezone: str, after: datetime) -> datetime:
+def cron_after(expr: str, timezone: str, after: datetime) -> datetime | None:
     try:
         return next(CronSim(expr, after.astimezone(zone(timezone)))).astimezone(UTC)
-    except (CronSimError, StopIteration, OverflowError) as exc:
+    except (StopIteration, OverflowError):
+        return None
+    except CronSimError as exc:
         raise ValueError(
             "Invalid or unsatisfiable five-field cron expression."
         ) from exc
@@ -77,11 +79,17 @@ class Rule(BaseModel):
             return self.first
         if self.interval_seconds is not None:
             step = timedelta(seconds=self.interval_seconds)
-            candidate = self.first + ((moment - self.first) // step + 1) * step
+            try:
+                candidate = self.first + ((moment - self.first) // step + 1) * step
+            except OverflowError:
+                return None
         elif self.cron is not None:
             assert self.timezone
             candidate = cron_after(self.cron, self.timezone, moment)
         else:
+            return None
+        # Keep the same upper bound as resolve(), leaving room for UTC offsets.
+        if candidate is None or candidate.year >= 9999:
             return None
         return None if self.until and candidate > self.until else candidate
 
@@ -128,8 +136,10 @@ def resolve(
                 "Cron requires an IANA timezone, for example America/New_York."
             )
         cron = when
-        lower = max(now, anchor - timedelta(microseconds=1)) if anchor else now
+        lower = anchor - timedelta(microseconds=1) if anchor and anchor > now else now
         first = cron_after(when, timezone, lower)
+        if first is None:
+            raise ValueError("No future occurrence of this cron expression.")
     else:
         first = instant(when, timezone)
 
