@@ -59,17 +59,23 @@ The [MCP Events extension](https://modelcontextprotocol.io/extensions/events/ove
 
 ```python
 import asyncio
+import os
+
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, subscribe_events
 
+
 async def listen():
     async with Client(
-        "http://127.0.0.1:8765/mcp", extensions=[EventsClientExtension()]
+        "http://127.0.0.1:8765/mcp",
+        auth=os.getenv("CRONCIERGE_TOKEN"),
+        extensions=[EventsClientExtension()],
     ) as client:
         async for event in subscribe_events(
             client, "schedule.fired", {"topic": "releases"}, delivery="push"
         ):
             print(event.event_id, event.data)
+
 
 asyncio.run(listen())
 ```
