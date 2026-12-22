@@ -1,0 +1,32 @@
+---
+title: "Wake-up calls for AI agents"
+sidebarTitle: "Welcome"
+description: "Leave a time and a note with Croncierge. A listening agent can pick up the work after the caller leaves."
+---
+
+Croncierge is a [FastMCP](https://gofastmcp.com/docs/servers/events) server for scheduling callbacks. It keeps time for your agents and sends [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) when their schedules come due.
+
+Imagine a release finishes at 09:00. You want fifteen minutes of traffic before you judge the error rate. The release agent can leave the build number with Croncierge and end its session. At 09:15, a monitoring worker receives the build number and checks the metrics.
+
+<img width="816" src="/images/handoff.svg" alt="A worker subscribes to releases. The caller creates a schedule at 09:00 and exits. At 09:15 Croncierge sends schedule.fired to the worker." />
+
+## Two decisions
+
+A **schedule** answers *when*. The caller uses [`create_schedule`](/reference/tools#create_schedule) to set an alarm or a recurring rule. The standalone server saves the schedule in SQLite and runs a timer independently of the caller.
+
+A **subscription** answers *who*. An MCP client asks to receive [`schedule.fired`](/reference/event) events. It can listen for everything, for one schedule, or for a topic such as `releases`. A worker can subscribe once and handle callbacks from many short-lived callers.
+
+The worker decides what to do with each callback. In the release example, only the worker needs access to the monitoring server. Croncierge handles the time, the note, and the build number.
+
+<Note>
+  A host that can call MCP tools can set an alarm. To act on it automatically, you also need an [Events subscription](/subscriptions) and a host that can run the handler. An alarm can fire with no one listening.
+</Note>
+
+<Columns cols={2}>
+  <Card title="Watch a callback" icon="bell-concierge" href="/quickstart">
+    Start two servers, send a note, and check the receipt on disk.
+  </Card>
+  <Card title="Run your own server" icon="server" href="/hosting">
+    Keep an agenda across sessions and protect access with FastMCP.
+  </Card>
+</Columns>

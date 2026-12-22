@@ -1,0 +1,82 @@
+---
+title: "Schedules"
+description: "Choose between a delay, a local time, a fixed interval, and a calendar rule."
+---
+
+The question to ask first is whether you care about **elapsed time** or **the clock on the wall**. A health check every 24 hours should stay evenly spaced. A daily report at 09:00 should stay at nine when daylight saving time changes.
+
+You can try any rule with [`preview_schedule`](/reference/tools#preview_schedule). It returns up to three upcoming times without saving anything. The examples below are MCP tool arguments.
+
+## One-time alarms
+
+Use a delay when the starting point is the call itself. The server measures the delay from its own clock. This makes a delay a good fit for a release review that needs fifteen minutes of traffic.
+
+```json create_schedule
+{
+  "name": "Review build 284",
+  "when": "in 15m",
+  "topic": "releases",
+  "context": {"build": 284}
+}
+```
+
+For a specific appointment, give an ISO date and time. Include an offset, such as `2028-06-12T09:00:00-04:00`, or name the [IANA time zone](https://www.iana.org/time-zones) that defines the local time.
+
+```json create_schedule
+{
+  "name": "Open the release window",
+  "when": "2028-06-12T09:00",
+  "timezone": "America/New_York",
+  "topic": "releases"
+}
+```
+
+An alarm must be in the future. Croncierge rejects a local time that falls in a spring clock gap. If the clock passes the same local time twice in autumn, specify the offset to select the occurrence you mean.
+
+## Fixed intervals
+
+An interval follows a steady cadence. Without `start`, `every 10m` first fires ten minutes from creation. With a future `start`, the first callback is **at** that instant. A past start anchors the cadence to the first aligned time still in the future.
+
+To check a deployment at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the schedule leaves the agenda.
+
+```json preview_schedule
+{
+  "when": "every 10m",
+  "start": "2028-06-12T09:00",
+  "until": "2028-06-12T09:20",
+  "timezone": "America/New_York"
+}
+```
+
+Both `in` and `every` accept a positive whole number with one unit. Use `s` for seconds, `m` for minutes, `h` for hours, or `d` for 24-hour days. The longest duration is 366 days. Write an hour and a half as `90m`.
+
+## Calendar rules
+
+Use five-field cron for a routine that follows a local calendar. Supply the minute, hour, day of month, month, and day of week in that order. Cron requires a named `timezone`. Both `start` and `until` are optional inclusive limits on matching times.
+
+```json preview_schedule
+{
+  "when": "0 9 * * 1-5",
+  "timezone": "America/New_York"
+}
+```
+
+This rule fires at 09:00 on weekdays in New York. Across the spring change, Friday's callback lands at 14:00 UTC and Monday's at 13:00 UTC. An interval of `every 1d` starting at 09:00 on Friday would instead reach 10:00 local time on Sunday.
+
+Croncierge uses [CronSim](https://github.com/cuu508/cronsim) for calendar math. In New York, a fixed daily 02:30 callback moves to 03:00 on the spring transition. A fixed daily 01:30 callback fires once on the autumn transition. An hourly rule can fire in both copies of the repeated hour.
+
+## Change a schedule
+
+Keep `schedule.id` from the creation receipt. You can also find it with [`list_schedules`](/reference/tools#list_schedules). The ID stays the same when you edit the schedule.
+
+| Goal | What to send |
+| --- | --- |
+| Take a break | `update_schedule` with `paused: true` until you are ready |
+| Resume | `update_schedule` with `paused: false` to continue at the next future slot |
+| Delay the next call | `update_schedule` with `snooze_until` set to `in 30m` or an ISO time |
+| Change the cadence | Cancel the old schedule and create a new one |
+| Stop completely | `cancel_schedule` with the ID |
+
+Snoozing a 09:10 callback until 09:17 on a ten-minute schedule gives you a callback at 09:17 and another at 09:20. Snoozing also resumes a paused schedule. If a one-time alarm passes while paused, give it a future snooze time or cancel it.
+
+A cancellation removes future deadlines. The worker can still receive an event that Croncierge had already claimed for delivery.

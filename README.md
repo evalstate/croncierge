@@ -1,61 +1,77 @@
-# Croncierge 🔔
+<p align="center">
+  <img src="docs/images/croncierge.svg" width="960" alt="Croncierge · Wake-up calls for AI agents">
+</p>
 
-**Wake me later with this context.** Croncierge is a single-agenda [FastMCP](https://gofastmcp.com/docs/servers/events) server. A client schedules an alarm or recurrence. At the deadline Croncierge publishes a `schedule.fired` event. The subscribing host decides what to do next.
+<p align="center">
+  <a href="docs/quickstart.mdx"><b>Quickstart</b></a> &nbsp; · &nbsp;
+  <a href="docs/schedules.mdx">Schedules</a> &nbsp; · &nbsp;
+  <a href="docs/subscriptions.mdx">Subscriptions</a> &nbsp; · &nbsp;
+  <a href="docs/hosting.mdx">Self-hosting</a> &nbsp; · &nbsp;
+  <a href="https://github.com/jlowin/croncierge/actions/workflows/checks.yml">CI</a>
+</p>
 
-## Try it
+**Croncierge is a [FastMCP](https://gofastmcp.com/docs/servers/events) server that calls back on schedule.** Leave a time, a note, and the context another agent will need. The caller is free to check out. When the time comes, Croncierge publishes a `schedule.fired` event to subscribed MCP clients.
 
-Install [uv](https://docs.astral.sh/uv/) and run from this directory with Python 3.11 or newer.
+Suppose your release agent finishes a deployment at 9:00. You want fifteen minutes of traffic before you check the error rate. The agent leaves the build number with Croncierge and ends its session. At 9:15, a listening worker receives the number and calls a monitoring tool with its own credentials.
 
-```sh
+## See it happen
+
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, run the demo locally. It starts two MCP servers on your machine and opens a live view in your browser. No API keys or cloud accounts are required.
+
+```bash
+git clone https://github.com/jlowin/croncierge.git
+cd croncierge
 uv run --locked python demo.py
 ```
 
-The demo starts two loopback MCP servers. A worker opens a push stream. A different process schedules a callback and exits. Three seconds later the worker receives the event and calls the second server's `echo` tool. Both servers shut down when the demo ends.
+Enter a note you’ll recognize and choose **Schedule a callback**. Watch the caller exit while the countdown continues. When the worker receives the event, it calls `record_callback` on a second MCP server. That server writes the event to a local JSON file.
 
-For your own persistent agenda, run this in a terminal and leave it running.
+[![A live Croncierge run showing the caller exiting, the worker receiving the matching schedule ID, and the review inbox saving the event.](docs/images/live-callback.png)](docs/quickstart.mdx)
 
-```sh
+**Check the handoff yourself.** Expand *Caller exited* and *Worker received schedule.fired* to compare IDs and timestamps. Open the receipt in `.croncierge/demo/` to find your note. Try a second call and cancel it before the deadline. The inbox should have just the first file.
+
+Press Ctrl+C in the terminal to stop the demo. Use `--no-open` to choose your own browser, or `--once` for a JSON Lines trace.
+
+## Keep a schedule
+
+For your own agenda, start Croncierge in a terminal you can leave running. It needs one process and a SQLite file. By default, it listens at `http://127.0.0.1:8765/mcp` and saves schedules in `~/.croncierge/schedules.db`.
+
+```bash
 uv run --locked croncierge
 ```
 
-Connect an MCP client to `http://127.0.0.1:8765/mcp`. Try the demo against that process in a second terminal with `uv run --locked python demo.py --url http://127.0.0.1:8765/mcp`. The CLI stores schedules in `~/.croncierge/schedules.db`. Use `--db PATH` to change it. Run one server process per database. With `--stdio`, the timer runs only while the host keeps its subprocess alive.
+**A schedule sets the time. A subscription tells the host which events to receive.** They can belong to different clients. Start the [example listener](examples/listen.py) in a second terminal and leave it connected.
 
-## Schedule a callback
+```bash
+uv run --locked python examples/listen.py --topic releases
+```
 
-Call `create_schedule` with a name and a time. Names are labels and may repeat. The receipt includes a stable schedule ID and the next three occurrences when available.
+Use the [three-terminal quickstart](docs/quickstart.mdx#run-each-part) to send a test alarm, or connect your own MCP client to the same URL.
+
+Every [schedule](docs/schedules.mdx) needs a name and a time. A topic lets one subscription receive callbacks from many schedules. Here’s the request a release agent might send to `create_schedule`.
 
 ```json
 {
-  "name": "Deployment watch",
-  "when": "every 5m",
+  "name": "Check the error rate",
+  "when": "in 15m",
   "topic": "releases",
-  "note": "Check the staging deploy.",
-  "context": {"environment": "staging"}
+  "note": "Compare with the previous release.",
+  "context": {"build": 284, "environment": "production"}
 }
 ```
 
-| Use | `when` | Details |
+| When to call | `when` | Timing |
 | --- | --- | --- |
-| Relative alarm | `in 20m` | Count from server time |
-| Absolute alarm | `2027-04-15T09:00` | Set `timezone` to e.g. `America/New_York`, or include an offset in the timestamp |
-| Interval | `every 5m` | First firing after one interval, or at an explicit `start` |
-| Local cron | `0 9 * * 1-5` | Five fields and a required IANA `timezone` |
+| Once, after a delay | `in 15m` | Count from server time |
+| Once, at a local time | `2028-06-12T09:00` | Supply an IANA `timezone` or include an offset |
+| Every ten minutes | `every 10m` | Set `start` for the first call and `until` for an optional end |
+| Every weekday at nine | `0 9 * * 1-5` | Set `timezone` to a zone such as `America/New_York` |
 
-Use `s`, `m`, `h`, or `d` for elapsed durations. A day is 24 hours. Use cron for a fixed local time across DST. Both recurrence bounds, `start` and `until`, are inclusive ISO datetimes. For an ambiguous one-time local time, include the offset. A nonexistent time is rejected.
+Use `preview_schedule` to check up to three upcoming times, `list_schedules` to find an ID, `update_schedule` to pause, resume, or snooze, and `cancel_schedule` to end future calls. The [tool reference](docs/reference/tools.mdx) covers the exact inputs.
 
-| Tool | Purpose |
-| --- | --- |
-| `preview_schedule` | Check times before saving |
-| `create_schedule` | Add an alarm or recurrence |
-| `list_schedules` | Find by topic or schedule ID, with optional pagination. Pass `include_paused=false` for active only |
-| `update_schedule` | Set `paused` true or false, set `snooze_until` to an ISO time or `in 1h`, or replace topic, note or context |
-| `cancel_schedule` | Remove future firings. An event that has already been claimed can still arrive |
+## Who answers?
 
-Snoozing defers the next firing, then returns to the original cadence. Resume skips elapsed occurrences. To change the rule, cancel and recreate. Completed and cancelled schedules leave the list.
-
-## Receive an event
-
-The [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview) requires a compatible host. A tool call alone never subscribes anyone. Start the listener before the deadline. A different client can create the schedule and disappear.
+Here’s the core of the [FastMCP worker](examples/worker.py). The worker subscribes to the `releases` topic, even if the callers that will use it haven’t started yet.
 
 ```python
 import asyncio
@@ -74,32 +90,30 @@ async def listen():
         async for event in subscribe_events(
             client, "schedule.fired", {"topic": "releases"}, delivery="push"
         ):
-            print(event.event_id, event.data)
+            print(event.event_id, event.data, flush=True)
 
 
-asyncio.run(listen())
+if __name__ == "__main__":
+    asyncio.run(listen())
 ```
 
-Omit the filter for all callbacks, pass `{"schedule_id": "..."}` for one schedule, or pass `{"topic": "releases"}` for a group. Combined filters intersect. Each event carries `schedule_id`, `name`, `scheduled_for`, `topic`, `note`, and `context`. Topics are labels. Every authorized client of this server shares the same agenda.
+A connected worker can receive **push** events. An authenticated host with a verified **webhook** can receive callbacks after the original session closes, as long as it keeps its lease current. Hosts can also **poll** with an event cursor. The [subscription guide](docs/subscriptions.mdx) shows how to listen for all callbacks, a single schedule, or one topic.
 
-Treat event data as untrusted. Keep credentials out of the note and context. Croncierge never takes a callback URL on a schedule, invokes another tool, or runs a model. A host can deduplicate deliveries by subscription and event ID.
+Croncierge keeps time independently of connected clients. It skips deadlines missed during downtime. A firing can go unheard if nobody is listening. A disconnected agent needs a host that can start a new session.
 
-## Private access and webhooks
+The host chooses what happens next. Treat notes and context as untrusted data. Croncierge accepts no per-job destinations or downstream credentials. All clients of one self-hosted server share an agenda. [Protect access](docs/hosting.mdx) before exposing it beyond your machine.
 
-For a quick local bearer-token test, set `CRONCIERGE_TOKEN` in the environment of both the server and client. For your own FastMCP auth provider, use `create_server(auth=provider)` and run the returned app with HTTP. All authenticated users have the same access. Protect the SQLite file and terminate TLS before exposing any remote endpoint.
+## Development
 
-Native webhook delivery requires HTTP, auth, and at least one operator-approved HTTPS origin. For local testing, set a persistent token and a separate encryption key. Keep both private and save the key across restarts.
+Croncierge supports Python 3.11 and later. CI runs on 3.14. The lockfile pins FastMCP 4.2.11 and its experimental Events API. To check a change locally, run the same commands as [GitHub Actions](.github/workflows/checks.yml).
 
-```sh
-export CRONCIERGE_TOKEN="$(openssl rand -hex 32)"
-export CRONCIERGE_WEBHOOK_KEY="$(uv run --locked python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
-uv run --locked croncierge --webhook-origin https://hooks.example.org
+```bash
+uv run --locked ruff format --check .
+uv run --locked ruff check .
+uv run --locked ty check
+uv run --locked pytest -q --cov=src --cov-branch
 ```
 
-Replace the example origin with the actual host's callback origin. Repeat the flag to approve other origins. FastMCP verifies the endpoint and signs delivery. The CLI persists encrypted leases next to the agenda. The host must renew before each granted `refreshBefore` (maximum one day). Loopback/private destinations are disabled outside the isolated protocol tests.
+The [Mintlify documentation](docs/welcome.mdx) lives in [`docs/`](docs). To preview it with Node.js 22.20 or later, run `cd docs && npx --yes mint@4.3.204 dev`.
 
-## Delivery model
-
-Schedules survive restart. A timer waits for the next deadline and wakes on edits, even when no client is connected. Elapsed deadlines during downtime are skipped. Firing is fire-and-forget. A crash between claiming and publishing can lose an event. The short in-memory MCP delivery buffer is reset on restart. Push requires a connected worker, polling requires a returning client, and a webhook requires a live receiver and unexpired lease. A new subscription starts from now. A disconnected host cannot start itself.
-
-Run tests with `uv run --locked pytest`. This package pins FastMCP Events 4.2.11 because its API is experimental.
+[Apache License 2.0](LICENSE)

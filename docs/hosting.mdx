@@ -1,0 +1,100 @@
+---
+title: "Self-hosting"
+description: "Keep one agenda on disk and let different clients set and receive callbacks."
+---
+
+The smallest installation is one long-running Croncierge process and one SQLite file. Use HTTP when a caller might exit before the callback. The server owns the timer, so it needs to be running when the deadline arrives.
+
+## Start a server
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and clone the repository. The lockfile pins FastMCP 4.2.11 and its experimental Events extension.
+
+```bash
+git clone https://github.com/jlowin/croncierge.git
+cd croncierge
+uv run --locked croncierge
+```
+
+The default endpoint is `http://127.0.0.1:8765/mcp`. Point your MCP host at that URL. To check an existing server, run the demo in another terminal from the same checkout. This version **adds a real alarm** to your running server.
+
+```bash
+uv run --locked python demo.py --url http://127.0.0.1:8765/mcp
+```
+
+The viewer checks tool discovery before it starts the worker. If a host can see the five tools but never responds to an alarm, check that it also supports [MCP Events](/subscriptions) and has opened a matching subscription.
+
+## Keep the agenda
+
+The default database is `~/.croncierge/schedules.db`. Choose another location with `--db`. Croncierge creates the parent directory and database if needed. Keep the whole directory on a persistent volume so SQLite can manage its journal files.
+
+```bash
+uv run --locked croncierge --db ./data/releases.db --port 8765
+```
+
+Run one process per agenda. The process holds the live push connections and a timer that wakes when an earlier deadline is added. A service manager can restart it using the same command. Use a persistent machine or container for this deployment. A platform that stops the process between requests can miss callbacks.
+
+When the server restarts, future deadlines and manual pauses survive. Croncierge discards elapsed one-time alarms and advances recurring schedules to their next future slot. A [webhook lease](/webhooks) can survive a restart, but the in-memory event buffer starts empty.
+
+## Protect access
+
+By default anyone who can reach the local endpoint can view, edit, and cancel every schedule. All authenticated clients also share one agenda. Run separate instances with separate data directories and credentials for people who should have independent access. The [managed preview](/managed) handles separate accounts on one service.
+
+<Tabs>
+  <Tab title="Bearer token">
+    Set `CRONCIERGE_TOKEN` before launching the server. This command generates a temporary token without printing it. For a persistent service, put a stable value in your secret manager and supply it to both server and client.
+
+    ```bash
+    export CRONCIERGE_TOKEN="$(uv run --locked python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+    uv run --locked croncierge
+    ```
+
+    Clients send `Authorization: Bearer <token>`. The demo's `--url` mode and the example clients use `CRONCIERGE_TOKEN` from their own environment. Configure the same value in each terminal.
+
+    The CLI requires a token for an external bind such as `--host 0.0.0.0`. Terminate TLS before sending bearer credentials outside the machine. If you use a reverse proxy, allow streaming responses and long-lived requests.
+  </Tab>
+  <Tab title="FastMCP authentication">
+    You can pass a [FastMCP auth provider](https://gofastmcp.com/docs/servers/auth/authentication) directly to `create_server`. This example gives one trusted operator access. Save it as `private_server.py`, set `CRONCIERGE_TOKEN`, and run `uv run --locked python private_server.py`.
+
+    ```python private_server.py
+    import os
+
+    from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
+
+    from croncierge import create_server
+
+    token = os.environ["CRONCIERGE_TOKEN"]
+    if not token:
+        raise ValueError("Set a nonempty token.")
+    auth = StaticTokenVerifier(
+        tokens={token: {"client_id": "owner", "sub": "owner", "scopes": ["schedule"]}}
+    )
+    server = create_server("data/private.db", auth=auth)
+
+    if __name__ == "__main__":
+        server.run(transport="http", host="127.0.0.1", port=8765)
+    ```
+
+    Authentication controls entry to the shared agenda. Choose a provider that restricts access to the intended operator.
+  </Tab>
+</Tabs>
+
+## Run with one host
+
+A desktop host can launch Croncierge over standard input and output. In hosts that read an `mcpServers` object, substitute the absolute path to your checkout. Use a separate database if you already have an HTTP server running.
+
+```json
+{
+  "mcpServers": {
+    "croncierge": {
+      "command": "uv",
+      "args": [
+        "--directory", "/absolute/path/to/croncierge",
+        "run", "--locked", "croncierge", "--stdio",
+        "--db", "~/.croncierge/desktop.db"
+      ]
+    }
+  }
+}
+```
+
+This process normally exits with the host. Its database survives, but no timer runs while it is closed. Use HTTP for bearer authentication or webhooks. Leave `CRONCIERGE_TOKEN` unset for stdio.

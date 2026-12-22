@@ -1,0 +1,76 @@
+---
+title: "Subscriptions"
+description: "Connect a worker that receives callbacks from one schedule, a whole topic, or the entire agenda."
+---
+
+A schedule can outlive the agent that created it. For the callback to start new work, a host must be ready to receive [`schedule.fired`](/reference/event). Creating a schedule and subscribing to events are separate MCP operations.
+
+In the [quickstart](/quickstart), the monitoring worker subscribes to `releases` before the release agent starts. The worker can keep that subscription open for every subsequent deployment.
+
+## Choose a filter
+
+The event name is always `schedule.fired`. The subscription arguments control which occurrences the client sees.
+
+| What to receive | Arguments |
+| --- | --- |
+| Every firing | `{}` |
+| Any schedule labeled `releases` | `{"topic": "releases"}` |
+| One schedule | `{"schedule_id": "2748518fe4c142388b1c9ae402c4c14b"}` |
+
+Both filters use exact matching. If you supply both, the callback must match both. A **topic** is a label you choose when creating or updating a schedule. There is no topic to provision, no topic history, and no access control attached to the label.
+
+For a short delay, subscribing by topic first avoids a race. A subscriber that waits for the new schedule ID might connect after the alarm fires.
+
+## Listen with FastMCP
+
+This Python worker uses the experimental FastMCP Events API pinned by the repository. Start the [HTTP server](/hosting) first. Save the example as `worker.py` in the checkout and run `uv run --locked python worker.py`. Send a `releases` alarm from a separate terminal.
+
+```python worker.py
+import asyncio
+import os
+
+from fastmcp import Client
+from fastmcp_events import EventsClientExtension, subscribe_events
+
+from croncierge import EVENT, Fired
+
+
+async def listen():
+    async with Client(
+        "http://127.0.0.1:8765/mcp",
+        auth=os.getenv("CRONCIERGE_TOKEN"),
+        extensions=[EventsClientExtension()],
+    ) as client:
+        stream = subscribe_events(
+            client, EVENT, {"topic": "releases"}, delivery="push"
+        )
+        async for event in stream:
+            callback = Fired.model_validate(event.data)
+            print(event.event_id, callback.name, callback.context, flush=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(listen())
+```
+
+Iterating over the stream opens the subscription. To act on an event, let the worker select a permitted tool on a second MCP server. The [demo worker](https://github.com/jlowin/croncierge/blob/main/examples/worker.py) checks the schedule ID, deadline, topic, and expected context before calling `record_callback` with its own credentials. The note is data supplied by the caller.
+
+## Choose a delivery method
+
+| Method | Who needs to stay available? |
+| --- | --- |
+| Push | A worker with an open MCP stream. This is what the demo uses. |
+| [Webhook](/webhooks) | An authenticated host with a reachable HTTPS receiver and a current lease. The original MCP connection can close. |
+| Poll | A client that makes successive reads with a cursor. It handles callbacks when it next asks. |
+
+Croncierge's timer runs independently in all three cases. A disconnected laptop cannot start itself from a push event. If a callback must reach a host next month, run the host somewhere that stays available and renew any webhook lease in the meantime.
+
+## Reconnect
+
+A fresh subscription starts at the current position. To resume a stream, keep its opaque `cursor` with the event name and filters, then pass it back to `subscribe_events`. Store progress after processing a callback. A cursor can point to an earlier position, so use [`eventId`](/reference/event#duplicates-and-gaps) to recognize a repeated firing.
+
+The standalone server keeps the latest 1,000 events in memory across all topics. A restart clears this buffer. If `stream.truncated` becomes true, the server could not provide the entire requested range. For a release review, check the current deployment directly before continuing.
+
+<Note>
+  Scheduled deadlines and event delivery have different lifetimes. Croncierge keeps future schedules on disk, skips deadlines missed while the server was down, and offers bounded replay for events it actually emitted.
+</Note>
