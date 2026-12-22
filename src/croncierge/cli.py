@@ -2,6 +2,7 @@
 
 import argparse
 import os
+from contextlib import suppress
 from pathlib import Path
 
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
@@ -57,10 +58,13 @@ def main() -> None:
             args.webhook_origin, store=encrypted_store(directory, key)
         )
     server = create_server(args.db, auth=auth, webhooks=hooks)
-    if args.stdio:
-        server.run(transport="stdio", show_banner=False)
-    else:
-        server.run(transport="http", host=args.host, port=args.port, show_banner=False)
+    with suppress(KeyboardInterrupt):
+        if args.stdio:
+            server.run(transport="stdio", show_banner=False)
+        else:
+            server.run(
+                transport="http", host=args.host, port=args.port, show_banner=False
+            )
 
 
 if __name__ == "__main__":
