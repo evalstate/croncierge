@@ -51,7 +51,8 @@ def main() -> None:
             parser.error(
                 "Set CRONCIERGE_WEBHOOK_KEY to a persistent Fernet key for webhook leases."
             )
-        directory = Path(args.db).expanduser().with_suffix(".webhooks")
+        path = Path(args.db).expanduser()
+        directory = path.with_name(path.name + ".webhooks")
         hooks = AllowedWebhooks(
             args.webhook_origin, store=encrypted_store(directory, key)
         )

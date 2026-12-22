@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,8 +13,7 @@ from .models import Schedule
 
 
 class Book(Protocol):
-    def create(self, schedule: Schedule) -> Schedule: ...
-    def list(
+    def list_schedules(
         self,
         *,
         topic: str | None,
@@ -50,7 +49,9 @@ class SQLiteBook:
             """)
 
     @contextmanager
-    def _transaction(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+    def _transaction(
+        self, *, write: bool = False
+    ) -> Generator[sqlite3.Connection, None, None]:
         with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
             if write:
                 db.execute("BEGIN IMMEDIATE")
@@ -76,7 +77,7 @@ class SQLiteBook:
             self._save(db, schedule, create=True)
         return schedule
 
-    def list(
+    def list_schedules(
         self,
         *,
         topic: str | None = None,

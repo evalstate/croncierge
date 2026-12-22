@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
@@ -20,7 +20,7 @@ class Timer:
         self.changed = asyncio.Event()
 
     @asynccontextmanager
-    async def lifespan(self, server: FastMCP) -> AsyncIterator[dict]:
+    async def lifespan(self, server: FastMCP) -> AsyncGenerator[dict, None]:
         async with asyncio.TaskGroup() as tasks:
             worker = tasks.create_task(self.run(datetime.now(UTC)))
             try:

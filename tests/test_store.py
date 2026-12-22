@@ -19,11 +19,11 @@ def test_preview_and_change(book):
         Schedule.create("coffee", "every 5m", now=NOW, topic="home", context={"cup": 1})
     )
     assert [x.minute for x in s.preview()] == [5, 10, 15]
-    assert book.list(topic="office") == []
-    assert book.list(schedule_id=s.id) == [s]
+    assert book.list_schedules(topic="office") == []
+    assert book.list_schedules(schedule_id=s.id) == [s]
     pause = book.change(s.id, lambda old: old.update(now=NOW, paused=True))
     assert pause.preview() == []
-    assert book.list(include_paused=False) == []
+    assert book.list_schedules(include_paused=False) == []
     assert book.take_due(NOW + timedelta(minutes=10), NOW) == ([], None)
     resume = book.change(
         s.id, lambda old: old.update(now=NOW + timedelta(minutes=12), paused=False)
@@ -53,8 +53,8 @@ def test_reopen_skips_missed_slots(book):
     later = NOW + timedelta(hours=8)
     reopened = SQLiteBook(book.path)
     assert reopened.take_due(later, later) == ([], later + timedelta(minutes=1))
-    assert reopened.list()[0].id == series.id
-    assert len(reopened.list()) == 1
+    assert reopened.list_schedules()[0].id == series.id
+    assert len(reopened.list_schedules()) == 1
 
 
 def test_book_read_and_claim_are_atomic(book):
@@ -62,7 +62,7 @@ def test_book_read_and_claim_are_atomic(book):
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(lambda _: book.take_due(s.next_at, NOW), range(2)))
     assert [item for batch, _ in results for item in batch] == [s]
-    assert book.list() == []
+    assert book.list_schedules() == []
 
 
 def test_fire_filters_and_identity():
