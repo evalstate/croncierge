@@ -1,0 +1,91 @@
+import asyncio
+from datetime import timedelta
+
+from cryptography.fernet import Fernet
+from fastmcp import Client
+from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
+from fastmcp_events import (
+    EventsClientExtension,
+    new_webhook_secret,
+    subscribe_webhook,
+    verify_webhook,
+)
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+from support import serve
+
+from croncierge import EVENT, AllowedWebhooks, create_server
+from croncierge.webhooks import encrypted_store
+
+
+async def test_signed_lease_survives_renewal_restart_and_retry(tmp_path):
+    secret = new_webhook_secret()
+    key = Fernet.generate_key().decode()
+    token = "dev-owner"
+    completed = asyncio.Event()
+    received = []
+
+    async def receive(request):
+        message = verify_webhook(secret, request.headers, await request.body())
+        if message.get("type") == "verification":
+            return JSONResponse({"challenge": message["challenge"]})
+        if message.get("type") == "gap":
+            return Response(status_code=204)
+        received.append((request.headers["webhook-id"], message))
+        if len(received) == 1:
+            return Response(status_code=503)
+        completed.set()
+        return Response(status_code=204)
+
+    receiver = Starlette(routes=[Route("/receive", receive, methods=["POST"])])
+    async with serve(receiver, tmp_path) as (origin, tls), asyncio.timeout(18):
+
+        def app():
+            hooks = AllowedWebhooks(
+                [origin],
+                allow_private_addresses=True,
+                ssl_context=tls,
+                store=encrypted_store(tmp_path / "leases", key),
+                interval=0.1,
+                min_ttl=timedelta(milliseconds=250),
+            )
+            auth = StaticTokenVerifier(
+                tokens={token: {"client_id": "test", "sub": "owner"}}
+            )
+            return create_server(
+                tmp_path / "cron.db", auth=auth, webhooks=hooks
+            ).http_app()
+
+        async with serve(app()) as (url, _):
+            async with Client(
+                url + "/mcp", auth=token, extensions=[EventsClientExtension()]
+            ) as host:
+                params = {
+                    "url": origin + "/receive",
+                    "secret": secret,
+                    "arguments": {"topic": "work"},
+                }
+                lease = await subscribe_webhook(host, EVENT, ttl_ms=1500, **params)
+                renewed = await subscribe_webhook(
+                    host, EVENT, ttl_ms=15000, cursor=lease.cursor, **params
+                )
+                assert (
+                    renewed.id == lease.id
+                    and renewed.refresh_before > lease.refresh_before
+                )
+            async with Client(url + "/mcp", auth=token) as caller:
+                await caller.call_tool(
+                    "create_schedule",
+                    {"name": "test", "topic": "work", "when": "in 3s"},
+                )
+        for path in (tmp_path / "leases").rglob("*"):
+            if path.is_file():
+                assert secret.encode() not in path.read_bytes()
+                assert token.encode() not in path.read_bytes()
+        async with serve(app()):
+            await completed.wait()
+        assert len(received) == 2
+        assert received[0][0] == received[1][0]
+        assert received[0][1]["eventId"] == received[1][1]["eventId"]
+        assert received[1][1]["data"]["name"] == "test"

@@ -221,3 +221,18 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Croncierge local state and secrets
+.venv/
+*.py[cod]
+.coverage*
+.env.*
+!.env.example
+*.db
+*.db-*
+*.webhooks/
+*.sqlite*
+*.pem
+*.key
+.croncierge/
+.DS_Store

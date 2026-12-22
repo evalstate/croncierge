@@ -1,0 +1,88 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from croncierge.models import Fired, Schedule
+from croncierge.store import SQLiteBook
+
+NOW = datetime(2026, 12, 22, 12, tzinfo=UTC)
+
+
+@pytest.fixture
+def book(tmp_path):
+    return SQLiteBook(tmp_path / "cron.db")
+
+
+def test_preview_and_change(book):
+    s = book.create(
+        Schedule.create("coffee", "every 5m", now=NOW, topic="home", context={"cup": 1})
+    )
+    assert [x.minute for x in s.preview()] == [5, 10, 15]
+    assert book.list_schedules(topic="office") == []
+    assert book.list_schedules(schedule_id=s.id) == [s]
+    pause = book.change(s.id, lambda old: old.update(now=NOW, paused=True))
+    assert pause.preview() == []
+    assert book.list_schedules(include_paused=False) == []
+    assert book.take_due(NOW + timedelta(minutes=10), NOW) == ([], None)
+    resume = book.change(
+        s.id, lambda old: old.update(now=NOW + timedelta(minutes=12), paused=False)
+    )
+    assert resume.next_at.minute == 15
+    snoozed = book.change(s.id, lambda old: old.update(now=NOW, snooze_until="in 18m"))
+    assert [x.minute for x in snoozed.preview()] == [18, 20, 25]
+    assert book.cancel(s.id)
+    assert not book.cancel(s.id)
+    with pytest.raises(ValueError, match="not found"):
+        book.change(s.id, lambda old: old)
+
+
+def test_pause_expired_alarm_can_snooze(book):
+    s = Schedule.create("coffee", "in 5m", now=NOW).update(paused=True, now=NOW)
+    later = NOW + timedelta(hours=1)
+    with pytest.raises(ValueError):
+        s.update(now=later, paused=False)
+    snoozed = book.create(s.update(now=later, snooze_until="in 5m"))
+    assert book.take_due(later, NOW) == ([], snoozed.next_at)
+    assert book.take_due(snoozed.next_at, NOW) == ([snoozed], None)
+
+
+def test_reopen_skips_missed_slots(book):
+    series = book.create(Schedule.create("coffee", "every 1m", now=NOW))
+    book.create(Schedule.create("coffee", "in 20m", now=NOW))
+    later = NOW + timedelta(hours=8)
+    reopened = SQLiteBook(book.path)
+    assert reopened.take_due(later, later) == ([], later + timedelta(minutes=1))
+    assert reopened.list_schedules()[0].id == series.id
+    assert len(reopened.list_schedules()) == 1
+
+
+def test_book_read_and_claim_are_atomic(book):
+    s = book.create(Schedule.create("coffee", "in 1m", now=NOW))
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: book.take_due(s.next_at, NOW), range(2)))
+    assert [item for batch, _ in results for item in batch] == [s]
+    assert book.list_schedules() == []
+
+
+def test_fire_filters_and_identity():
+    s = Schedule.create("coffee", "every 5m", now=NOW, topic="morning")
+    event = Fired.from_schedule(s)
+    assert event.for_subscription() is event
+    assert event.for_subscription(topic="morning") is event
+    assert event.for_subscription(schedule_id=s.id) is event
+    assert event.for_subscription(schedule_id=s.id, topic="night") is None
+    assert event.for_subscription(schedule_id="other") is None
+    assert event.event_id == Fired.from_schedule(s).event_id
+    assert event.event_id != Fired.from_schedule(s.advance(s.next_at)).event_id
+
+
+def test_invalid_snooze_and_payloads():
+    s = Schedule.create("coffee", "every 5m", now=NOW, until="2026-12-22T13:00Z")
+    for snooze in ("in 2m", "in 2h"):
+        with pytest.raises(ValueError):
+            s.update(snooze_until=snooze, now=NOW)
+    with pytest.raises(ValueError):
+        s.update(now=NOW, context={"msg": "!" * 16385})
+    with pytest.raises(ValueError):
+        s.update(now=NOW, topic="https://example.com/")
