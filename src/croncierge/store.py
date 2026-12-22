@@ -1,0 +1,145 @@
+"""Single-agenda persistence. The sender runs after the claim commits."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Protocol
+
+from .models import Schedule
+
+
+class Book(Protocol):
+    def create(self, schedule: Schedule) -> Schedule: ...
+    def list(
+        self,
+        *,
+        topic: str | None,
+        include_paused: bool,
+        schedule_id: str | None,
+        limit: int,
+        offset: int,
+    ) -> list[Schedule]: ...
+    def change(
+        self, schedule_id: str, edit: Callable[[Schedule], Schedule]
+    ) -> Schedule: ...
+    def cancel(self, schedule_id: str) -> bool: ...
+
+
+class SQLiteBook:
+    def __init__(self, path: str | Path):
+        self.path = Path(path).expanduser()
+        if str(self.path) == ":memory:":
+            raise ValueError("Use a file for the schedule database.")
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.path.touch(mode=0o600, exist_ok=True)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE IF NOT EXISTS schedules (
+                    id TEXT PRIMARY KEY,
+                    topic TEXT NOT NULL,
+                    deadline REAL,
+                    body TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS next_due ON schedules(deadline)
+                    WHERE deadline IS NOT NULL;
+            """)
+
+    @contextmanager
+    def _transaction(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
+            if write:
+                db.execute("BEGIN IMMEDIATE")
+            yield db
+
+    @staticmethod
+    def _save(
+        db: sqlite3.Connection, schedule: Schedule, *, create: bool = False
+    ) -> None:
+        deadline = None if schedule.paused else schedule.next_at.timestamp()
+        values = schedule.topic, deadline, schedule.model_dump_json(), schedule.id
+        if create:
+            db.execute(
+                "INSERT INTO schedules(topic,deadline,body,id) VALUES(?,?,?,?)", values
+            )
+        else:
+            db.execute(
+                "UPDATE schedules SET topic=?,deadline=?,body=? WHERE id=?", values
+            )
+
+    def create(self, schedule: Schedule) -> Schedule:
+        with self._transaction(write=True) as db:
+            self._save(db, schedule, create=True)
+        return schedule
+
+    def list(
+        self,
+        *,
+        topic: str | None = None,
+        include_paused: bool = True,
+        schedule_id: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Schedule]:
+        with self._transaction() as db:
+            rows = db.execute(
+                """
+                SELECT body FROM schedules WHERE (? IS NULL OR topic=?)
+                AND (? IS NULL OR id=?) AND (? OR deadline IS NOT NULL)
+                ORDER BY deadline IS NULL, deadline,id LIMIT ? OFFSET ?
+            """,
+                (topic, topic, schedule_id, schedule_id, include_paused, limit, offset),
+            )
+            return [Schedule.model_validate_json(row[0]) for row in rows]
+
+    def change(
+        self, schedule_id: str, edit: Callable[[Schedule], Schedule]
+    ) -> Schedule:
+        with self._transaction(write=True) as db:
+            row = db.execute(
+                "SELECT body FROM schedules WHERE id=?", (schedule_id,)
+            ).fetchone()
+            if not row:
+                raise ValueError("Schedule not found.")
+            schedule = edit(Schedule.model_validate_json(row[0]))
+            self._save(db, schedule)
+            return schedule
+
+    def cancel(self, schedule_id: str) -> bool:
+        with self._transaction(write=True) as db:
+            return (
+                db.execute("DELETE FROM schedules WHERE id=?", (schedule_id,)).rowcount
+                == 1
+            )
+
+    def take_due(
+        self, now: datetime, started_at: datetime
+    ) -> tuple[list[Schedule], datetime | None]:
+        """Claim a bounded batch exactly once. Omit slots missed during downtime."""
+        fired = []
+        with self._transaction(write=True) as db:
+            rows = db.execute(
+                """
+                SELECT body FROM schedules WHERE deadline <= ? ORDER BY deadline,id LIMIT 128
+            """,
+                (now.timestamp(),),
+            ).fetchall()
+            for (body,) in rows:
+                schedule = Schedule.model_validate_json(body)
+                if schedule.next_at >= started_at:
+                    fired.append(schedule)
+                following = schedule.advance(now)
+                if following:
+                    self._save(db, following)
+                else:
+                    db.execute("DELETE FROM schedules WHERE id=?", (schedule.id,))
+            (deadline,) = db.execute(
+                "SELECT MIN(deadline) FROM schedules WHERE deadline IS NOT NULL"
+            ).fetchone()
+        return fired, datetime.fromtimestamp(
+            deadline, UTC
+        ) if deadline is not None else None
