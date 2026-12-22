@@ -14,7 +14,7 @@ def test_relative_alarm_and_interval():
     assert alarm.after(alarm.first) is None
     every = resolve("every 5m", now=NOW)
     assert every.first.minute == 7
-    assert every.after(NOW + timedelta(minutes=16)).minute == 22
+    assert every.after(NOW + timedelta(minutes=16)) == NOW + timedelta(minutes=20)
 
 
 def test_interval_inclusive_bounds_and_old_anchor():
@@ -23,6 +23,7 @@ def test_interval_inclusive_bounds_and_old_anchor():
     )
     assert rule.first.minute == 10
     assert rule.after(rule.first) == rule.until
+    assert rule.until is not None
     assert rule.after(rule.until) is None
     old = resolve("every 5m", start="2000-01-01T00:01Z", now=NOW)
     assert old.first.minute == 6

@@ -74,7 +74,9 @@ def test_fire_filters_and_identity():
     assert event.for_subscription(schedule_id=s.id, topic="night") is None
     assert event.for_subscription(schedule_id="other") is None
     assert event.event_id == Fired.from_schedule(s).event_id
-    assert event.event_id != Fired.from_schedule(s.advance(s.next_at)).event_id
+    successor = s.advance(s.next_at)
+    assert successor is not None
+    assert event.event_id != Fired.from_schedule(successor).event_id
 
 
 def test_invalid_snooze_and_payloads():

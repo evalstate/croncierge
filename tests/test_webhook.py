@@ -61,15 +61,26 @@ async def test_signed_lease_survives_renewal_restart_and_retry(tmp_path):
             async with Client(
                 url + "/mcp", auth=token, extensions=[EventsClientExtension()]
             ) as host:
-                params = {
-                    "url": origin + "/receive",
-                    "secret": secret,
-                    "arguments": {"topic": "work"},
-                }
-                lease = await subscribe_webhook(host, EVENT, ttl_ms=1500, **params)
-                renewed = await subscribe_webhook(
-                    host, EVENT, ttl_ms=15000, cursor=lease.cursor, **params
+                target = origin + "/receive"
+                lease = await subscribe_webhook(
+                    host,
+                    EVENT,
+                    {"topic": "work"},
+                    url=target,
+                    secret=secret,
+                    ttl_ms=1500,
                 )
+                renewed = await subscribe_webhook(
+                    host,
+                    EVENT,
+                    {"topic": "work"},
+                    url=target,
+                    secret=secret,
+                    ttl_ms=40000,
+                    cursor=lease.cursor,
+                )
+                assert lease.refresh_before is not None
+                assert renewed.refresh_before is not None
                 assert (
                     renewed.id == lease.id
                     and renewed.refresh_before > lease.refresh_before
