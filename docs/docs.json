@@ -59,8 +59,8 @@
   "styling": {
     "codeblocks": {
       "theme": {
-        "light": "snazzy-light",
-        "dark": "dark-plus"
+        "light": "github-light-default",
+        "dark": "github-dark-default"
       }
     }
   },
