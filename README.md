@@ -21,7 +21,7 @@ With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, ru
 ```bash
 git clone https://github.com/jlowin/croncierge.git
 cd croncierge
-uv run --locked python demo.py
+uv run --locked croncierge dev demo
 ```
 
 Enter a note you’ll recognize and choose **Schedule a callback**. Watch the caller exit while the countdown continues. When the worker receives the event, it calls `record_callback` on a second MCP server. That server writes the event to a local JSON file.
@@ -30,7 +30,7 @@ Enter a note you’ll recognize and choose **Schedule a callback**. Watch the ca
 
 **Check the handoff yourself.** Expand *Caller exited* and *Worker received schedule.fired* to compare IDs and timestamps. Open the receipt in `.croncierge/demo/` to find your note. Try a second call and cancel it before the deadline. The inbox should have just the first file.
 
-Press Ctrl+C in the terminal to stop the demo. Use `--no-open` to choose your own browser, or `--once` for a JSON Lines trace.
+Press Ctrl+C in the terminal to stop the demo. The original `uv run --locked python demo.py` entry point works too. Use `--no-open` to choose your own browser, or `--once` for a JSON Lines trace.
 
 ## Keep a schedule
 
@@ -116,6 +116,6 @@ uv run --locked pytest -q --cov=src --cov-branch
 
 [GitHub Actions](.github/workflows/checks.yml) also drives the live viewer in headless Chrome. With Google Chrome installed, run `uv run --locked --group browser pytest -q tests/test_demo.py` to include the browser test.
 
-The [Mintlify documentation](docs/welcome.mdx) lives in [`docs/`](docs). To preview it with Node.js 22.20 or later, run `cd docs && npx --yes mint@4.3.204 dev`.
+The [Mintlify documentation](docs/welcome.mdx) lives in [`docs/`](docs). With Node.js 22.20 or newer installed, run `uv run --locked croncierge dev docs` from the checkout to open a live preview. Both `dev` commands accept `--no-open`.
 
 [Apache License 2.0](LICENSE)

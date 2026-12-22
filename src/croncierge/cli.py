@@ -2,6 +2,9 @@
 
 import argparse
 import os
+import shutil
+import subprocess
+import sys
 from contextlib import suppress
 from pathlib import Path
 
@@ -10,19 +13,87 @@ from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 from .server import create_server
 from .webhooks import AllowedWebhooks, encrypted_store
 
+MINT = "mint@4.3.204"
+
+
+def _dev(parser: argparse.ArgumentParser, target: str, flags: list[str]) -> None:
+    """Use the developer checkout even when invoked from a subdirectory."""
+    root = Path(__file__).resolve().parents[2]
+    if not (root / "src/croncierge/cli.py").is_file():
+        root = Path.cwd()
+    if not (root / "src/croncierge/cli.py").is_file():
+        parser.error(
+            "Developer commands need a Croncierge checkout. Clone "
+            "https://github.com/jlowin/croncierge and run uv run croncierge dev "
+            f"{target} there."
+        )
+    env = None
+    if target == "docs":
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CRONCIERGE_")}
+        directory = root / "docs"
+        if not (directory / "docs.json").is_file():
+            parser.error(
+                f"Missing Mintlify configuration at {directory / 'docs.json'}."
+            )
+        npx = shutil.which("npx")
+        if not npx:
+            parser.error("Install Node.js 22.20 or newer with npm to preview the docs.")
+        command = [npx, "--yes", MINT, "dev", "--no-telemetry", *flags]
+    else:
+        directory = root
+        if not (root / "demo.py").is_file():
+            parser.error(f"Missing demo.py in {root}.")
+        command = [sys.executable, str(root / "demo.py"), *flags]
+    try:
+        result = subprocess.run(command, cwd=directory, env=env, check=False)
+    except KeyboardInterrupt:
+        return
+    if result.returncode:
+        raise SystemExit(result.returncode)
+
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="croncierge")
-    parser.add_argument("--db", default="~/.croncierge/schedules.db")
+    parser = argparse.ArgumentParser(
+        prog="croncierge",
+        description="Schedule callbacks over MCP Events. Start the HTTP server by default.",
+        allow_abbrev=False,
+    )
+    commands = parser.add_subparsers(
+        dest="command", title="commands", metavar="[command]"
+    )
+    dev = commands.add_parser(
+        "dev",
+        help="Launch the developer documentation or interactive demo",
+        description="Preview the Mintlify docs or launch the live MCP demo from a checkout.",
+        epilog="Extra arguments go to the selected command. Use --no-open to print its URL.",
+    )
+    dev.add_argument(
+        "target",
+        choices=("docs", "demo"),
+        help="docs opens Mintlify, demo opens the live viewer",
+    )
+    dev.add_argument("flags", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--db",
+        default="~/.croncierge/schedules.db",
+        help="SQLite agenda (default: %(default)s)",
+    )
     parser.add_argument(
         "--stdio", action="store_true", help="Run as a child of one MCP host"
     )
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--host", default="127.0.0.1", help="Bind address (default: %(default)s)"
+    )
+    parser.add_argument(
+        "--port", type=int, default=8765, help="HTTP port (default: %(default)s)"
+    )
     parser.add_argument(
         "--webhook-origin", action="append", help="Allow an exact HTTPS callback origin"
     )
     args = parser.parse_args()
+    if args.command == "dev":
+        _dev(dev, args.target, args.flags)
+        return
     token = os.environ.get("CRONCIERGE_TOKEN")
     if args.stdio and (token or args.webhook_origin):
         parser.error("Use HTTP for bearer auth and webhook subscriptions.")

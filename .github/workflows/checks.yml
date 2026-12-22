@@ -28,7 +28,7 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --group browser
       - name: Smoke test the demo without development dependencies
-        run: uv run --locked --isolated --no-dev python demo.py --once --output "$RUNNER_TEMP/receipts"
+        run: uv run --locked --isolated --no-dev croncierge dev demo --once --output "$RUNNER_TEMP/receipts"
       - name: Check formatting
         run: uv run --locked ruff format --check .
       - name: Lint
