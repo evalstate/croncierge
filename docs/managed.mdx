@@ -25,7 +25,7 @@ The first successful call returns `created: true`. An identical retry returns `c
 
 ## Count firings
 
-A firing counts once when the scheduler records it. Ten listeners, a webhook retry, and a replay all use the same firing. It still counts when there are no listeners. Deadlines skipped during server downtime use no allowance.
+A firing counts once when the scheduler records it. Ten listeners, a webhook retry, and a replay all use the same firing. It still counts when there are no listeners. When a recurrence is overdue after a restart, one recovery event counts as one firing.
 
 Call `get_account` with `{}` to see your plan and usage. A creation receipt also includes `account` and `projected_firings_this_month`. The projection describes the new schedule before any account limit applies.
 

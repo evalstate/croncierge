@@ -33,7 +33,9 @@ uv run --locked croncierge --db ./data/releases.db --port 8765
 
 Run one process per agenda. The process holds the live push connections and a timer that wakes when an earlier deadline is added. A service manager can restart it using the same command. Use a persistent machine or container for this deployment. A platform that stops the process between requests can miss callbacks.
 
-When the server restarts, future deadlines and manual pauses survive. Croncierge discards elapsed one-time alarms and advances recurring schedules to their next future slot. A [webhook lease](/webhooks) can survive a restart, but the in-memory event buffer starts empty.
+When the server restarts, it fires each overdue schedule once. If an hourly check was due at 09:00 and the server returns at 11:15, the event keeps its 09:00 deadline. The next check is at noon. Manual pauses survive.
+
+A [webhook lease](/webhooks) can survive a restart. The standalone event buffer starts empty. A new push subscription can miss the recovery event if it connects after the timer runs.
 
 ## Protect access
 

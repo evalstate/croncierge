@@ -72,5 +72,5 @@ A fresh subscription starts at the current position. To resume a stream, keep it
 The standalone server keeps the latest 1,000 events in memory across all topics. A restart clears this buffer. If `stream.truncated` becomes true, the server could not provide the entire requested range. For a release review, check the current deployment directly before continuing.
 
 <Note>
-  Scheduled deadlines and event delivery have different lifetimes. Croncierge keeps future schedules on disk, skips deadlines missed while the server was down, and offers bounded replay for events it actually emitted.
+  Scheduled deadlines and event delivery have different lifetimes. After downtime, Croncierge fires each overdue schedule once. A host that connects afterward needs a valid cursor to request events that are still in the buffer.
 </Note>
