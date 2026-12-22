@@ -66,7 +66,14 @@ async def process(args: list[str], *, token: str | None = None):
         env["INBOX_TOKEN"] = token
     with tempfile.TemporaryFile() as logs:
         child = await asyncio.create_subprocess_exec(
-            sys.executable, *args, str(port), env=env, stdout=logs, stderr=logs
+            sys.executable,
+            *args,
+            str(port),
+            env=env,
+            stdout=logs,
+            stderr=logs,
+            # The viewer cancels its schedules before terminating its servers.
+            start_new_session=True,
         )
         try:
             async with asyncio.timeout(35):
@@ -104,6 +111,7 @@ class Desk:
         self.trace: deque[dict] = deque(maxlen=100)
         self.sequence = 0
         self.changed = asyncio.Event()
+        self.stopping = False
         self.report(
             "ready",
             scheduler=scheduler,
@@ -134,7 +142,7 @@ class Desk:
 
     async def stream(self, request):
         async def updates():
-            while True:
+            while not self.stopping:
                 changed = self.changed
                 records = list(self.trace)
                 if records[0]["stage"] != "ready":
@@ -248,7 +256,21 @@ async def viewer(desk):
             },
         )
 
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        # Uvicorn re-raises the original signal after application shutdown.
+        # Finish cancelling the demo schedules before it reaches asyncio.run.
+        await desk.worker.close()
+
+    class Viewer(uvicorn.Server):
+        def handle_exit(self, sig, frame):
+            desk.stopping = True
+            desk.changed.set()
+            super().handle_exit(sig, frame)
+
     app = Starlette(
+        lifespan=lifespan,
         routes=[
             Route("/", index),
             Route("/bell.svg", asset),
@@ -257,7 +279,7 @@ async def viewer(desk):
             Route("/trace", desk.stream),
             Route("/call", desk.command, methods=["POST", "PATCH", "DELETE"]),
             Route("/schedules", desk.command, methods=["POST"]),
-        ]
+        ],
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[LOCAL])
     with socket.socket() as sock:
@@ -268,7 +290,7 @@ async def viewer(desk):
         config = uvicorn.Config(
             app, log_level="error", access_log=False, timeout_graceful_shutdown=2
         )
-        runner = uvicorn.Server(config)
+        runner = Viewer(config)
         print(
             f"\n  Open {url} to schedule a callback. Press Ctrl+C to stop.\n",
             flush=True,

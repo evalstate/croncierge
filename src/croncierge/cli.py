@@ -44,6 +44,11 @@ def _dev(parser: argparse.ArgumentParser, target: str, flags: list[str]) -> None
         if not (root / "demo.py").is_file():
             parser.error(f"Missing demo.py in {root}.")
         command = [sys.executable, str(root / "demo.py"), *flags]
+        if os.name == "posix":
+            # A subprocess.run wrapper kills its child shortly after Ctrl+C.
+            # Give the demo ownership of the signal and time for MCP cleanup.
+            os.chdir(directory)
+            os.execv(sys.executable, command)
     try:
         result = subprocess.run(command, cwd=directory, env=env, check=False)
     except KeyboardInterrupt:

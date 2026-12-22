@@ -27,6 +27,7 @@ async def schedule(url: str, request: dict, report: Callable) -> Schedule:
         url,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
+        start_new_session=True,
     )
     report("caller", pid=child.pid, tool="create_schedule", request=request)
     try:
@@ -213,6 +214,22 @@ class Worker:
         )
         self.delivered.set()
 
+    async def close(self):
+        """Cancel only this viewer's schedules while the MCP client is still open."""
+        async with self.lock:
+            for kind, item in list(self.active.items()):
+                try:
+                    async with asyncio.timeout(3):
+                        await self.client.call_tool(
+                            "cancel_schedule", {"schedule_id": item.id}
+                        )
+                except Exception:
+                    logger.exception(
+                        "Could not cancel demo schedule %s on shutdown.", item.id
+                    )
+                else:
+                    del self.active[kind]
+
     async def listen(self, subscription):
         async with aclosing(aiter(subscription)) as stream:
             async for event in stream:
@@ -295,13 +312,4 @@ async def connected(
             listener.cancel()
             # Listener failures were already reported via done() or during setup.
             await asyncio.gather(listener, return_exceptions=True)
-            for item in list(worker.active.values()):
-                try:
-                    async with asyncio.timeout(3):
-                        await client.call_tool(
-                            "cancel_schedule", {"schedule_id": item.id}
-                        )
-                except Exception:
-                    logger.exception(
-                        "Could not cancel demo schedule %s on shutdown.", item.id
-                    )
+            await worker.close()

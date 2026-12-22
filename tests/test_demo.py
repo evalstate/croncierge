@@ -2,15 +2,32 @@
 
 import asyncio
 import json
+import os
 import re
+import signal
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
+from fastmcp import Client
+from support import serve
+
+from croncierge import create_server
+from croncierge.store import SQLiteBook
 
 DEMO = Path(__file__).parents[1] / "demo.py"
+
+
+async def viewer_url(demo):
+    assert demo.stdout is not None
+    async with asyncio.timeout(70):
+        while line := await demo.stdout.readline():
+            if match := re.search(r"Open (http://127\.0\.0\.1:\d+)", line.decode()):
+                return match[1]
+    pytest.fail("The demo exited before publishing the viewer URL.")
 
 
 @pytest.fixture
@@ -23,14 +40,7 @@ async def viewer(tmp_path):
         stdout=asyncio.subprocess.PIPE,
     )
     try:
-        assert demo.stdout is not None
-        async with asyncio.timeout(70):
-            while line := await demo.stdout.readline():
-                if match := re.search(r"Open (http://127\.0\.0\.1:\d+)", line.decode()):
-                    url = match[1]
-                    break
-            else:
-                pytest.fail("The demo exited before publishing the viewer URL.")
+        url = await viewer_url(demo)
         async with httpx.AsyncClient(
             base_url=url, headers={"Origin": url}, trust_env=False, timeout=35
         ) as http:
@@ -298,3 +308,74 @@ async def test_chrome_overlapping_wake_and_pings_share_a_live_worker(
         assert len(pings) == 2 and pings[0]["schedule_id"] == pings[1]["schedule_id"]
         assert not errors
         await browser.close()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups")
+async def test_ctrl_c_cleans_up_only_the_viewer_schedules(tmp_path, monkeypatch):
+    monkeypatch.delenv("CRONCIERGE_TOKEN", raising=False)
+    cancel = SQLiteBook.cancel
+
+    def slow_cancel(book, schedule_id):
+        # A real server may need longer than subprocess.run's SIGINT grace.
+        time.sleep(0.35)
+        return cancel(book, schedule_id)
+
+    monkeypatch.setattr(SQLiteBook, "cancel", slow_cancel)
+    async with (
+        serve(create_server(tmp_path / "external.db").http_app()) as (base, _),
+        Client(base + "/mcp") as owner,
+    ):
+        original = await owner.call_tool(
+            "create_schedule", {"name": "other project", "when": "in 30m"}
+        )
+        demo = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "croncierge.cli",
+            "dev",
+            "demo",
+            "--url",
+            base + "/mcp",
+            "--no-open",
+            "--output",
+            str(tmp_path / "receipts"),
+            start_new_session=True,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        try:
+            url = await viewer_url(demo)
+            async with httpx.AsyncClient(
+                base_url=url, headers={"Origin": url}, trust_env=False, timeout=20
+            ) as http:
+                for params in [{"kind": "ping"}, {"kind": "wake", "seconds": 90}]:
+                    (await http.post("/call", json=params)).raise_for_status()
+                snapshot = (await http.post("/schedules")).json()["schedules"]
+                assert len(snapshot) == 2
+                ping = next(s for s in snapshot if s["name"] == "Ping")
+                (
+                    await http.patch(
+                        "/call",
+                        json={
+                            "kind": "ping",
+                            "schedule_id": ping["id"],
+                            "action": "pause",
+                        },
+                    )
+                ).raise_for_status()
+                async with http.stream("GET", "/trace") as stream:
+                    lines = stream.aiter_lines()
+                    assert (await anext(lines)).startswith("data: ")
+                    os.killpg(demo.pid, signal.SIGINT)
+                    output, _ = await asyncio.wait_for(demo.communicate(), 15)
+                assert demo.returncode == 0 and b"Traceback" not in output, (
+                    output.decode()
+                )
+            after = await owner.call_tool("list_schedules", {})
+            assert after.structured_content["result"] == [
+                original.structured_content["schedule"]
+            ]
+        finally:
+            if demo.returncode is None:
+                demo.terminate()
+                await demo.wait()
