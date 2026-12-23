@@ -7,7 +7,7 @@ The smallest installation is one long-running Croncierge process and one SQLite 
 
 ## Start a server
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and clone the repository. The lockfile pins FastMCP 4.2.11 and its experimental Events extension.
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, clone the repository and run the server.
 
 ```bash
 git clone https://github.com/jlowin/croncierge.git
@@ -15,13 +15,7 @@ cd croncierge
 uv run --locked croncierge
 ```
 
-The default endpoint is `http://127.0.0.1:8765/mcp`. Point your MCP host at that URL. To check an existing server, run the demo in another terminal from the same checkout. The buttons create real schedules on that server.
-
-```bash
-uv run --locked croncierge dev demo --url http://127.0.0.1:8765/mcp
-```
-
-The viewer checks tool discovery before it starts the worker. Press Ctrl+C to end the session and cancel the demo’s pending schedules. Closing the browser alone leaves the worker running. If the demo process is killed or the server is unreachable during shutdown, check `list_schedules` for any remaining demo schedules.
+Add `http://127.0.0.1:8765/mcp` as a Streamable HTTP server in your MCP host.
 
 If a host can see the five tools but never responds to an alarm, check that it also supports [MCP Events](/subscriptions) and has opened a matching subscription.
 
@@ -47,44 +41,41 @@ If the timer can't read a due schedule, it logs the schedule ID and keeps the or
 
 By default anyone who can reach the local endpoint can view, edit, and cancel every schedule. All authenticated clients also share one agenda. Run separate instances with separate data directories and credentials for people who should have independent access. The [managed preview](/managed) handles separate accounts on one service.
 
-<Tabs>
-  <Tab title="Bearer token">
-    Set `CRONCIERGE_TOKEN` before launching the server. This command generates a temporary token without printing it. For a persistent service, put a stable value in your secret manager and supply it to both server and client.
+Set `CRONCIERGE_TOKEN` before launching the server. With OpenSSL installed, this example generates a temporary token without printing it. For a persistent service, store a stable token securely and supply it to both server and client.
 
-    ```bash
-    export CRONCIERGE_TOKEN="$(uv run --locked python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-    uv run --locked croncierge
-    ```
+```bash
+export CRONCIERGE_TOKEN="$(openssl rand -hex 32)"
+uv run --locked croncierge
+```
 
-    Clients send `Authorization: Bearer <token>`. The demo's `--url` mode and the example clients use `CRONCIERGE_TOKEN` from their own environment. Configure the same value in each terminal.
+Configure your MCP host to send the same token in the `Authorization: Bearer <token>` header. The CLI requires this token for an external bind such as `--host 0.0.0.0`. Terminate TLS before sending bearer credentials outside the machine. If you use a reverse proxy, allow streaming responses and long-lived requests.
 
-    The CLI requires a token for an external bind such as `--host 0.0.0.0`. Terminate TLS before sending bearer credentials outside the machine. If you use a reverse proxy, allow streaming responses and long-lived requests.
-  </Tab>
-  <Tab title="FastMCP authentication">
-    You can pass a [FastMCP auth provider](https://gofastmcp.com/docs/servers/auth/authentication) directly to `create_server`. This example gives one trusted operator access. Save it as `private_server.py`, set `CRONCIERGE_TOKEN`, and run `uv run --locked python private_server.py`.
+<Accordion title="Embed Croncierge with a FastMCP auth provider">
+  The [`create_server`](https://github.com/jlowin/croncierge/blob/main/src/croncierge/server.py) function accepts a [FastMCP auth provider](https://gofastmcp.com/docs/servers/auth/authentication). This example gives one trusted operator access to the shared agenda. Save it as `private_server.py`, set `CRONCIERGE_TOKEN`, and run it from the checkout.
 
-    ```python private_server.py
-    import os
+  ```bash
+  uv run --locked python private_server.py
+  ```
 
-    from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
+  ```python private_server.py
+  import os
 
-    from croncierge import create_server
+  from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 
-    token = os.environ["CRONCIERGE_TOKEN"]
-    if not token:
-        raise ValueError("Set a nonempty token.")
-    auth = StaticTokenVerifier(
-        tokens={token: {"client_id": "owner", "sub": "owner", "scopes": ["schedule"]}}
-    )
-    server = create_server("data/private.db", auth=auth)
+  from croncierge import create_server
 
-    if __name__ == "__main__":
-        server.run(transport="http", host="127.0.0.1", port=8765)
-    ```
+  token = os.environ["CRONCIERGE_TOKEN"]
+  if not token:
+      raise ValueError("Set a nonempty token.")
+  auth = StaticTokenVerifier(
+      tokens={token: {"client_id": "owner", "sub": "owner", "scopes": ["schedule"]}}
+  )
+  server = create_server("data/private.db", auth=auth)
 
-    Authentication controls entry to the shared agenda. Choose a provider that restricts access to the intended operator.
-  </Tab>
-</Tabs>
+  if __name__ == "__main__":
+      server.run(transport="http", host="127.0.0.1", port=8765)
+  ```
+</Accordion>
 
 ## Run with one host
 

@@ -9,7 +9,7 @@ uv run --locked ty check
 uv run --locked pytest -q --cov=src --cov-branch
 ```
 
-[GitHub Actions](.github/workflows/checks.yml) also drives the [live demo](docs/quickstart.mdx) in headless Chrome. With Google Chrome installed, run the browser tests locally.
+[GitHub Actions](.github/workflows/checks.yml) also drives the [callback viewer](docs/inspect.mdx) in headless Chrome. With Google Chrome installed, run the browser tests locally.
 
 ```bash
 uv run --locked --group browser pytest -q tests/test_demo.py

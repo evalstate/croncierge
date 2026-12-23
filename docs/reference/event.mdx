@@ -8,16 +8,16 @@ Croncierge publishes one MCP event type, `schedule.fired`. Each firing describes
 
 ```json schedule.fired
 {
-  "eventId": "2748518fe4c142388b1c9ae402c4c14b:2028-06-12T13:15:00+00:00",
+  "eventId": "2748518fe4c142388b1c9ae402c4c14b:2028-06-12T13:01:00+00:00",
   "name": "schedule.fired",
-  "timestamp": "2028-06-12T13:15:00+00:00",
+  "timestamp": "2028-06-12T13:01:00+00:00",
   "data": {
     "schedule_id": "2748518fe4c142388b1c9ae402c4c14b",
-    "name": "Review build 284",
+    "name": "Check FastMCP on PyPI",
     "topic": "releases",
-    "scheduled_for": "2028-06-12T13:15:00Z",
-    "note": "Compare with the previous build.",
-    "context": {"build": 284}
+    "scheduled_for": "2028-06-12T13:01:00Z",
+    "note": "Check the FastMCP release on PyPI",
+    "context": {"package": "fastmcp"}
   }
 }
 ```

@@ -1,7 +1,7 @@
 [project]
 name = "croncierge"
 version = "0.1.0"
-description = "Schedule one-shot and recurring callbacks over MCP Events."
+description = "Schedule one-time and recurring callbacks over MCP Events."
 readme = "PYPI.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]

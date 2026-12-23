@@ -4,25 +4,31 @@ sidebarTitle: "Welcome"
 description: "Croncierge is a FastMCP server for one-time and recurring callbacks over MCP Events."
 ---
 
-Your release agent deploys build 284 at 09:00. You want to check the error rate after fifteen minutes of traffic. The agent schedules a callback for the `releases` topic, includes the build number, and exits.
+You’re waiting for a FastMCP release. At 09:00, your agent schedules a callback one minute from now on the `releases` topic, saves `fastmcp` as the package name, and exits.
 
-At 09:15 a worker subscribed to `releases` receives [`schedule.fired`](/reference/event). It passes the build number to a tool on your monitoring server to check the error rate. The two clients never need to share a session.
+At 09:01, a subscribed agent receives [`schedule.fired`](/reference/event). With web access, it checks [FastMCP on PyPI](https://pypi.org/project/fastmcp/) and shows you the latest version and a link. The two agents can use separate sessions.
 
-<img width="704" src="/images/handoff.svg" alt="The worker subscribes to releases. At 09:00 the caller schedules a check and exits. Croncierge sends schedule.fired to the worker at 09:15." />
+<img width="704" src="/images/handoff.svg" alt="The worker subscribes to releases. At 09:00 the caller schedules a FastMCP release check in one minute and exits. At 09:01 Croncierge sends schedule.fired to the worker." />
 
 ## Who gets the callback?
 
-The caller sets a [schedule](/schedules). It can specify a delay, a date and time, a fixed interval, or a cron expression. Each time the schedule fires, Croncierge includes the caller’s note and context in an [MCP event](https://modelcontextprotocol.io/extensions/events/overview).
+The caller sets a [schedule](/schedules) with an MCP tool. It can specify a delay, a date and time, a fixed interval, or a cron expression. Each time the schedule fires, Croncierge includes the caller’s note and context in an MCP event using [FastMCP](https://gofastmcp.com/docs/servers/events) and the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview).
 
-The receiving client chooses a [subscription](/subscriptions). In this example it listens to the `releases` topic, so it can handle callbacks from many deployments. It can also listen to a single schedule or every schedule it can access.
+The receiving client chooses a [subscription](/subscriptions). In this example it listens to the `releases` topic, so it can handle callbacks about multiple releases. It can also listen to a single schedule or every schedule it can access.
 
-Croncierge keeps time even when nobody is connected. To act on a callback automatically, you need a listening worker or a host with an active [webhook](/webhooks). That host decides which tools to call and holds the credentials they need.
+While it is running, Croncierge keeps time even when nobody is connected. To act on a callback automatically, you need a listening worker or a host with an active [webhook](/webhooks). That host decides which tools to call and holds the credentials they need.
 
 <Columns cols={2}>
-  <Card title="Try the live demo" icon="play" href="/quickstart">
-    Watch a caller exit and a worker save the event to a second MCP server.
+  <Card title="Connect your agent" icon="play" href="/quickstart">
+    Start the server with `uv run --locked croncierge` and ask your agent to schedule a callback.
+  </Card>
+  <Card title="Receive events" icon="bell" href="/subscriptions">
+    Choose a topic, follow one schedule, or listen to the whole agenda.
   </Card>
   <Card title="Run your own server" icon="server" href="/hosting">
     Save schedules in SQLite and control access with FastMCP.
+  </Card>
+  <Card title="Inspect a callback" icon="code" href="/inspect">
+    Watch the caller disconnect and follow the event from the scheduler to a second server.
   </Card>
 </Columns>

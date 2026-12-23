@@ -73,7 +73,7 @@ def test_calendar_examples_use_the_dates_and_cadence_in_the_guide():
             args["name"] = "Preview"
         schedules.append(Schedule.create(now=now, **args))
     assert [s.next_at.hour for s in schedules] == [12, 13, 13, 13]
-    assert [s.next_at.minute for s in schedules] == [15, 0, 0, 0]
+    assert [s.next_at.minute for s in schedules] == [1, 0, 0, 0]
     assert [t.strftime("%H:%M") for t in schedules[2].preview()] == [
         "09:00",
         "09:10",
@@ -115,20 +115,18 @@ async def test_subscriptions_guide_push_worker(tmp_path, private_endpoint, capsy
         )
         task = asyncio.create_task(worker["listen"]())
         try:
+            request = dict(arguments("reference/tools.mdx"))["create_schedule"]
             async with Client(private_endpoint, auth="docs-token") as caller:
                 result = await caller.call_tool(
-                    "create_schedule",
-                    {
-                        "name": "Review",
-                        "topic": "releases",
-                        "when": "in 2s",
-                        "context": {"build": 284},
-                    },
+                    "create_schedule", {**request, "when": "in 2s"}
                 )
             while not task.done():
                 line = capsys.readouterr().out
                 if result.structured_content["schedule"]["id"] in line:
-                    assert "Review" in line and "284" in line
+                    assert (
+                        request["name"] in line
+                        and request["context"]["package"] in line
+                    )
                     break
                 await asyncio.sleep(0.05)
             else:
