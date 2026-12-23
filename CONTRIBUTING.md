@@ -24,3 +24,11 @@ uv run --locked croncierge dev docs
 ```
 
 Both `dev docs` and `dev demo` accept `--no-open` to print the local URL without opening a browser.
+
+## Release to PyPI
+
+Run [Publish to PyPI](https://github.com/jlowin/croncierge/actions/workflows/publish.yml) manually to check the package without publishing it. The workflow builds the wheel from the source distribution, checks both packages, and runs the installed MCP server over stdio outside the checkout.
+
+To publish, merge the version in `pyproject.toml` and the updated `uv.lock` into `main`. Publish a stable GitHub release from that commit with the matching tag, for example `v0.1.0`. This makes the package public on PyPI, even if the repository is private. Tag pushes, drafts, and GitHub prereleases do not publish to PyPI.
+
+[Trusted Publishing](https://docs.pypi.org/trusted-publishers/) identifies `jlowin/croncierge`, workflow `publish.yml`, and environment `pypi`. Only the upload job gets an OIDC token. If any of those names change, update the publisher on PyPI before releasing.

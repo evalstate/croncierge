@@ -2,7 +2,7 @@
 name = "croncierge"
 version = "0.1.0"
 description = "Schedule one-shot and recurring callbacks over MCP Events."
-readme = "README.md"
+readme = "PYPI.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
@@ -14,6 +14,12 @@ dependencies = [
     "cryptography>=46",
     "py-key-value-aio[filetree,wrappers-encryption]>=0.5,<0.6",
 ]
+
+[project.urls]
+Source = "https://github.com/jlowin/croncierge"
+Documentation = "https://github.com/jlowin/croncierge/tree/main/docs"
+Issues = "https://github.com/jlowin/croncierge/issues"
+Changelog = "https://github.com/jlowin/croncierge/releases"
 
 [project.scripts]
 croncierge = "croncierge.cli:main"
