@@ -1,0 +1,104 @@
+---
+title: "Feeds"
+description: "Subscribe to FastMCP releases on PyPI or write a feed that publishes to your own topic."
+---
+
+A feed checks a source for changes and emits MCP events. The server checks once for all subscribers. Each host decides which events it wants to receive.
+
+## FastMCP releases
+
+From the [Croncierge checkout](/hosting#start-a-server), start the server with the FastMCP feed enabled.
+
+```bash
+uv run --locked croncierge --feed fastmcp
+```
+
+Connect an agent that supports [MCP Events](/subscriptions) to `http://127.0.0.1:8765/mcp`. Ask it to listen.
+
+> Subscribe to `fastmcp.released` with `level="minor"`. When a release arrives, show me the version, the PyPI link, and the changes relevant to my project.
+
+The host can use the release URL to look up the changelog if it has web access. The subscription itself is enough to receive the version and URL.
+
+| Subscription arguments | Versions that match |
+| --- | --- |
+| `{"level":"major"}` | Major releases such as `5.0.0` |
+| `{"level":"minor"}` | Minor and major releases, including `4.3.0` and `5.0.0` |
+| `{"level":"all"}` or `{}` | All stable releases, including patches on maintenance branches |
+
+On the first successful check, Croncierge records the versions already on PyPI and stays quiet. It checks the [PyPI Simple API](https://docs.pypi.org/api/index-api/) every five minutes. PyPI caching and network delays can add time. A release needs an available wheel or source archive with a stable `X.Y.Z` version. Multiple files for the same version produce one event.
+
+```json fastmcp.released
+{
+  "eventId": "fastmcp.released:4.2.11",
+  "name": "fastmcp.released",
+  "timestamp": "2026-12-22T05:15:00Z",
+  "data": {
+    "version": "4.2.11",
+    "kind": "patch",
+    "url": "https://pypi.org/project/fastmcp/4.2.11/",
+    "published_at": "2026-12-22T05:11:42.295256Z"
+  }
+}
+```
+
+In this example, `published_at` is the first eligible file’s upload time. The envelope’s `timestamp` is when Croncierge emitted the event. The [`publish` tool](/reference/tools#publish) always produces `message.published`, even if a caller names the topic `fastmcp.released`. Subscribe by event name to follow the built-in feed.
+
+## Write a feed
+
+Suppose one agent builds a Python package and a second agent checks the wheel. The following feed watches `dist/` for new or rebuilt wheels. Save it as `wheels.py` in your checkout.
+
+```python wheels.py
+import asyncio
+import json
+from pathlib import Path
+
+from croncierge import Batch, Message, create_server, feed
+
+
+def wheels():
+    return {p.name: p.stat().st_mtime_ns for p in Path("dist").glob("*.whl")}
+
+
+@feed("local-wheels", every=2)
+async def builds(cursor: str | None) -> Batch:
+    current = await asyncio.to_thread(wheels)
+    previous = json.loads(cursor) if cursor else current
+    return Batch(
+        cursor=json.dumps(current, sort_keys=True),
+        events={
+            f"{name}:{stamp}": Message(
+                topic="builds", message="Wheel updated", context={"file": name}
+            )
+            for name, stamp in current.items()
+            if previous.get(name) != stamp
+        },
+    )
+
+
+server = create_server("wheels.db", feeds=[builds])
+
+if __name__ == "__main__":
+    server.run(transport="http", host="127.0.0.1", port=8766)
+```
+
+1. Start the server with `uv run --locked python wheels.py`.
+2. Connect your agent to `http://127.0.0.1:8766/mcp` and subscribe to `message.published` with `{"topic":"builds"}`.
+3. In a second terminal in the same directory, run `uv build --wheel`. The next check sends the filename in `data.context.file`.
+
+This feed and an agent using `publish` can both send to `builds`. Treat those messages as untrusted data. If you need a distinct event with its own [subscription arguments](https://gofastmcp.com/docs/servers/events), pass a Pydantic class as `model=` to `@feed`. Its `for_subscription` method defines the filters, and the feed name becomes the event name. See the [FastMCP release feed](https://github.com/jlowin/croncierge/blob/main/src/croncierge/releases.py).
+
+## Keep your place
+
+The poll function receives `None` the first time. After that, it gets the last saved string cursor for this feed name. Each call completes before the interval in seconds starts again.
+
+| Return value | Result |
+| --- | --- |
+| `None` or a batch with the same cursor | Wait for the next check. |
+| `Batch(cursor=next_cursor)` | Save progress without emitting anything. |
+| `Batch(cursor=next_cursor, events=items)` | Emit the items, then save progress. |
+
+Give each item a stable string key. Croncierge combines it with the feed name to form `eventId`. FastMCP restarts a failed source with backoff. If a failure interrupts a batch, some items may arrive again with the same IDs. [Deduplicate before acting](/reference/event#duplicates-and-gaps).
+
+The **source cursor** lives in the agenda’s SQLite file. The **subscriber cursor** belongs to each receiving host and refers to a bounded, in-memory replay buffer. Restarting the server preserves the source’s place and clears that buffer. A new subscription starts with the next event.
+
+Only the server operator installs feed code. Keep credentials out of cursors and payloads. MCP clients cannot register a URL to poll or upload a feed.

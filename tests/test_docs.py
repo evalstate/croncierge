@@ -5,7 +5,7 @@ import json
 import re
 import runpy
 import sys
-from contextlib import suppress
+from contextlib import aclosing, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from textwrap import dedent
@@ -17,10 +17,12 @@ from fastmcp_events import (
     EventsClientExtension,
     new_webhook_secret,
     poll_events_mcp,
+    subscribe_events,
 )
 from support import serve
 
 from croncierge import EVENT, AllowedWebhooks, Fired, Schedule, create_server
+from croncierge.store import SQLiteBook
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -234,3 +236,44 @@ async def test_webhook_receiver_and_subscription_examples(
             schedule = Schedule.model_validate(result.structured_content["schedule"])
             while Fired.from_schedule(schedule).event_id not in capsys.readouterr().out:
                 await asyncio.sleep(0.05)
+
+
+async def test_wheels_guide_emits_a_new_build_after_its_baseline(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "existing-1.0-py3-none-any.whl").write_bytes(b"existing")
+    server = example(tmp_path, "feeds.mdx", "wheels.py")["server"]
+    book = SQLiteBook(tmp_path / "wheels.db")
+
+    async with (
+        Client(server, extensions=[EventsClientExtension()]) as client,
+        asyncio.timeout(10),
+    ):
+        subscription = subscribe_events(
+            client, "message.published", {"topic": "builds"}, delivery="push"
+        )
+        async with (
+            aclosing(aiter(subscription)) as stream,
+            asyncio.TaskGroup() as tasks,
+        ):
+            incoming = tasks.create_task(anext(stream))
+            while (
+                subscription.cursor is None
+                or book.feed_position("local-wheels") is None
+            ):
+                assert not incoming.done()
+                await asyncio.sleep(0.01)
+
+            wheel = dist / "example-1.0-py3-none-any.whl"
+            wheel.write_bytes(b"new build")
+            event = await incoming
+            assert event.data == {
+                "topic": "builds",
+                "message": "Wheel updated",
+                "context": {"file": wheel.name},
+            }
+            assert (
+                event.event_id
+                == f"local-wheels:{wheel.name}:{wheel.stat().st_mtime_ns}"
+            )
