@@ -18,117 +18,88 @@
 </p>
 
 <p align="center">
-  <a href="docs/quickstart.mdx"><b>Quickstart</b></a> &nbsp; · &nbsp;
-  <a href="docs/reference/tools.mdx">Tools</a> &nbsp; · &nbsp;
-  <a href="docs/hosting.mdx">Hosting</a>
+  <a href="#connect-your-agent"><b>Connect your agent</b></a> &nbsp; · &nbsp;
+  <a href="#mcp-events">MCP Events</a> &nbsp; · &nbsp;
+  <a href="#live-demo">Live demo</a> &nbsp; · &nbsp;
+  <a href="docs/welcome.mdx">Docs</a>
 </p>
 
-**Croncierge is a [FastMCP](https://gofastmcp.com/docs/servers/events) server for one-time and recurring callbacks.** Give it a time and the context you’ll need later. When the time comes, Croncierge sends a [`schedule.fired`](docs/reference/event.mdx) event to subscribed MCP clients.
+**Croncierge is a [FastMCP](https://gofastmcp.com/docs/servers/events) server for one-time and recurring callbacks.** Ask your agent to check on a deployment in fifteen minutes. It can save the build number with the schedule and end its turn. When it’s time to check, Croncierge sends the build number back in an [MCP event](#mcp-events).
 
-The caller can end its session as soon as it has a receipt. For example, a release agent can schedule a check for fifteen minutes after a deployment and exit. A monitoring worker gets the build number in the callback and checks the error rate with its own tools.
+## Connect your agent
 
-## Try a callback
+An MCP client can book a call using tools. To receive one, it also needs to support [MCP Events](#mcp-events). If yours doesn’t yet, try the [live demo](#live-demo).
 
-With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, run the demo locally. It starts two MCP servers on your machine and opens a live view in your browser. No API keys or cloud accounts are required.
+**Run locally** with [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```bash
 git clone https://github.com/jlowin/croncierge.git
 cd croncierge
-uv run --locked croncierge dev demo
-```
-
-Add a note and choose **Wake me in 8s**. The caller exits. Eight seconds later, a worker receives `schedule.fired` and calls `record_callback` on a second MCP server. Use **Copy receipt path** to find the JSON file that server wrote.
-
-[![The live viewer shows the caller exiting, the worker receiving the callback and the inbox saving the note about build 284.](docs/images/live-callback.png)](docs/quickstart.mdx)
-
-Try **Ping every 5s** while a wake-up is pending. Pause the pings, open **View schedules**, and watch the wake-up arrive on its own. Switch from **Summary** to **Details** to see the actual MCP requests, events, and receipts.
-
-Press Ctrl+C in the terminal to stop the demo. Use `--no-open` to choose your own browser, or `--once` for a single callback and a JSON Lines trace.
-
-## Keep a schedule
-
-For your own agenda, start Croncierge in a terminal you can leave running. It needs one process and a SQLite file. By default, it listens at `http://127.0.0.1:8765/mcp` and saves schedules in `~/.croncierge/schedules.db`.
-
-```bash
 uv run --locked croncierge
 ```
 
-A schedule sets the time. A subscription tells the host which events to receive. Start the [example listener](examples/listen.py) in a second terminal and leave it connected.
+Leave Croncierge running and add `http://127.0.0.1:8765/mcp` as a Streamable HTTP server in your local agent’s MCP settings.
+
+<details>
+<summary>Connect with Claude Code</summary>
+
+In a second terminal, register the server and start a local session with the [MCP Events beta](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server) enabled. You’ll need Claude Code 2.1.345 or later and an eligible account and model.
 
 ```bash
-uv run --locked python examples/listen.py --topic releases
+claude mcp add --transport http croncierge http://127.0.0.1:8765/mcp
+CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 claude
 ```
 
-Use the [three-terminal quickstart](docs/quickstart.mdx#run-each-part) to send a test alarm, or connect your own MCP client to the same URL.
+Approve the subscription when prompted. Keep the terminal open. Quitting Claude Code or running `/clear` ends the subscription.
 
-Every [schedule](docs/schedules.mdx) needs a name and a time. A topic lets one subscription receive callbacks from many schedules. Here’s the request a release agent might send to `create_schedule`.
+</details>
 
-```json
-{
-  "name": "Check the error rate",
-  "when": "in 15m",
-  "topic": "releases",
-  "note": "Compare with the previous release.",
-  "context": {"build": 284, "environment": "production"}
-}
-```
+**[Croncierge.ai](https://croncierge.ai)** runs the server for you. It’s in private preview. If you have an invitation, connect to `https://croncierge.ai/mcp` with OAuth. In [ChatGPT](https://developers.openai.com/plugins/build/mcp-events), add it as a custom MCP plugin in a workspace that supports Events.
 
-| When to call | `when` | Timing |
-| --- | --- | --- |
-| Once, after a delay | `in 15m` | Count from server time |
-| Once, at a local time | `2028-06-12T09:00` | Supply an IANA `timezone` or include an offset |
-| Every ten minutes | `every 10m` | Set `start` for the first call and `until` for an optional end |
-| Every weekday at nine | `0 9 * * 1-5` | Set `timezone` to a zone such as `America/New_York` |
+### Try a callback
 
-Use `preview_schedule` to check up to three upcoming times, `list_schedules` to find an ID, `update_schedule` to pause, resume, or snooze, and `cancel_schedule` to end future calls. The [tool reference](docs/reference/tools.mdx) covers the exact inputs.
+Ask your agent to listen for callbacks.
 
-## Listen for callbacks
+> Subscribe to Croncierge’s `schedule.fired` event on the `releases` topic. When a callback arrives, show me its note and schedule ID.
 
-Here’s the core of the [FastMCP worker](examples/worker.py). The worker subscribes to the `releases` topic, even if the callers that will use it haven’t started yet.
+Once it confirms the subscription, book a call.
 
-```python
-import asyncio
-import os
+> Schedule a callback with Croncierge in one minute on the `releases` topic. Leave the note “Review build 284” and show me the schedule ID.
 
-from fastmcp import Client
-from fastmcp_events import EventsClientExtension, subscribe_events
+Your agent should return the schedule ID right away. A minute later, it should show **Review build 284** with the same ID.
 
+For a recurring callback, try “every ten minutes for the next hour” or “every weekday at nine in New York.” Your agent can [preview upcoming times](docs/schedules.mdx) and [list, pause, resume, snooze, or cancel](docs/reference/tools.mdx) schedules.
 
-async def listen():
-    async with Client(
-        "http://127.0.0.1:8765/mcp",
-        auth=os.getenv("CRONCIERGE_TOKEN"),
-        extensions=[EventsClientExtension()],
-    ) as client:
-        async for event in subscribe_events(
-            client, "schedule.fired", {"topic": "releases"}, delivery="push"
-        ):
-            print(event.event_id, event.data, flush=True)
+## MCP Events
 
+The [`create_schedule`](docs/reference/tools.mdx#create_schedule) tool call ends when Croncierge returns the receipt. The [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview) lets a client subscribe to messages the server sends later. Croncierge publishes just one event type, [`schedule.fired`](docs/reference/event.mdx), with the scheduled time, note, and context.
 
-if __name__ == "__main__":
-    asyncio.run(listen())
-```
+**The caller and subscriber can be different agents.** Try sending the second prompt from another agent on the same server. On Croncierge.ai, sign both into the same account. Once you have the receipt, you can close the second agent. The first is still listening on `releases`.
 
-A connected worker can receive **push** events. An authenticated host with a verified **webhook** can receive callbacks after the original session closes, as long as it keeps its lease current. Hosts can also **poll** with an event cursor. The [subscription guide](docs/subscriptions.mdx) shows how to listen for all callbacks, a single schedule, or one topic.
+A client can [subscribe](docs/subscriptions.mdx) to one schedule, a topic, or every schedule it can access. Creating a schedule doesn’t subscribe anyone, so a callback can go unheard.
 
-Croncierge keeps time independently of connected clients. After a restart, it fires each overdue schedule once. A firing can go unheard if nobody is listening. A disconnected agent needs a host that can start a new session.
+| Delivery | How the client receives the event |
+| --- | --- |
+| Push | Keeps an MCP stream open. The demo uses this method. |
+| [Webhook](docs/webhooks.mdx) | Registers a verified HTTPS receiver and renews its lease. The original session can close. |
+| Poll | Requests events since its last cursor. |
 
-The host chooses what happens next. Treat notes and context as untrusted data. Croncierge accepts no per-job destinations or downstream credentials. All clients of one self-hosted server share an agenda. [Protect access](docs/hosting.mdx) before exposing it beyond your machine.
+## Live demo
 
-## Development
-
-Croncierge supports Python 3.11 and later. CI runs on 3.14. The lockfile pins FastMCP 4.2.11 and its experimental Events API. Run the core checks locally with uv.
+From the checkout, start the [interactive demo](docs/quickstart.mdx). It opens in your browser and runs entirely on your machine, without API keys.
 
 ```bash
-uv run --locked ruff format --check .
-uv run --locked ruff check .
-uv run --locked ty check
-uv run --locked pytest -q --cov=src --cov-branch
+uv run --locked croncierge dev demo
 ```
 
-[GitHub Actions](.github/workflows/checks.yml) also drives the live viewer in headless Chrome. With Google Chrome installed, run `uv run --locked --group browser pytest -q tests/test_demo.py` to include the browser tests.
+Choose **Wake me in 8s** and open **Details**. Watch the caller exit, then match the schedule ID in its receipt to the event a second client receives. That client calls `record_callback` on another MCP server. Use **Copy receipt path** to find the JSON file it wrote.
 
-The [Mintlify documentation](docs/welcome.mdx) lives in [`docs/`](docs). With Node.js 22.20 or newer installed, run `uv run --locked croncierge dev docs` from the checkout to open a live preview. Both `dev` commands accept `--no-open`.
+[![The live demo shows the caller exiting and the worker saving the callback for build 284.](docs/images/live-callback.png)](docs/quickstart.mdx)
 
-[Apache License 2.0](LICENSE)
+To follow the event through the code, start with [the server](src/croncierge/server.py), where Croncierge registers and emits `schedule.fired`. The [minimal listener](examples/listen.py) prints each event. The [demo worker](examples/worker.py) checks it against the receipt before calling the [inbox](examples/inbox.py). The choice of tool and its credentials stay with the worker.
+
+## Self-hosting
+
+One process keeps time and saves schedules in `~/.croncierge/schedules.db`. All clients share one agenda. [Protect access](docs/hosting.mdx#protect-access) before exposing the server beyond your machine. Keep secrets out of notes and context, and treat both as untrusted input.
+
+[Contributing](CONTRIBUTING.md) &nbsp; · &nbsp; [Apache License 2.0](LICENSE)
