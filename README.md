@@ -82,14 +82,23 @@ Then ask your coding agent in the repository.
 
 The reviewer gets the message immediately. [Other subscribers on that topic](docs/subscriptions.mdx#receive-a-message) can receive the same message.
 
+### Get a call when a package arrives
+
+Start the server with `uv run --locked croncierge --feed fastmcp` and ask your agent to listen.
+
+> Subscribe to `fastmcp.released` with `level="minor"`. Tell me when a new major or minor version is available on PyPI and include the link.
+
+Croncierge records the versions already on PyPI, then checks for new releases every five minutes. One check serves every subscriber. [Write a feed for your own source](docs/feeds.mdx) or follow [the built-in feed](src/croncierge/releases.py).
+
 ## MCP Events
 
 An MCP tool call returns a receipt to the caller. The [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview) lets the server reach clients independently of that call.
 
-| [Tool](docs/reference/tools.mdx) | [Event](docs/reference/event.mdx) | Subscription |
+| Source | [Event](docs/reference/event.mdx) | Subscription |
 | --- | --- | --- |
 | `create_schedule` | `schedule.fired` at each deadline | One schedule, a topic, or all schedules |
 | `publish` | `message.published` immediately | One exact topic |
+| [FastMCP feed](docs/feeds.mdx) | `fastmcp.released` when PyPI lists a new version | `major`, `minor`, or `all` |
 
 **The caller and subscriber can be different agents.** Each receiving host [subscribes](docs/subscriptions.mdx) separately. An event can go unheard if nobody is listening.
 
