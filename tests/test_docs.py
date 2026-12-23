@@ -1,9 +1,10 @@
-"""Run the examples users copy from the README and Mintlify guides."""
+"""Run the standalone listener and examples from the Mintlify guides."""
 
 import asyncio
 import json
 import re
 import runpy
+import sys
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,19 +40,16 @@ def example(tmp_path, page, filename, **replacements):
     for original, local in replacements.items():
         assert original in source
         source = source.replace(original, local)
-    script = tmp_path / (filename or "readme.py")
+    script = tmp_path / filename
     script.write_text(source, encoding="utf-8")
     return runpy.run_path(str(script))
 
 
-async def test_readme_and_reference_work_through_mcp(tmp_path):
-    [(_, request)] = blocks(ROOT / "README.md", "json")
+async def test_tool_reference_examples_work_through_mcp(tmp_path):
     tools = dict(arguments("reference/tools.mdx"))
     async with Client(create_server(tmp_path / "demo.db")) as client:
         assert set(tools) == {tool.name for tool in await client.list_tools()}
 
-        first = await client.call_tool("create_schedule", json.loads(request))
-        assert first.structured_content["schedule"]["topic"] == "releases"
         created = await client.call_tool("create_schedule", tools["create_schedule"])
         schedule = created.structured_content["schedule"]
         preview = await client.call_tool("preview_schedule", tools["preview_schedule"])
@@ -98,28 +96,26 @@ def test_documented_event_matches_the_documented_request():
     assert event.data == actual.model_dump(mode="json")
 
 
-@pytest.mark.parametrize(
-    "page, caption",
-    [("subscriptions.mdx", "worker.py"), (ROOT / "README.md", "")],
-    ids=["guide", "readme"],
-)
-async def test_private_server_and_push_worker_examples(
-    tmp_path, monkeypatch, capsys, page, caption
-):
+@pytest.fixture
+async def private_endpoint(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CRONCIERGE_TOKEN", "docs-token")
     server = example(tmp_path, "hosting.mdx", "private_server.py")["server"]
-    async with serve(server.http_app()) as (url, _), asyncio.timeout(15):
-        endpoint = url + "/mcp"
+    async with serve(server.http_app()) as (url, _):
+        yield url + "/mcp"
+
+
+async def test_subscriptions_guide_push_worker(tmp_path, private_endpoint, capsys):
+    async with asyncio.timeout(15):
         worker = example(
             tmp_path,
-            page,
-            caption,
-            **{"http://127.0.0.1:8765/mcp": endpoint},
+            "subscriptions.mdx",
+            "worker.py",
+            **{"http://127.0.0.1:8765/mcp": private_endpoint},
         )
         task = asyncio.create_task(worker["listen"]())
         try:
-            async with Client(endpoint, auth="docs-token") as caller:
+            async with Client(private_endpoint, auth="docs-token") as caller:
                 result = await caller.call_tool(
                     "create_schedule",
                     {
@@ -142,6 +138,38 @@ async def test_private_server_and_push_worker_examples(
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+
+
+async def test_standalone_listener_receives_documented_schedule(private_endpoint):
+    request = dict(arguments("reference/tools.mdx"))["create_schedule"]
+    listener = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(ROOT / "examples" / "listen.py"),
+        "--url",
+        private_endpoint,
+        "--topic",
+        request["topic"],
+        stdout=asyncio.subprocess.PIPE,
+    )
+    assert listener.stdout is not None
+    try:
+        async with asyncio.timeout(15):
+            assert await listener.stdout.readline(), "Listener exited before connecting"
+            async with Client(private_endpoint, auth="docs-token") as caller:
+                receipt = await caller.call_tool(
+                    "create_schedule", {**request, "when": "in 2s"}
+                )
+            schedule = Schedule.model_validate(receipt.structured_content["schedule"])
+            raw = await listener.stdout.readuntil(b"\n}\n")
+            event = EventOccurrence.model_validate_json(raw)
+            expected = Fired.from_schedule(schedule)
+            assert event.name == EVENT
+            assert event.event_id == expected.event_id
+            assert event.data == expected.model_dump(mode="json")
+    finally:
+        if listener.returncode is None:
+            listener.terminate()
+            await listener.wait()
 
 
 async def test_webhook_receiver_and_subscription_examples(
