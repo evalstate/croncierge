@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 import runpy
+import shlex
 import sys
 from contextlib import aclosing, suppress
 from datetime import UTC, datetime
@@ -277,3 +278,53 @@ async def test_wheels_guide_emits_a_new_build_after_its_baseline(tmp_path, monke
                 event.event_id
                 == f"local-wheels:{wheel.name}:{wheel.stat().st_mtime_ns}"
             )
+
+
+async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    command = next(
+        body for _, body in blocks(DOCS / "feeds.mdx", "bash") if "--input-json" in body
+    )
+    args = shlex.split(command)
+    report = json.loads(args[args.index("--input-json") + 1])
+    upstream = create_server(tmp_path / "upstream.db")
+    book = SQLiteBook(tmp_path / "reviews.db")
+    async with serve(upstream.http_app()) as (base, _), asyncio.timeout(10):
+        url = f"{base}/mcp"
+        relay = example(
+            tmp_path, "feeds.mdx", "reviews.py", **{"http://127.0.0.1:8765/mcp": url}
+        )["server"]
+        async with (
+            Client(url) as publisher,
+            Client(relay, extensions=[EventsClientExtension()]) as reviewer,
+        ):
+            subscription = subscribe_events(
+                reviewer, "message.published", {"topic": "reviews"}, delivery="push"
+            )
+            async with (
+                aclosing(aiter(subscription)) as stream,
+                asyncio.TaskGroup() as tasks,
+            ):
+                incoming = tasks.create_task(anext(stream))
+                while subscription.cursor is None:
+                    assert not incoming.done()
+                    await asyncio.sleep(0.01)
+                failed = {
+                    **report,
+                    "context": {**report["context"], "status": "failed"},
+                }
+                # A skipped event still checkpoints the relay, proving its upstream
+                # stream is active before the documented successful build is sent.
+                while book.feed_position("passed-builds") is None:
+                    await publisher.call_tool("publish", failed)
+                    await asyncio.sleep(0.05)
+                assert not incoming.done()
+
+                await publisher.call_tool("publish", report)
+                assert (await incoming).data == {
+                    "topic": "reviews",
+                    "message": "Checks passed",
+                    "context": {"branch": report["context"]["branch"]},
+                }

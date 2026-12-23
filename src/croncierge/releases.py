@@ -14,7 +14,7 @@ from packaging.utils import (
 )
 from pydantic import AwareDatetime, BaseModel, Field
 
-from .feeds import Batch, feed
+from .feeds import Batch, Feed
 
 RELEASE_EVENT = "fastmcp.released"
 INDEX = "https://pypi.org/simple/fastmcp/"
@@ -134,8 +134,12 @@ def _client() -> httpx2.AsyncClient:
     return httpx2.AsyncClient(timeout=15, follow_redirects=False, trust_env=False)
 
 
-@feed(RELEASE_EVENT, every=300, model=Release)
-async def fastmcp_releases(cursor: str | None) -> Batch | None:
-    """Seed on first use, then report new stable releases every five minutes."""
-    async with _client() as client:
-        return await poll_releases(cursor, client)
+class FastMCPReleases(Feed):
+    """Seed on first use, then report new stable releases from PyPI."""
+
+    async def poll(self, cursor: str | None) -> Batch | None:
+        async with _client() as client:
+            return await poll_releases(cursor, client)
+
+
+fastmcp_releases = FastMCPReleases(RELEASE_EVENT, every=300, model=Release)

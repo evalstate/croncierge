@@ -2,7 +2,7 @@
 
 **Wake-up calls for agents.**
 
-Croncierge is a [FastMCP](https://gofastmcp.com/docs/servers/events) server for scheduled callbacks, messages between agents, and feeds. Agents use MCP tools to create schedules and publish messages. Receiving hosts subscribe through [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
+Croncierge is an MCP-native event broker built with [FastMCP](https://gofastmcp.com/docs/servers/events). Agents and services use MCP tools to schedule callbacks and publish messages. Receiving hosts subscribe to callbacks, messages, and feeds through [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
 
 ## Run the server
 
@@ -32,4 +32,4 @@ Have a reviewer subscribe to `message.published` with `{"topic":"reviews"}`. An 
 
 Start the server with `uvx croncierge --feed fastmcp`. Croncierge records existing versions on PyPI, then checks every five minutes. Ask your agent to subscribe to `fastmcp.released` with `level="minor"` for new major and minor versions. Use `"all"` to include patch releases.
 
-See [the project](https://github.com/jlowin/croncierge) for scheduling rules, authentication, and webhook setup. For managed hosting, see the [Croncierge.ai manual](https://croncierge.ai/manual).
+To connect a new source, implement [`Feed` or `MCPFeed`](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx). See [the project](https://github.com/jlowin/croncierge) for scheduling rules, authentication, and webhook setup. For managed scheduling, see the [Croncierge.ai manual](https://croncierge.ai/manual).

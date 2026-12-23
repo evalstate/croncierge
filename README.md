@@ -24,7 +24,7 @@
   <a href="docs/welcome.mdx">Docs</a>
 </p>
 
-**Croncierge is a [FastMCP](https://gofastmcp.com/docs/servers/events) server for scheduled callbacks and messages between agents.** An agent can book a call for Monday morning, leave a note, and exit. When Monday comes, Croncierge sends the note to the listening agent as an [MCP event](#mcp-events).
+**Croncierge is an MCP-native event broker built with [FastMCP](https://gofastmcp.com/docs/servers/events).** Agents can schedule callbacks, publish to a topic, or subscribe to a feed. A service can publish through the same MCP tool when a build finishes or a package ships.
 
 ## Connect your agent
 
@@ -54,7 +54,7 @@ Approve the subscription when prompted. Keep the terminal open. Quitting Claude 
 
 </details>
 
-**[Croncierge.ai](https://croncierge.ai)** runs the server for you. If you have an invitation, connect to `https://croncierge.ai/mcp` and sign in with the invited Google account. In [ChatGPT](https://developers.openai.com/plugins/build/mcp-events), add it as a custom MCP plugin in a workspace that supports Events. See the [hosted manual](https://croncierge.ai/manual).
+**[Croncierge.ai](https://croncierge.ai)** hosts scheduled callbacks by invitation. Connect to `https://croncierge.ai/mcp` and sign in with the invited Google account. In [ChatGPT](https://developers.openai.com/plugins/build/mcp-events), add it as a custom MCP plugin in a workspace that supports Events. See the [hosted manual](https://croncierge.ai/manual). To try messages and feeds, run your own server.
 
 ### Try a callback
 
@@ -80,7 +80,7 @@ Then ask your coding agent in the repository.
 
 > Use Croncierge’s `publish` tool to send a summary of the current diff to `reviews`. Include the branch name in the context.
 
-The reviewer gets the message immediately. [Other subscribers on that topic](docs/subscriptions.mdx#receive-a-message) can receive the same message.
+The reviewer gets the message immediately. [Other subscribers on that topic](docs/subscriptions.mdx#receive-a-message) can receive the same message. A CI job can also call [`publish`](docs/reference/tools.mdx#publish) directly.
 
 ### Get a call when a package arrives
 
@@ -88,7 +88,7 @@ Start the server with `uv run --locked croncierge --feed fastmcp` and ask your a
 
 > Subscribe to `fastmcp.released` with `level="minor"`. Tell me when a new major or minor version is available on PyPI and include the link.
 
-Croncierge records the versions already on PyPI, then checks for new releases every five minutes. One check serves every subscriber. [Write a feed for your own source](docs/feeds.mdx) or follow [the built-in feed](src/croncierge/releases.py).
+Croncierge records the versions already on PyPI, then checks for new releases every five minutes. One check serves every subscriber. Use [`Feed`](docs/feeds.mdx#write-a-feed) to check another source on an interval or [`MCPFeed`](docs/feeds.mdx#forward-an-mcp-event) to forward events from an upstream MCP server.
 
 ## MCP Events
 

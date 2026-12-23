@@ -15,7 +15,7 @@ from fastmcp.server.auth import AuthProvider
 from fastmcp_events import EventsExtension
 from pydantic import Field
 
-from .feeds import Feed, FeedLog
+from .feeds import Feed, FeedLog, MCPFeed
 from .messages import install_messages
 from .models import Context, Fired, Name, Note, Receipt, Schedule, Topic
 from .runtime import Timer
@@ -149,7 +149,7 @@ def create_server(
     *,
     auth: AuthProvider | None = None,
     webhooks: AllowedWebhooks | None = None,
-    feeds: Sequence[Feed] = (),
+    feeds: Sequence[Feed | MCPFeed] = (),
 ) -> FastMCP:
     """Serve one shared agenda. An auth provider guards access to the entire agenda."""
     if webhooks is not None and auth is None:

@@ -1,6 +1,6 @@
-"""Scheduled callbacks and topic messages for MCP clients."""
+"""Scheduled callbacks, messages, and feeds for MCP clients."""
 
-from .feeds import Batch, Feed, feed
+from .feeds import Batch, Feed, MCPFeed, feed
 from .messages import MESSAGE_EVENT, Message
 from .models import Fired, Schedule
 from .server import EVENT, create_server
@@ -13,6 +13,7 @@ __all__ = [
     "Batch",
     "Feed",
     "Fired",
+    "MCPFeed",
     "Message",
     "Schedule",
     "create_server",
