@@ -43,6 +43,12 @@ On the first successful check, Croncierge records the versions already on PyPI a
 
 In this example, `published_at` is the first eligible file’s upload time. The envelope’s `timestamp` is when Croncierge emitted the event. The [`publish` tool](/reference/tools#publish) always produces `message.published`, even if a caller names the topic `fastmcp.released`. Subscribe by event name to follow the built-in feed.
 
+## Run the watcher in Dagster
+
+If you want a run history for each release, use the [Dagster example](https://github.com/jlowin/croncierge/tree/main/feeds/fastmcp_releases). Start a plain Croncierge server and let a Dagster sensor check PyPI. It runs the same watcher and saves the cursor in Dagster.
+
+Each new release starts a job that calls `publish` over MCP. Subscribe to `message.published` with `{"topic":"fastmcp-releases"}`. The job records the publication ID, so you can match a Dagster run to the event your agent received. You can run the sensor locally with the Dagster UI or just its daemon.
+
 ## Write a feed
 
 Suppose one agent builds a Python package and a second agent checks the wheel. Implement `Feed.poll` to watch `dist/` for new or rebuilt wheels. Save this as `wheels.py` in your checkout.

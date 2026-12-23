@@ -88,7 +88,9 @@ Start the server with `uv run --locked croncierge --feed fastmcp` and ask your a
 
 > Subscribe to `fastmcp.released` with `level="minor"`. Tell me when a new major or minor version is available on PyPI and include the link.
 
-Croncierge records the versions already on PyPI, then checks for new releases every five minutes. One check serves every subscriber. Use [`Feed`](docs/feeds.mdx#write-a-feed) to check another source on an interval or [`MCPFeed`](docs/feeds.mdx#forward-an-mcp-event) to forward events from an upstream MCP server.
+Croncierge records the versions already on PyPI, then checks for new releases every five minutes. One check serves every subscriber.
+
+[Browse the feeds](feeds/) to see how to write a watcher with `Feed`, forward events from another server with `MCPFeed`, or [run the release watcher in Dagster](feeds/fastmcp_releases/#run-it-in-dagster).
 
 ## MCP Events
 
