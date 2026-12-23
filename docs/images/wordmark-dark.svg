@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 36" width="180" height="36" role="img" aria-label="Croncierge">
-  <g transform="translate(0 1) scale(1.4)">
-    <path fill="#ff604d" d="M8 2h8v1h2v2h2v2h1v2h1v5H2V9h1V7h1V5h2V3h2z"/>
-    <path fill="#fff" d="M11 5h2v5h4v2h-6z"/>
-    <path fill="#5267d9" d="M0 16h15v2H0zm17 0h7v2h-7zM5 20h4v2H5zm6 0h8v2h-8z"/>
-  </g>
-  <text x="42" y="26.5" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="27" font-weight="700" letter-spacing="-1.1" fill="#f6f7ff">Croncierge</text>
-</svg>

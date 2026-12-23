@@ -1,16 +1,21 @@
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/daybreak-loop.png">
-    <img src="docs/images/daybreak.png" width="960" alt="">
+    <source media="(prefers-reduced-motion: no-preference) and (prefers-color-scheme: dark)" srcset="docs/images/bells-dark.webp">
+    <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/bells.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/bells-still-dark.webp">
+    <img src="docs/images/bells-still.webp" width="960" alt="">
   </picture>
   <br>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wordmark-dark.svg">
-    <img src="docs/images/wordmark-light.svg" width="290" alt="Croncierge">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wordmark-dark.png">
+    <img src="docs/images/wordmark-light.png" width="340" alt="Croncierge">
   </picture>
 </p>
 
-<p align="center"><strong>It’s about time your tools called&nbsp;you&nbsp;back.</strong></p>
+<p align="center">
+  <code>* * * * *</code><br>
+  <strong>Wake-up calls for agents.</strong>
+</p>
 
 <p align="center">
   <a href="docs/quickstart.mdx"><b>Quickstart</b></a> &nbsp; · &nbsp;

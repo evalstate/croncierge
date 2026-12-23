@@ -184,7 +184,7 @@ def chrome():
     )
 
 
-async def test_demo_landscape_respects_motion_preferences(chrome, viewer):
+async def test_demo_bells_respect_motion_preferences(chrome, viewer):
     async with chrome.async_playwright() as driver:
         browser = await driver.chromium.launch(channel="chrome")
         page = await browser.new_page(
@@ -195,7 +195,7 @@ async def test_demo_landscape_respects_motion_preferences(chrome, viewer):
         await page.clock.install()
         await page.goto(str(viewer.base_url))
         await chrome.expect(page.locator("#connection.live")).to_be_visible()
-        scene = page.locator("canvas.daybreak")
+        scene = page.locator("canvas.bells")
         await chrome.expect(scene).to_have_attribute("aria-hidden", "true")
 
         async def frame():
@@ -266,7 +266,11 @@ async def test_chrome_shows_a_real_receipt_and_cancels_at_phone_width(
         # Reloading the observer should reattach to the same worker.
         await page.reload()
         await expect(page.locator("#wakeStatus")).to_be_visible()
+        await page.evaluate(
+            "document.addEventListener('ring', () => { window.rings = (window.rings ?? 0) + 1 })"
+        )
         await expect(page.locator("#proof")).to_be_visible(timeout=35000)
+        assert await page.evaluate("window.rings") == 1
         await expect(page.locator("#memo")).to_have_text(note)
         received = await inspect("received")
         assert received["event"]["data"]["schedule_id"] == schedule["id"]
