@@ -14,11 +14,11 @@ Creates a schedule and returns a [receipt](#receipt). Each call creates a new ID
 
 ```json create_schedule
 {
-  "name": "Review build 284",
-  "when": "in 15m",
+  "name": "Check FastMCP on PyPI",
+  "when": "in 1m",
   "topic": "releases",
-  "note": "Compare with the previous build.",
-  "context": {"build": 284}
+  "note": "Check the FastMCP release on PyPI",
+  "context": {"package": "fastmcp"}
 }
 ```
 

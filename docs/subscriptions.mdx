@@ -5,7 +5,7 @@ description: "Connect a worker that receives callbacks from one schedule, a whol
 
 A schedule can outlive the agent that created it. For the callback to start new work, a host must be ready to receive [`schedule.fired`](/reference/event). Creating a schedule and subscribing to events are separate MCP operations.
 
-In the [quickstart](/quickstart), the monitoring worker subscribes to `releases` before the release agent starts. The worker can keep that subscription open for every subsequent deployment.
+In the [quickstart](/quickstart), the receiving agent subscribes to `releases` before anyone creates a schedule. It can keep that subscription open to receive later callbacks on the same topic.
 
 ## Choose a filter
 
@@ -21,45 +21,57 @@ Both filters use exact matching. If you supply both, the callback must match bot
 
 For a short delay, subscribing by topic first avoids a race. A subscriber that waits for the new schedule ID might connect after the alarm fires.
 
-## Listen with FastMCP
+## Listen from an agent
 
-This Python worker uses the experimental FastMCP Events API pinned by the repository. Start the [HTTP server](/hosting) first. Save the example as `worker.py` in the checkout and run `uv run --locked python worker.py`. Send a `releases` alarm from a separate terminal.
+Use a host that supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). Ask it to open a subscription and keep it available.
 
-```python worker.py
-import asyncio
-import os
+> Subscribe to Croncierge’s `schedule.fired` event on the `releases` topic. When a callback arrives, look up the package in its context on PyPI. Send me the latest version and a link to the release.
 
-from fastmcp import Client
-from fastmcp_events import EventsClientExtension, subscribe_events
+Your host opens the subscription and chooses what to do with the event. A worker can call a permitted tool on a second MCP server with its own credentials. The [event viewer](/inspect) traces one example in which the worker checks the schedule ID, deadline, topic, and context before calling `record_callback`. Treat the event note as data supplied by the caller.
 
-from croncierge import EVENT, Fired
+<Accordion title="Write a listener with FastMCP">
+  The example uses FastMCP’s experimental Events API. Start the [HTTP server](/hosting), save this example as `worker.py`, and run it from the Croncierge checkout.
 
+  ```bash
+  uv run --locked python worker.py
+  ```
 
-async def listen():
-    async with Client(
-        "http://127.0.0.1:8765/mcp",
-        auth=os.getenv("CRONCIERGE_TOKEN"),
-        extensions=[EventsClientExtension()],
-    ) as client:
-        stream = subscribe_events(
-            client, EVENT, {"topic": "releases"}, delivery="push"
-        )
-        async for event in stream:
-            callback = Fired.model_validate(event.data)
-            print(event.event_id, callback.name, callback.context, flush=True)
+  ```python worker.py
+  import asyncio
+  import os
+
+  from fastmcp import Client
+  from fastmcp_events import EventsClientExtension, subscribe_events
+
+  from croncierge import EVENT, Fired
 
 
-if __name__ == "__main__":
-    asyncio.run(listen())
-```
+  async def listen():
+      async with Client(
+          "http://127.0.0.1:8765/mcp",
+          auth=os.getenv("CRONCIERGE_TOKEN"),
+          extensions=[EventsClientExtension()],
+      ) as client:
+          stream = subscribe_events(
+              client, EVENT, {"topic": "releases"}, delivery="push"
+          )
+          async for event in stream:
+              callback = Fired.model_validate(event.data)
+              print(event.event_id, callback.name, callback.context, flush=True)
 
-Iterating over the stream opens the subscription. To act on an event, let the worker select a permitted tool on a second MCP server. The [demo worker](https://github.com/jlowin/croncierge/blob/main/examples/worker.py) checks the schedule ID, deadline, topic, and expected context before calling `record_callback` with its own credentials. The note is data supplied by the caller.
+
+  if __name__ == "__main__":
+      asyncio.run(listen())
+  ```
+
+  Iterating over the stream opens the subscription. Use a second MCP client to schedule a callback on the `releases` topic.
+</Accordion>
 
 ## Choose a delivery method
 
 | Method | Who needs to stay available? |
 | --- | --- |
-| Push | A worker with an open MCP stream. This is what the demo uses. |
+| Push | A worker with an open MCP stream. |
 | [Webhook](/webhooks) | An authenticated host with a reachable HTTPS receiver and a current lease. The original MCP connection can close. |
 | Poll | A client that makes successive reads with a cursor. It handles callbacks when it next asks. |
 
@@ -67,9 +79,9 @@ Croncierge's timer runs independently in all three cases. A disconnected laptop 
 
 ## Reconnect
 
-A fresh subscription starts at the current position. To resume a stream, keep its opaque `cursor` with the event name and filters, then pass it back to `subscribe_events`. Store progress after processing a callback. A cursor can point to an earlier position, so use [`eventId`](/reference/event#duplicates-and-gaps) to recognize a repeated firing.
+A fresh subscription starts at the current position. To resume a stream, keep its opaque `cursor` with the event name and filters, then have your client send it when resubscribing. The [FastMCP client API](https://gofastmcp.com/docs/servers/events) accepts it in `subscribe_events`. Store progress after processing a callback. A cursor can point to an earlier position, so use [`eventId`](/reference/event#duplicates-and-gaps) to recognize a repeated firing.
 
-The standalone server keeps the latest 1,000 events in memory across all topics. A restart clears this buffer. If `stream.truncated` becomes true, the server could not provide the entire requested range. For a release review, check the current deployment directly before continuing.
+The standalone server keeps the latest 1,000 events in memory across all topics. A restart clears this buffer. If `stream.truncated` becomes true, the server could not provide the entire requested range. For a release check, look up the package directly before continuing.
 
 <Note>
   Scheduled deadlines and event delivery have different lifetimes. After downtime, Croncierge fires each overdue schedule once. A host that connects afterward needs a valid cursor to request events that are still in the buffer.

@@ -6,14 +6,14 @@ description: "Let an authenticated host receive signed callbacks after its MCP c
 
 A webhook is a delivery method for an [MCP subscription](/subscriptions). A host registers a receiver, proves control of it, and renews the subscription. The agent setting an alarm only supplies the time and the context. It never selects a destination.
 
-If a worker can hold a push connection open, [start there](/subscriptions#listen-with-fastmcp). A webhook is useful when the host can run an HTTPS endpoint and dispatch a new worker on demand.
+If a worker can hold a push connection open, [start there](/subscriptions#listen-from-an-agent). A webhook is useful when the host can run an HTTPS endpoint and dispatch a new worker on demand.
 
 ## Authorize the receiver
 
-First [protect the HTTP server](/hosting#protect-access) with `CRONCIERGE_TOKEN`. Set `CRONCIERGE_WEBHOOK_KEY` to a persistent Fernet key. Generate the key once and save it securely. Croncierge uses it to encrypt subscription records in a directory next to the database.
+First [protect the HTTP server](/hosting#protect-access) with `CRONCIERGE_TOKEN`. Set `CRONCIERGE_WEBHOOK_KEY` to a persistent Fernet key. With OpenSSL installed, generate the key once and save it securely. Croncierge uses it to encrypt subscription records in a directory next to the database.
 
 ```bash
-export CRONCIERGE_WEBHOOK_KEY="$(uv run --locked python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+export CRONCIERGE_WEBHOOK_KEY="$(openssl rand -base64 32 | tr '+/' '-_')"
 uv run --locked croncierge --db ./data/agenda.db --webhook-origin https://hooks.example.org
 ```
 
@@ -25,7 +25,7 @@ In this example, keep `data/agenda.db.webhooks/` and the encryption key across r
 
 The host and its receiver share a signing secret. Generate it once with `fastmcp_events.new_webhook_secret()` and provide it to both as `RECEIVER_SECRET`. Keep the server's Fernet key separate.
 
-This minimal Starlette receiver answers verification challenges and displays the IDs of verified events. Save it as `receiver.py` and run `uv run --locked uvicorn receiver:app --port 8090` behind your approved HTTPS origin. Route `POST /events` to it before subscribing.
+This minimal Starlette receiver answers verification challenges and displays the IDs of verified events. For this optional Python example, save the code as `receiver.py` and run `uv run --no-project --with "fastmcp[events]==4.2.11" --with uvicorn uvicorn receiver:app --port 8090` behind your approved HTTPS origin. Route `POST /events` to it before subscribing.
 
 ```python receiver.py
 import os
@@ -59,7 +59,7 @@ Verify the original request bytes before reading any fields. In a real handler, 
 
 ## Register and renew
 
-Run the subscription client with the same `RECEIVER_SECRET` as the receiver and the bearer token for Croncierge. Adjust the URLs to your deployment. This example requests a one-day subscription for the `releases` topic and prints the lease metadata.
+Run the subscription client with the same `RECEIVER_SECRET` as the receiver and the bearer token for Croncierge. Adjust the URLs to your deployment. The example requests a one-day subscription for the `releases` topic and prints the lease metadata. Save it as `subscribe.py` and run `uv run --no-project --with "fastmcp[events]==4.2.11" python subscribe.py`.
 
 ```python subscribe.py
 import asyncio
@@ -67,8 +67,6 @@ import os
 
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, subscribe_webhook
-
-from croncierge import EVENT
 
 
 async def subscribe():
@@ -79,7 +77,7 @@ async def subscribe():
     ) as host:
         lease = await subscribe_webhook(
             host,
-            EVENT,
+            "schedule.fired",
             {"topic": "releases"},
             url="https://hooks.example.org/events",
             secret=os.environ["RECEIVER_SECRET"],

@@ -252,7 +252,7 @@ async def test_chrome_shows_a_real_receipt_and_cancels_at_phone_width(
             await expect(raw).to_be_visible()
             return json.loads(await raw.inner_text())
 
-        note = "Review <build 284> & compare staging metrics."
+        note = "Check <FastMCP> on PyPI & show the latest version."
         await page.get_by_label("Note for the worker").fill(note)
         await page.get_by_label("Call back in").select_option("10")
         await page.get_by_role("button", name="Wake me in 10s").click()

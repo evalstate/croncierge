@@ -17,7 +17,8 @@
         "icon": "house",
         "pages": [
           "welcome",
-          "quickstart"
+          "quickstart",
+          "inspect"
         ]
       },
       {

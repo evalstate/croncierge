@@ -9,14 +9,15 @@ You can try any rule with [`preview_schedule`](/reference/tools#preview_schedule
 
 ## One-time alarms
 
-Use a delay when the starting point is the call itself. The server measures the delay from its own clock. This makes a delay a good fit for a release review that needs fifteen minutes of traffic.
+Use a delay when the starting point is the call itself. The server measures the delay from its own clock. To check for a release one minute from now, use `in 1m`.
 
 ```json create_schedule
 {
-  "name": "Review build 284",
-  "when": "in 15m",
+  "name": "Check FastMCP on PyPI",
+  "when": "in 1m",
   "topic": "releases",
-  "context": {"build": 284}
+  "note": "Check the FastMCP release on PyPI",
+  "context": {"package": "fastmcp"}
 }
 ```
 
@@ -39,7 +40,7 @@ For a check every five minutes for the next hour, pass `when="every 5m"` and `un
 
 An interval follows a steady cadence. Without `start`, `every 10m` first fires ten minutes from creation. With a future `start`, the first callback is **at** that instant. A past start anchors the cadence to the first aligned time still in the future.
 
-To check a deployment at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the schedule leaves the agenda.
+To check for a release at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the schedule leaves the agenda.
 
 ```json preview_schedule
 {
