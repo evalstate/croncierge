@@ -224,7 +224,7 @@ void main() {
   const demo = document.getElementById("demo");
   const start = performance.now();
   let rang = -Infinity;
-  let frame, next = 0, visible = false;
+  let frame, next = 0, frames = 0, detail = 1, visible = false;
 
   function paint() {
     const now = motion.matches ? 3.9 : (performance.now() - start) / 1000;
@@ -239,30 +239,41 @@ void main() {
   function render() {
     cancelAnimationFrame(frame);
     if (!visible || document.hidden || !scene.width) return;
-    const began = performance.now();
-    if (motion.matches || began >= next) {
-      paint();
-      // Reading a pixel waits for the frame. Without a GPU, paint less often and leave the CPU free.
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-      next = began + Math.min(1000, Math.max(30, 8 * (performance.now() - began)));
+    if (motion.matches) {
+      if (detail < 1) return fit();
+      return paint();
     }
-    if (!motion.matches) frame = requestAnimationFrame(render);
+    const began = performance.now();
+    if (began >= next) {
+      paint();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // Wait for the frame.
+      const cost = performance.now() - began;
+      // The first frame includes compiling. After that, a slow one means there is no GPU,
+      // so draw fewer pixels and leave the CPU free between frames.
+      if (frames++ && cost > 80 && detail > 0.25) fit(Math.max(0.25, detail * Math.sqrt(40 / cost)));
+      next = performance.now() + Math.min(1000, Math.max(26, 7 * cost));
+    }
+    frame = requestAnimationFrame(render);
   }
 
-  new ResizeObserver(() => {
+  function fit(quality) {
     const { clientWidth: w, clientHeight: h } = scene;
     if (!w || !h) return;
-    const scale = Math.min(2, Math.max(1, Math.round(devicePixelRatio)));
+    detail = typeof quality === "number" ? quality : 1;
+    const scale = detail * Math.min(2, Math.max(1, Math.round(devicePixelRatio)));
     scene.width = w * scale;
     scene.height = h * scale;
     gl.viewport(0, 0, scene.width, scene.height);
     gl.uniform2f(size, scene.width, scene.height);
-    gl.uniform1f(cell, (w < 700 ? 2 : 3) * scale);
+    gl.uniform1f(cell, Math.max(1, Math.round((w < 700 ? 2 : 3) * scale)));
     // Shrink the bells on narrow pages so they keep their distance.
-    const fit = Math.min(1, w / h / 3.6);
-    gl.uniform3fv(bell, DESK.flatMap(([x, y, r]) => [(x * w) / h, y * fit, r * fit]));
-    render();
-  }).observe(scene);
+    const narrow = Math.min(1, w / h / 3.6);
+    gl.uniform3fv(bell, DESK.flatMap(([x, y, r]) => [(x * w) / h, y * narrow, r * narrow]));
+    if (detail === 1) render();
+    else paint();
+  }
+
+  new ResizeObserver(fit).observe(scene);
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     render();
