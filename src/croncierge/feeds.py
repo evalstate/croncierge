@@ -154,7 +154,7 @@ class MCPFeed(_Source):
             return
         try:
             message = self.transform(event)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - sanitize any operator transform
             # FastMCP logs source exceptions. Validation errors can include the
             # private input that the transformation was supposed to remove.
             raise ValueError(
