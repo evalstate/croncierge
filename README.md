@@ -24,7 +24,7 @@
   <a href="docs/welcome.mdx">Docs</a>
 </p>
 
-**Croncierge is a [FastMCP](https://gofastmcp.com/docs/servers/events) server for one-time and recurring callbacks.** Ask your agent to check for a release in one minute. It can save the package name with the schedule and end its turn. When the callback fires, Croncierge sends the package name in an [MCP event](#mcp-events).
+**Croncierge is a [FastMCP](https://gofastmcp.com/docs/servers/events) server for scheduled callbacks and messages between agents.** An agent can book a call for Monday morning, leave a note, and exit. When Monday comes, Croncierge sends the note to the listening agent as an [MCP event](#mcp-events).
 
 ## Connect your agent
 
@@ -60,23 +60,38 @@ Approve the subscription when prompted. Keep the terminal open. Quitting Claude 
 
 Ask your agent to listen for callbacks.
 
-> Subscribe to Croncierge’s `schedule.fired` event on the `releases` topic. When a callback arrives, look up the package in its context on PyPI. Send me the latest version and a link to the release.
+> Subscribe to Croncierge’s `schedule.fired` event on the `meetings` topic. When a callback arrives, show me the note and check my calendar for conflicts in the next four hours.
 
 Once it confirms the subscription, book a call.
 
-> Book a callback in one minute on the `releases` topic. Save `fastmcp` as the package in the context and leave the note “Check the FastMCP release on PyPI.” Show me the schedule ID.
+> Book a callback in one minute on `meetings` with the note “I need 30 minutes to prepare for the design review.” Show me the schedule ID.
 
-You get a schedule ID now. In a minute, compare the agent’s answer with [FastMCP on PyPI](https://pypi.org/project/fastmcp/). If the agent has no web access, ask it to show the note and match the event’s schedule ID to the receipt.
+The agent can end its turn once it has the ID. In a minute, it receives the note. If your agent has calendar access, it can check for conflicts. Otherwise, ask it to compare the schedule ID in the event with the one on the receipt.
 
 For a recurring callback, try “every ten minutes for the next hour” or “every weekday at nine in New York.” Your agent can [preview upcoming times](docs/schedules.mdx) and [list, pause, resume, snooze, or cancel](docs/reference/tools.mdx) schedules.
 
+### Send a message between agents
+
+Connect two agents to the same HTTP server. Give the reviewer the first prompt and wait until it's listening.
+
+> Subscribe to `message.published` on `reviews`. When a message arrives, show me the branch and the author’s summary.
+
+Then ask your coding agent in the repository.
+
+> Use Croncierge’s `publish` tool to send a summary of the current diff to `reviews`. Include the branch name in the context.
+
+The reviewer gets the message immediately. [Other subscribers on that topic](docs/subscriptions.mdx#receive-a-message) can receive the same message.
+
 ## MCP Events
 
-The [`create_schedule`](docs/reference/tools.mdx#create_schedule) tool call ends when Croncierge returns the receipt. The [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview) lets a client subscribe to messages the server sends later. Croncierge publishes just one event type, [`schedule.fired`](docs/reference/event.mdx), with the scheduled time, note, and context.
+An MCP tool call returns a receipt to the caller. The [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview) lets the server reach clients independently of that call.
 
-**The caller and subscriber can be different agents.** Try sending the second prompt from another agent on the same server. On Croncierge.ai, sign both into the same account. Once you have the receipt, you can close the second agent. The first is still listening on `releases`.
+| [Tool](docs/reference/tools.mdx) | [Event](docs/reference/event.mdx) | Subscription |
+| --- | --- | --- |
+| `create_schedule` | `schedule.fired` at each deadline | One schedule, a topic, or all schedules |
+| `publish` | `message.published` immediately | One exact topic |
 
-A client can [subscribe](docs/subscriptions.mdx) to one schedule, a topic, or every schedule it can access. Creating a schedule doesn’t subscribe anyone, so a callback can go unheard.
+**The caller and subscriber can be different agents.** Each receiving host [subscribes](docs/subscriptions.mdx) separately. An event can go unheard if nobody is listening.
 
 | Delivery | How the client receives the event |
 | --- | --- |
@@ -84,10 +99,10 @@ A client can [subscribe](docs/subscriptions.mdx) to one schedule, a topic, or ev
 | [Webhook](docs/webhooks.mdx) | Registers a verified HTTPS receiver and renews its lease. The original session can close. |
 | Poll | Requests events since its last cursor. |
 
-[The server](src/croncierge/server.py) registers and emits `schedule.fired` through FastMCP. A subscribing client can then choose whether to call a tool on another MCP server. [Follow a callback through the source or open the event viewer.](docs/inspect.mdx)
+[The scheduler](src/croncierge/server.py) and [the message tool](src/croncierge/messages.py) use the same FastMCP Events extension. A subscribing client can choose whether to call a tool on another MCP server. [Follow a callback through the source or open the event viewer.](docs/inspect.mdx)
 
 ## Self-hosting
 
-One process keeps time and saves schedules in `~/.croncierge/schedules.db`. All clients share one agenda. [Protect access](docs/hosting.mdx#protect-access) before exposing the server beyond your machine. Keep secrets out of notes and context, and treat both as untrusted input.
+One process keeps time and saves schedules in `~/.croncierge/schedules.db`. All clients share one agenda and can listen to any topic. Messages use a bounded in-memory buffer that clears on restart. [Protect access](docs/hosting.mdx#protect-access) before exposing the server beyond your machine. Keep secrets out of payloads and treat them as untrusted input.
 
 [Contributing](CONTRIBUTING.md) &nbsp; · &nbsp; [Apache License 2.0](LICENSE)

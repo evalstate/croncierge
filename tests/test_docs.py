@@ -12,7 +12,12 @@ from textwrap import dedent
 
 import pytest
 from fastmcp import Client
-from fastmcp_events import EventOccurrence, new_webhook_secret
+from fastmcp_events import (
+    EventOccurrence,
+    EventsClientExtension,
+    new_webhook_secret,
+    poll_events_mcp,
+)
 from support import serve
 
 from croncierge import EVENT, AllowedWebhooks, Fired, Schedule, create_server
@@ -65,6 +70,30 @@ async def test_tool_reference_examples_work_through_mcp(tmp_path):
         assert removed.structured_content["result"] is True
 
 
+async def test_message_reference_examples_work_through_mcp(tmp_path):
+    name = "message.published"
+    request = dict(arguments("reference/tools.mdx"))["publish"]
+    documented = EventOccurrence.model_validate(
+        dict(arguments("reference/event.mdx"))[name]
+    )
+    assert documented.name == name
+    async with Client(
+        create_server(tmp_path / "agenda.db"), extensions=[EventsClientExtension()]
+    ) as client:
+        filters = {"topic": request["topic"]}
+        cursor = (await poll_events_mcp(client, name, filters)).cursor
+        result = await client.call_tool("publish", request)
+        [event] = (await poll_events_mcp(client, name, filters, cursor=cursor)).events
+    receipt = result.structured_content
+    assert receipt["event_id"] == event.event_id
+    assert receipt["topic"] == request["topic"]
+    assert datetime.fromisoformat(receipt["published_at"]) == datetime.fromisoformat(
+        event.timestamp
+    )
+    assert event.name == name
+    assert event.data == documented.data
+
+
 def test_calendar_examples_use_the_dates_and_cadence_in_the_guide():
     now = datetime(2028, 6, 12, 12, tzinfo=UTC)
     schedules = []
@@ -83,7 +112,8 @@ def test_calendar_examples_use_the_dates_and_cadence_in_the_guide():
 
 
 def test_documented_event_matches_the_documented_request():
-    [(name, raw)] = arguments("reference/event.mdx")
+    name = EVENT
+    raw = dict(arguments("reference/event.mdx"))[name]
     event = EventOccurrence.model_validate(raw)
     assert name == event.name == EVENT
     request = dict(arguments("reference/tools.mdx"))["create_schedule"]
