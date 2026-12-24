@@ -179,6 +179,9 @@ class SQLiteStore(SQLiteFile):
         );
         CREATE INDEX IF NOT EXISTS feed_due ON feeds(deadline) WHERE deadline IS NOT NULL;
         CREATE INDEX IF NOT EXISTS feed_complete ON feeds(state) WHERE state='complete';
+        CREATE TABLE IF NOT EXISTS declared_clocks (
+            name TEXT PRIMARY KEY REFERENCES feeds(name) ON DELETE CASCADE
+        );
         CREATE TABLE IF NOT EXISTS routes (
             source TEXT NOT NULL, target TEXT NOT NULL REFERENCES feeds(name) ON DELETE CASCADE,
             PRIMARY KEY(source,target)
@@ -197,9 +200,16 @@ class SQLiteStore(SQLiteFile):
         with self._transaction() as db:
             (self.epoch,) = db.execute("SELECT epoch FROM broker").fetchone()
 
-    def install(self, definitions: list[Definition]) -> list[Definition]:
+    def install(
+        self,
+        definitions: list[Definition],
+        *,
+        expected_sources: set[tuple[str, str]] | None = None,
+    ) -> list[Definition]:
         """Run under own_timer on startup. Adopt legacy rows and installed sources once."""
         with self._transaction(write=True) as db:
+            for name, identity in expected_sources or ():
+                _lookup(db, name, identity)
             tables = {
                 row[0]
                 for row in db.execute(
@@ -245,6 +255,12 @@ class SQLiteStore(SQLiteFile):
                         (source, feed.name),
                     )
                     db.execute("DELETE FROM feed_positions WHERE name=?", (source,))
+            # Keep completion even after the last event expires. Otherwise the
+            # same Python declaration schedules a new alarm on every restart.
+            db.executemany(
+                "INSERT OR IGNORE INTO declared_clocks(name) VALUES(?)",
+                ((f.name,) for f in definitions if f.type == "clock"),
+            )
             # All sources exist before connecting them, in any insertion order.
             for feed in new_routes:
                 _set_sources(db, feed)
@@ -323,6 +339,7 @@ class SQLiteStore(SQLiteFile):
         with self._transaction(write=True) as db:
             db.execute("DELETE FROM entries WHERE expires<=?", (now.timestamp(),))
             db.execute("""DELETE FROM feeds WHERE state='complete' AND ttl IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM declared_clocks WHERE name=feeds.name)
                 AND NOT EXISTS(SELECT 1 FROM entries WHERE feed=feeds.name)""")
             rows = db.execute(
                 """SELECT name,id,body FROM feeds WHERE deadline<=?

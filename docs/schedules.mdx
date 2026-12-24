@@ -47,7 +47,7 @@ For a check every five minutes for the next hour, pass `when="every 5m"` and `un
 
 An interval follows a steady cadence. Without `start`, `every 10m` first fires ten minutes from creation. With a future `start`, the first callback is **at** that instant. A past start anchors the cadence to the first aligned time still in the future.
 
-To check a build at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the feed is marked `completed`. A regular clock disappears when its last retained event expires. An inbox stays until you delete it.
+To check a build at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the feed is marked `completed`. A clock created with `create_feed` disappears when its last retained event expires. An inbox stays until you delete it.
 
 ```json create_feed
 {
@@ -99,5 +99,7 @@ Pass the clock’s name to [`update_feed`](/reference/tools#update_feed). Find e
 Snoozing a 09:10 callback until 09:17 on a ten-minute schedule gives you a callback at 09:17 and another at 09:20. Snoozing also resumes a paused clock. If a one-time alarm passes while paused, give it a future snooze time or delete it.
 
 A completed clock has no remaining deadline to edit. To ask again in ten minutes, create a new clock with a fresh name and `when="in 10m"`.
+
+A [clock declared in Python](/feeds) stays completed even after its events expire. Restarting a server with the same declaration and database cannot rearm it. Delete the feed to let a subsequent declaration schedule it again.
 
 Use [`delete_feed`](/reference/tools#delete_feed) to cancel all future firings and delete that clock’s history. Any event already in transit may still arrive. Copies in other feeds remain.
