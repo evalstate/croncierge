@@ -10,7 +10,7 @@ from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastmcp import Client
 from fastmcp_events import EventOccurrence
@@ -25,6 +25,13 @@ if TYPE_CHECKING:
     from .storage import History, StoredEvent
 
 FEED_EVENT = "feed.event"
+
+
+class FeedCheck(BaseModel):
+    """Progress of a polling producer during its current run."""
+
+    status: Literal["pending", "ok", "retrying"] = "pending"
+    last_success_at: AwareDatetime | None = None
 
 
 class FeedUpdate(BaseModel):
@@ -265,7 +272,9 @@ class Feed(_Source):
         """Return new items with the next cursor, or None when unchanged."""
         raise TypeError("Only polling feeds implement poll().")
 
-    async def _next_batch(self, cursor: str | None) -> Batch | None:
+    async def _next_batch(
+        self, cursor: str | None, *, check: FeedCheck | None = None
+    ) -> Batch | None:
         return await self.read(cursor)
 
     async def read(self, cursor: str | None) -> Batch | None:
