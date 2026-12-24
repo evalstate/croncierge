@@ -11,7 +11,7 @@ from pathlib import Path
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 
 from .catalog import available_feeds, get_feed
-from .server import create_server
+from .server import Croncierge
 from .webhooks import AllowedWebhooks, encrypted_store
 
 MINT = "mint@4.3.204"
@@ -157,7 +157,7 @@ def main() -> None:
         feeds = [get_feed(name) for name in args.feed]
     except ValueError as exc:
         parser.error(f"argument --feed: invalid choice. {exc}")
-    server = create_server(
+    server = Croncierge(
         args.db, auth=auth, webhooks=hooks, feeds=feeds, catalog=not args.no_catalog
     )
     with suppress(KeyboardInterrupt):

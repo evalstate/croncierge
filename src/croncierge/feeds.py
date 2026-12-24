@@ -200,11 +200,10 @@ class MCPFeed(_Source):
             ) from None
         if item is None:
             return None
-        if self.events is None and type(item) is not Message:
-            raise ProjectionError(
-                "Invalid event in feed. Expected a Message or a declared event."
-            )
-        return self.named_event(item)
+        try:
+            return self.named_event(item)
+        except ValueError:
+            raise ProjectionError(f"Invalid event in feed {self.name}.") from None
 
 
 class ProjectionError(ValueError):

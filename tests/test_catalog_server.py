@@ -253,7 +253,7 @@ def test_cli_catalog_lists_sources_without_starting_the_server(
     def unexpected_server(*args, **kwargs):
         pytest.fail("Catalog listing must not construct a server or open an agenda")
 
-    monkeypatch.setattr("croncierge.cli.create_server", unexpected_server)
+    monkeypatch.setattr("croncierge.cli.Croncierge", unexpected_server)
     main()
     output = capsys.readouterr().out
     assert all(item in output for item in CATALOG_SAMPLE)
@@ -275,7 +275,7 @@ def test_cli_rejects_duplicate_and_unknown_feeds_before_starting(
     def unexpected_server(*args, **kwargs):
         pytest.fail("Invalid feed IDs must be rejected before constructing a server")
 
-    monkeypatch.setattr("croncierge.cli.create_server", unexpected_server)
+    monkeypatch.setattr("croncierge.cli.Croncierge", unexpected_server)
     with pytest.raises(SystemExit) as exc:
         main()
     assert exc.value.code == 2
@@ -287,14 +287,14 @@ def test_cli_accepts_repeated_feeds(tmp_path, monkeypatch):
     db = tmp_path / "agenda.db"
     launched = []
 
-    def capture(database, *, auth, webhooks, feeds):
-        launched.append((database, [source.name for source in feeds]))
+    def capture(database, *, auth, webhooks, feeds, catalog):
+        launched.append((database, [source.name for source in feeds], catalog))
         return FastMCP("test")
 
     monkeypatch.setattr(
         sys, "argv", ["croncierge", "--db", str(db), "--feed", UV, "--feed", STATUS]
     )
-    monkeypatch.setattr("croncierge.cli.create_server", capture)
+    monkeypatch.setattr("croncierge.cli.Croncierge", capture)
     monkeypatch.setattr(FastMCP, "run", lambda server, **kwargs: None)
     main()
-    assert launched == [(str(db), [get_feed(UV).name, get_feed(STATUS).name])]
+    assert launched == [(str(db), [get_feed(UV).name, get_feed(STATUS).name], True)]
