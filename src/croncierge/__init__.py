@@ -1,6 +1,7 @@
 """Scheduled callbacks, messages, and feeds for MCP clients."""
 
 from .catalog import FeedInfo, available_feeds, get_feed
+from .definitions import Definition, FeedRegistry, FeedType
 from .feeds import FEED_EVENT, Batch, Feed, FeedUpdate, MCPFeed, feed
 from .messages import MESSAGE_EVENT, Message
 from .models import Fired, Schedule
@@ -13,8 +14,11 @@ __all__ = [
     "MESSAGE_EVENT",
     "AllowedWebhooks",
     "Batch",
+    "Definition",
     "Feed",
     "FeedInfo",
+    "FeedRegistry",
+    "FeedType",
     "FeedUpdate",
     "Fired",
     "MCPFeed",
