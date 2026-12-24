@@ -283,6 +283,14 @@ class Feed(_Source):
 
 
 @dataclass(frozen=True)
+class Inbox(Feed):
+    """A feed that keeps each event until explicitly deleted."""
+
+    inbox: bool = field(default=True, init=False)
+    retention: str | None = field(default=None, init=False)
+
+
+@dataclass(frozen=True)
 class _FunctionFeed(Feed):
     function: Poll = field(kw_only=True)
 
