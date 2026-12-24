@@ -2,7 +2,8 @@
 
 from .catalog import FeedInfo, available_feeds, get_feed
 from .definitions import Definition, FeedRegistry, FeedType
-from .feeds import FEED_EVENT, Batch, Feed, FeedUpdate, MCPFeed, feed
+from .events import FeedEvent
+from .feeds import FEED_EVENT, Batch, Feed, FeedUpdate, MCPFeed, NamedEvent, feed
 from .messages import MESSAGE_EVENT, Message
 from .models import Fired, Schedule
 from .server import EVENT, create_server
@@ -16,6 +17,7 @@ __all__ = [
     "Batch",
     "Definition",
     "Feed",
+    "FeedEvent",
     "FeedInfo",
     "FeedRegistry",
     "FeedType",
@@ -23,6 +25,7 @@ __all__ = [
     "Fired",
     "MCPFeed",
     "Message",
+    "NamedEvent",
     "Schedule",
     "available_feeds",
     "create_server",

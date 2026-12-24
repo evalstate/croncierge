@@ -11,11 +11,12 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from . import _snapshots
 from ._http import PublicFeed, snapshot
 from ._http import client as _client
-from .feeds import FEED_EVENT, Batch, Feed, FeedUpdate, MCPFeed
+from .feeds import FEED_EVENT, Batch, Feed, FeedUpdate, MCPFeed, NamedEvent
 from .models import Topic
 from .releases import (
     RELEASE_EVENT,
     FastMCPReleases,
+    PackageRelease,
     Release,
     fastmcp_releases,
     poll_releases,
@@ -177,6 +178,32 @@ def get_feed(name: str) -> Feed:
 
 
 class _CatalogFeed(PublicFeed):
+    @property
+    def event_models(self):
+        family = self.name.partition("/")[0]
+        if family == "pypi":
+            return {"pypi.release": PackageRelease}
+        kinds = {
+            "github": "github.release",
+            "status": "status.incident",
+            "earthquakes": "usgs.earthquake",
+        }
+        return {kinds[family]: FeedUpdate}
+
+    def named_event(self, item: BaseModel | NamedEvent) -> NamedEvent:
+        if self.name.startswith("pypi/") and isinstance(item, FeedUpdate):
+            if item.feed != self.name:
+                raise ValueError(f"Invalid source for feed {self.name}.")
+            item = PackageRelease.model_validate(
+                {
+                    **item.details,
+                    "kind": item.kind,
+                    "url": item.url,
+                    "published_at": item.occurred_at,
+                }
+            )
+        return super().named_event(item)
+
     async def poll(self, cursor: str | None) -> Batch | None:
         family, _, source = self.name.partition("/")
         async with _client() as client:
@@ -231,6 +258,15 @@ class _CatalogFeed(PublicFeed):
         )
 
 
+def catalog_id(source: Feed | MCPFeed) -> str | None:
+    """Identify built-ins by implementation, never by a user-provided name alone."""
+    if isinstance(source, FastMCPReleases) and source.name == RELEASE_EVENT:
+        return "fastmcp"
+    if isinstance(source, _CatalogFeed):
+        return source.name
+    return None
+
+
 def _for_server(names: list[str]) -> type[FeedUpdate]:
     """Give each server a subscription schema scoped to its own producers."""
 
@@ -276,13 +312,10 @@ def install_catalog(
             source.install(events)
         if not isinstance(source, Feed):
             continue
-        if isinstance(source, FastMCPReleases) and source.name == RELEASE_EVENT:
-            info = _CATALOG["fastmcp"]
-        elif isinstance(source, _CatalogFeed):
-            info = _CATALOG[source.name]
-        else:
-            continue
-        enabled.append(info.model_copy(update={"every_seconds": source.every}))
+        if name := catalog_id(source):
+            enabled.append(
+                _CATALOG[name].model_copy(update={"every_seconds": source.every})
+            )
 
     if enabled:
 
