@@ -1,55 +1,91 @@
 ---
-title: "Quickstart"
-description: "Start Croncierge, connect your agent, and receive a scheduled callback over MCP."
+title: "Get your first event"
+sidebarTitle: "Quickstart"
+description: "Start Croncierge and verify that a callback arrives after the caller finishes."
 ---
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and use an MCP host that supports the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview) to receive callbacks.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and start the server from a checkout.
 
-<Steps>
-  <Step title="Start Croncierge">
-    Run the server and leave the terminal open.
+```bash
+git clone https://github.com/jlowin/croncierge.git
+cd croncierge
+uv run --locked croncierge
+```
+
+Leave this terminal open. The server is listening at `http://127.0.0.1:8765/mcp`. Open any additional terminals in the same checkout.
+
+## Receive a callback
+
+Choose one path. The viewer and terminal examples work without an AI model or an API key.
+
+<Tabs>
+  <Tab title="Live viewer">
+    Open the [event viewer](/inspect) against the running server.
 
     ```bash
-    git clone https://github.com/jlowin/croncierge.git
-    cd croncierge
-    uv run --locked croncierge
+    uv run --locked croncierge dev demo --url http://127.0.0.1:8765/mcp
     ```
 
-    Add `http://127.0.0.1:8765/mcp` as a Streamable HTTP server in your agent’s MCP settings.
+    Enter a note and select **Wake me in 8s**. Find **Caller exited** in the activity log. The caller has already received its deadline. A different client is still listening.
+
+    When **Wake-up received** appears, expand it to see your note in `event.data.payload.note`. The worker passes the event to a second MCP server and reads back the saved receipt. Select **Copy receipt path** to inspect that file.
+  </Tab>
+  <Tab title="Your agent">
+    Add `http://127.0.0.1:8765/mcp` as a Streamable HTTP server in your local agent’s MCP settings. This path requires a host that supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
 
     <Accordion title="Connect with Claude Code">
-      Use Claude Code 2.1.345 or later and an account and model eligible for the [MCP Events beta](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server). In a second terminal, register Croncierge and start Claude Code.
+      Use Claude Code 2.1.345 or later with an account and model eligible for the [MCP Events beta](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server).
 
       ```bash
       claude mcp add --transport http croncierge http://127.0.0.1:8765/mcp
       CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 claude
       ```
 
-      Approve the subscription when prompted. Quitting Claude Code or running `/clear` ends the subscription.
+      Approve the subscription when prompted. Quitting Claude Code or running `/clear` ends it.
     </Accordion>
 
-    If your host launches MCP servers itself, [configure it to run `uv run --locked croncierge --stdio`](/hosting#run-with-one-host).
-  </Step>
-  <Step title="Subscribe to callbacks">
-    Ask the agent to subscribe first so it can receive the callback when it fires.
+    Ask your agent to open the subscription first.
 
-    > Subscribe to Croncierge’s `feed.event` with `{"feeds":["meeting-prep"]}`. When a callback arrives, show me the note and check my calendar for conflicts in the next four hours.
+    > Subscribe to Croncierge’s `feed.event` with `{"feeds":["first-call"]}`. When the callback arrives, report its event ID and the difference between its timestamp and the scheduled deadline.
 
-    Keep the subscribing session open for this exercise.
-  </Step>
-  <Step title="Book a callback">
-    Once the agent confirms the subscription, ask it to create a clock feed.
+    Once the host confirms the subscription, ask the agent to set a clock.
 
-    > Create a clock feed called `meeting-prep` with `when="in 1m"` and the note “I need 30 minutes to prepare for the design review.” Show me the deadline.
+    > Create a clock feed named `first-call` for 30 seconds from now. Show me the deadline and finish this turn.
 
-    The receipt includes `next_at`. In a minute, the agent receives the note and can check for conflicts if it has calendar access. Compare `data.payload.scheduled_for` in the event with the deadline on the receipt.
-  </Step>
-</Steps>
+    Leave the host connected. A subscription can start a new turn when the event arrives. A tool result confirming the deadline only proves that the clock was created.
+
+    Cloud hosts need a reachable, [protected server](/hosting#protect-access). A cloud session cannot connect to your laptop’s loopback address.
+  </Tab>
+  <Tab title="Terminal">
+    In a second terminal, subscribe to a feed named `first-call`. The feed can be created later.
+
+    ```bash
+    uv run --locked croncierge listen first-call --once
+    ```
+
+    Wait for **Listening**. Then use a third terminal to call the MCP tool that creates the clock.
+
+    ```bash
+    uv run --locked fastmcp call http://127.0.0.1:8765/mcp create_feed \
+      --input-json '{"name":"first-call","type":"clock","config":{"when":"in 8s","note":"Check the callback time"}}' --json
+    ```
+
+    The third terminal prints a receipt and returns to the shell. About eight seconds later, the second terminal prints one `feed.event` and exits. Compare `structured_content.next_at` in the receipt with `data.payload.scheduled_for` in the event. They identify the same deadline.
+
+    To repeat the exercise, use a new name in both commands. The completed clock stays available while its event is retained.
+  </Tab>
+</Tabs>
+
+## If the callback didn’t arrive
+
+A new subscription starts at the current position. If the deadline passed before you subscribed, ask your agent to call [`list_events`](/reference/tools#list_events) with `{"feed":"first-call"}`. To inspect the same history from the terminal, run this command.
+
+```bash
+uv run --locked fastmcp call http://127.0.0.1:8765/mcp list_events feed=first-call
+```
+
+If history contains the event, the clock worked. Check the feed name, confirm that the receiving host supports [subscriptions](/subscriptions), and make sure it stayed connected. The viewer uses its own feed names, shown under **View schedules**.
 
 ## Use two agents
 
-Repeat the exercise with a new feed name. Have one agent subscribe first and a second agent create the clock on the same HTTP server. Close the creator once it has the receipt. The listener stays connected and receives the callback.
-
-For an agent that finishes its work early, try a [direct message](/subscriptions#receive-a-message). For an agent that might be offline, create the feed with `inbox: true` and ask it to read `list_events` when it returns.
-
-If your host only supports tools, you can still manage feeds and read their history. To watch a real push subscription, [open the event viewer](/inspect).
+Connect two agents to the same HTTP server. Have one subscribe and the other set the clock. Close the caller after it gets a receipt. The listener can receive the callback independently. For work that may finish early, let the first agent [publish a message](/inboxes) when it finishes.

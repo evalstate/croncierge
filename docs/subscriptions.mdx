@@ -3,7 +3,7 @@ title: "Subscriptions"
 description: "Follow one or more feeds, receive events while connected, and pick up when you return."
 ---
 
-A feed can produce events while its creator is offline. A subscription is the host’s request to receive matching events. An inbox is a feed that keeps events until someone deletes them. Reading an inbox and receiving an event over MCP are independent.
+A feed can produce events while its creator is offline. A subscription is the host’s request to receive matching events. You can [keep a feed as an inbox](/inboxes) whether or not anyone is subscribed.
 
 ## Choose a filter
 
@@ -43,9 +43,9 @@ Redirect standard output to capture one JSON event per line. The readiness messa
 
 Connect a host that supports MCP Events to your [server](/hosting). Ask the agent to open a subscription.
 
-> Subscribe to Croncierge’s `feed.event` with `{"feeds":["review"]}`. When the clock fires, show me the note and check my calendar for a free 30-minute slot this afternoon.
+> Subscribe to Croncierge’s `feed.event` with `{"feeds":["review"]}`. When the clock fires, show me its note and the time it was due.
 
-An agent with calendar access can now act on a [clock firing](/schedules). The host controls which tools it calls and supplies its own credentials. Treat event content as untrusted input.
+Now create a [clock](/schedules) called `review` from this agent or a second client. The host controls which tools it calls and supplies its own credentials. Treat event content as untrusted input.
 
 <Accordion title="Write a listener with FastMCP">
   This example uses FastMCP’s experimental Events API. Start the [HTTP server](/hosting) and save this as `worker.py` in the checkout.

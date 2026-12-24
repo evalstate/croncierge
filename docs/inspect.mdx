@@ -29,7 +29,7 @@ Enter “Review the FastMCP build” and choose **Wake me in 8s**. Use the arrow
     Compare the process IDs in **Wake-up requested** and **Caller exited**. The caller has the server’s receipt and has exited before `receipt.next_at`. The worker stays connected.
   </Step>
   <Step title="Verify the callback">
-    Expand **Wake-up received**. Match `event.data.feed` to `receipt.name` and `event.data.payload.scheduled_for` to `receipt.next_at` in **Caller exited**. Choose **Copy receipt path**, then open the JSON file in `.croncierge/demo/`. The worker read that file back and checked it against the entire event. Here the second server writes a file. In the [quickstart](/quickstart), an agent with calendar access checks for scheduling conflicts.
+    Expand **Wake-up received**. Match `event.data.feed` to `receipt.name` and `event.data.payload.scheduled_for` to `receipt.next_at` in **Caller exited**. Choose **Copy receipt path**, then open the JSON file in `.croncierge/demo/`. The worker read that file back and checked it against the entire event. The second server writes the receipt. An [inbox feed](/inboxes) serves a different purpose. It keeps a copy inside Croncierge for clients that return later.
   </Step>
 </Steps>
 
@@ -41,7 +41,7 @@ Choose **+10s** to move the wake-up ten seconds later, or **Cancel** to remove i
 
 **Summary** follows the worker’s activity. Select a row to inspect the JSON for one step. **Details** expands the trace, including the scheduler’s response when the worker asks for the next ping time.
 
-Reloading or closing the page leaves the worker running. Press Ctrl+C in the terminal to stop the viewer. Its temporary schedule database goes away. The inbox files stay on disk.
+Reloading or closing the page leaves the worker running. Press Ctrl+C in the terminal to stop the viewer. When the viewer starts its own server, it discards the temporary database on exit. An existing server keeps running. The receipt files stay on disk in both cases.
 
 <Accordion title="Running without a browser">
   Use `--no-open` to print the viewer URL, or `--once` to run a complete handoff and write one JSON object per stage to standard output. The final `saved` record contains the path to the file.

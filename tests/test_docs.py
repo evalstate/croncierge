@@ -123,6 +123,55 @@ async def test_message_reference_examples_work_through_mcp(tmp_path):
     assert event.data == documented.data
 
 
+async def test_inbox_guide_copies_only_future_messages_for_an_offline_receiver(
+    tmp_path,
+):
+    reviews, publish, history, clock, aggregate = arguments("inboxes.mdx")
+    server = create_server(tmp_path / "inboxes.db")
+    async with Client(server) as sender:
+        await sender.call_tool(*reviews)
+        before = (await sender.call_tool(*publish)).structured_content
+        await sender.call_tool(*clock)
+        # Keep the live weekday clock from racing the message-only assertions.
+        await sender.call_tool(
+            "update_feed", {"name": clock[1]["name"], "paused": True}
+        )
+        morning = (await sender.call_tool(*aggregate)).structured_content
+        assert morning["inbox"] and morning["retention"] is None
+        name = morning["name"]
+        async with Client(server, extensions=[EventsClientExtension()]) as receiver:
+            original = await receiver.call_tool(*history)
+            assert original.structured_content["events"] == [before]
+            initial = await receiver.call_tool("list_events", {"feed": name})
+            assert initial.structured_content["events"] == []
+            filters = {"feeds": [name], "types": ["clock.fired"]}
+            cursor = (await poll_events_mcp(receiver, FEED_EVENT, filters)).cursor
+
+        assert not receiver.is_connected()
+        sent = (await sender.call_tool(*publish)).structured_content
+        async with Client(server, extensions=[EventsClientExtension()]) as receiver:
+            filtered = await poll_events_mcp(
+                receiver, FEED_EVENT, filters, cursor=cursor
+            )
+            assert filtered.events == []
+            received = await receiver.call_tool("list_events", {"feed": name})
+            [copy] = received.structured_content["events"]
+            assert copy["event_id"] != sent["event_id"]
+            assert copy["data"] == {
+                **sent["data"],
+                "feed": name,
+                "source": publish[1]["feed"],
+            }
+            removed = await receiver.call_tool(
+                "delete_event", {"feed": name, "event_id": copy["event_id"]}
+            )
+            assert removed.data is True
+            empty = await receiver.call_tool("list_events", {"feed": name})
+            assert empty.structured_content["events"] == []
+            originals = await receiver.call_tool(*history)
+            assert originals.structured_content["events"] == [before, sent]
+
+
 def test_calendar_examples_use_the_dates_and_cadence_in_the_guide():
     now = datetime(2028, 6, 12, 12, tzinfo=UTC)
     schedules = []

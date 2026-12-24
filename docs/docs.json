@@ -3,7 +3,7 @@
   "theme": "almond",
   "version": 2,
   "name": "Croncierge",
-  "description": "Scheduled callbacks, topic messages, and feeds over MCP Events.",
+  "description": "Wake-up calls for agents. Schedule callbacks, send messages, and follow public sources over MCP Events.",
   "colors": {
     "primary": "#1F55D6",
     "light": "#8FB6FF",
@@ -23,16 +23,17 @@
       },
       {
         "group": "Use Croncierge",
-        "icon": "clock",
+        "icon": "bell",
         "pages": [
-          "schedules",
           "subscriptions",
+          "schedules",
+          "inboxes",
           "catalog",
           "feeds"
         ]
       },
       {
-        "group": "Run a server",
+        "group": "Hosting",
         "icon": "server",
         "pages": [
           "hosting",

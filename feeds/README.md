@@ -2,7 +2,9 @@
 
 A feed watches a source once and shares the changes with every interested agent. You can start feeds from an MCP client or choose them at server startup. Each agent can choose a different subscription.
 
-From the repository root, browse the catalog offline and start a server with two sources.
+On a running server, ask your agent to call [`list_catalog`](../docs/reference/tools.mdx#list_catalog) with `{"query":"fastmcp"}`. If the source already has a feed, subscribe to that name. Otherwise call `create_feed` with `{"name":"releases","type":"catalog","config":{"source":"fastmcp"}}` and subscribe to `feed.event` with `{"feeds":["releases"]}`. Pausing a feed with `update_feed` stops its checks for everyone.
+
+From a checkout, you can also browse the catalog offline and start a server with two sources.
 
 ```bash
 uv run --locked croncierge feeds
@@ -10,8 +12,6 @@ uv run --locked croncierge --feed github/astral-sh/uv --feed status/github
 ```
 
 Call `list_feeds` for active feed names and `get_feed` for each subscription and payload schema. To follow uv releases, subscribe to `feed.event` with `{"feeds":["github/astral-sh/uv"]}`. To hear only about incident resolutions, use `{"feeds":["status/github"],"kinds":["resolved"]}`.
-
-You can also start a source from an MCP client with `create_feed` and `{"name":"releases","type":"catalog","config":{"source":"fastmcp"}}`. Subscribe with `{"feeds":["releases"]}`. Use `update_feed` to pause or resume checks for everyone.
 
 ## Built-in sources
 
