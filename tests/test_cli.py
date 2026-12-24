@@ -8,7 +8,12 @@ import httpx
 import pytest
 from cryptography.fernet import Fernet
 from fastmcp import Client
-from fastmcp_events import EventsClientExtension, list_events, subscribe_events
+from fastmcp_events import (
+    EventOccurrence,
+    EventsClientExtension,
+    list_events,
+    subscribe_events,
+)
 from support import serve
 
 from croncierge import FEED_EVENT
@@ -82,9 +87,8 @@ async def test_cli_loads_webhook_settings_and_defaults_to_loopback(
         assert set(events[FEED_EVENT].delivery) == {"webhook", "push", "poll"}
 
 
-async def test_http_worker_receives_the_callers_data_after_disconnect(
-    tmp_path, monkeypatch
-):
+@pytest.fixture
+async def authenticated_endpoint(tmp_path, monkeypatch):
     monkeypatch.setenv("CRONCIERGE_TOKEN", "operator")
     monkeypatch.setattr(
         sys, "argv", ["croncierge", "--db", str(tmp_path / "agenda.db")]
@@ -94,8 +98,15 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
         "fastmcp.FastMCP.run", lambda server, **_: apps.append(server.http_app())
     )
     main()
-    async with serve(apps[0]) as (url, _), asyncio.timeout(15):
-        endpoint = url + "/mcp"
+    async with serve(apps[0]) as (url, _):
+        yield url + "/mcp"
+
+
+async def test_http_worker_receives_the_callers_data_after_disconnect(
+    authenticated_endpoint,
+):
+    endpoint = authenticated_endpoint
+    async with asyncio.timeout(15):
         async with httpx.AsyncClient(trust_env=False) as http:
             for headers in ({}, {"Authorization": "Bearer wrong"}):
                 assert (
@@ -143,3 +154,80 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
                 assert [
                     item["event_id"] for item in history.structured_content["events"]
                 ] == [event.event_id]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        [],
+        ["reviews", "--all"],
+        ["--all", "--type", "message.published"],
+        ["--all", "--kind", "release"],
+        ["reviews", "--url", "http://user:secret@127.0.0.1:8765/mcp"],
+        ["reviews", "--url", "http://example.invalid/mcp"],
+    ],
+)
+def test_listen_rejects_unsafe_or_missing_selectors_before_connecting(
+    monkeypatch, capsys, arguments
+):
+    async def unexpected_connection(*args, **kwargs):
+        pytest.fail("Invalid arguments must be rejected before connecting")
+
+    monkeypatch.setattr(Client, "__aenter__", unexpected_connection)
+    monkeypatch.setattr(sys, "argv", ["croncierge", "listen", *arguments])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    assert "error" in capsys.readouterr().err.lower()
+
+
+async def test_listen_waits_for_authenticated_stream_then_prints_one_matching_event(
+    authenticated_endpoint,
+):
+    endpoint = authenticated_endpoint
+    async with asyncio.timeout(15), Client(endpoint, auth="operator") as caller:
+        for name in ("reviews", "builds", "ignored"):
+            await caller.call_tool("create_feed", {"name": name})
+        listener = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "croncierge.cli",
+            "listen",
+            "reviews",
+            "builds",
+            "--url",
+            endpoint,
+            "--type",
+            "message.published",
+            "--type",
+            "clock.fired",
+            "--once",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        assert listener.stderr is not None
+        try:
+            while line := await listener.stderr.readline():
+                if line.startswith(b"Listening"):
+                    break
+            else:
+                pytest.fail("Listener exited before its push stream was ready")
+            await caller.call_tool(
+                "publish", {"feed": "ignored", "message": "Should never print"}
+            )
+            expected = await caller.call_tool(
+                "publish",
+                {"feed": "builds", "message": "Ready", "context": {"branch": "main"}},
+            )
+            output, errors = await listener.communicate()
+            assert listener.returncode == 0, errors.decode()
+            event = EventOccurrence.model_validate_json(output)
+            receipt = expected.structured_content
+            assert receipt is not None
+            assert event.name == FEED_EVENT
+            assert event.event_id == receipt["event_id"]
+            assert event.data == receipt["data"]
+        finally:
+            if listener.returncode is None:
+                listener.terminate()
+                await listener.wait()

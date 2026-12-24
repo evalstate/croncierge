@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 
+from . import _listen
 from .catalog import available_feeds, get_feed
 from .server import Croncierge
 from .webhooks import AllowedWebhooks, encrypted_store
@@ -61,13 +62,38 @@ def _dev(parser: argparse.ArgumentParser, target: str, flags: list[str]) -> None
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="croncierge",
-        description="Run an MCP Events broker with clocks, topics and feeds. HTTP is the default.",
+        description="Run Croncierge at http://127.0.0.1:8765/mcp for callbacks, messages and public feeds.",
+        epilog="Connect your agent to the running server. In a second terminal, try 'croncierge listen reviews' to see events from the reviews feed.",
         allow_abbrev=False,
     )
     commands = parser.add_subparsers(
         dest="command", title="commands", metavar="[command]"
     )
-    commands.add_parser("feeds", help="List built-in feeds without starting the server")
+    commands.add_parser("feeds", help="Browse available public sources offline")
+    listen = commands.add_parser(
+        "listen",
+        help="Subscribe to a running server and print events",
+        description="Open an MCP push subscription. A new stream starts now. Redirect stdout for one JSON event per line.",
+        allow_abbrev=False,
+    )
+    listen.add_argument(
+        "feeds", nargs="*", metavar="FEED", help="One or more feed names"
+    )
+    listen.add_argument(
+        "--type",
+        action="append",
+        help="Event type, e.g. clock.fired. Repeat to add more.",
+    )
+    listen.add_argument(
+        "--kind", action="append", help="Match payload.kind. Repeat to add more."
+    )
+    listen.add_argument("--all", action="store_true", help="Subscribe to every feed")
+    listen.add_argument("--once", action="store_true", help="Exit after one event")
+    listen.add_argument(
+        "--url",
+        default="http://127.0.0.1:8765/mcp",
+        help="Trusted server URL (default: %(default)s). Sends CRONCIERGE_TOKEN when set.",
+    )
     dev = commands.add_parser(
         "dev",
         help="Launch the developer documentation or interactive demo",
@@ -110,6 +136,9 @@ def main() -> None:
         help="Disable client-configured catalog feeds. Explicit --feed sources still run.",
     )
     args = parser.parse_args()
+    if args.command == "listen":
+        _listen.run(listen, args)
+        return
     if args.command == "feeds":
         for info in available_feeds():
             print(f"{info.id:<37} {info.every_seconds / 60:>2g}m  {info.description}")
