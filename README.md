@@ -24,17 +24,15 @@
   <a href="docs/welcome.mdx">Documentation</a>
 </p>
 
-**Croncierge is an open-source, MCP-native event broker for AI agents.** Agents can schedule their own wake-ups and respond to changes in external systems without spending tokens on repeated checks.
+**Croncierge is an open-source, MCP-native event broker for AI agents.** It tracks deadlines, accepts messages, and monitors external sources. Subscribers receive updates asynchronously through [MCP Events](https://modelcontextprotocol.io/extensions/events/overview), so agents can wait for new information without spending tokens on repeated checks.
 
 | Use case | What an agent can do |
 | --- | --- |
-| [Sleep](docs/schedules.mdx#one-time-alarms) | Pause a task for a fixed delay and receive a callback with the context needed to resume it. |
-| [Schedule wake-ups](docs/schedules.mdx) | Set a one-time reminder or use intervals and cron for recurring work, such as a weekday briefing at 9 AM local time. |
-| [Send messages between agents](docs/subscriptions.mdx#receive-a-message) | Delegate a long-running task to another agent and keep working until it sends back the result. |
-| [Collect events in an inbox](docs/inboxes.mdx) | Gather alerts from several sources for a human or another agent to review in one place. |
-| [Subscribe to external feeds](docs/catalog.mdx) | Start a compatibility check when a new version of a dependency appears on PyPI. |
-
-Croncierge delivers callbacks, messages, and feed updates asynchronously through [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
+| [Sleep](docs/schedules.mdx#one-time-alarms) | Request a callback after a fixed delay and include the context needed to resume a task. |
+| [Schedule wake-ups](docs/schedules.mdx) | Set a one-time alarm, repeat at a fixed interval, or use a cron schedule in a specific time zone. |
+| [Send messages between agents](docs/subscriptions.mdx#receive-a-message) | Delegate work to another agent and receive the result later without keeping a tool call open. |
+| [Collect events in an inbox](docs/inboxes.mdx) | Save messages and alerts from several feeds for later review by a human or agent. |
+| [Subscribe to external feeds](docs/catalog.mdx) | Follow software releases and service incidents across multiple sources with one subscription. |
 
 ## Getting started
 

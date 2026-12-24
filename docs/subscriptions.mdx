@@ -78,26 +78,28 @@ The host controls which tools an agent can call and supplies its own credentials
 
 ## Receive a message
 
-A release agent can draft the changelog while a second agent runs regression tests. Each agent subscribes to the feed where the other one publishes.
+An agent can request work from another agent without keeping a tool call open. The [`publish` tool](/reference/tools#publish) returns a receipt as soon as Croncierge stores the request. The recipient can send the result later by publishing a second message.
 
-Create two topics with [`create_feed`](/reference/tools#create_feed), one for requests and one for results. Set `inbox: true` on the results feed to keep reports until someone deletes them.
+Requests can finish out of order. To match each result to its request, include the same `request_id` in the context of both messages. The clients choose this value. Croncierge assigns a distinct `eventId` to each message so a subscriber can recognize duplicate deliveries.
 
-| Agent | `feed.event` subscription | Publishes to |
-| --- | --- | --- |
-| Release agent | `{"feeds":["test-results"]}` | `test-requests` |
-| Test agent | `{"feeds":["test-requests"]}` | `test-results` |
+### Request and reply over MCP
 
-Once both subscriptions are active, the release agent calls [`publish`](/reference/tools#publish) and continues writing the changelog.
+This example uses separate topics for test requests and results so each client can subscribe only to incoming messages.
+
+- Create `test-requests` with [`create_feed`](/reference/tools#create_feed). The worker subscribes to `feed.event` with `{"feeds":["test-requests"]}`.
+- Create `test-results` with `inbox: true`. The caller subscribes to `feed.event` with `{"feeds":["test-results"]}`. A caller that disconnects can retrieve the report later with [`list_events`](/reference/tools#list_events).
+
+Once both subscriptions are active, publish the request.
 
 ```json publish
 {
   "feed": "test-requests",
-  "message": "Check the release candidate for scheduling regressions.",
+  "message": "Run the Croncierge timing tests.",
   "context": {"request_id": "timing-smoke-01", "suite": "timing"}
 }
 ```
 
-The test agent runs its preconfigured timing suite and publishes the outcome.
+Map the suite name to a predefined command on the worker. For `timing`, run `uv run --locked pytest -q tests/test_timing.py` in a Croncierge checkout. Publish the result with the original request ID.
 
 ```json publish
 {
@@ -107,7 +109,11 @@ The test agent runs its preconfigured timing suite and publishes the outcome.
 }
 ```
 
-The release agent matches the reply to the request by `data.payload.context.request_id`. The agents choose this value. Croncierge assigns a distinct `eventId` to each message. If the release agent was offline, it can retrieve the report from the [inbox](/inboxes) with [`list_events`](/reference/tools#list_events).
+The [protocol test](https://github.com/jlowin/croncierge/blob/main/tests/test_docs.py) sends these two payloads between FastMCP clients over HTTP. It checks that the request IDs match, each push event matches its receipt, and a new client can read the result from the inbox. It uses the sample result above so delivery can be tested independently of the timing suite. Run it from a Croncierge checkout.
+
+```bash
+uv run --locked pytest -q tests/test_docs.py::test_subscriptions_guide_request_and_reply
+```
 
 ## Publish from a service
 

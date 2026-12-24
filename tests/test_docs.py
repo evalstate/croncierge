@@ -288,26 +288,28 @@ async def test_subscriptions_guide_request_and_reply(private_endpoint):
 
     async with (
         asyncio.timeout(10),
-        client() as release,
-        client() as tester,
+        client() as caller,
+        client() as worker,
         AsyncExitStack() as stack,
         asyncio.TaskGroup() as tasks,
     ):
-        await release.call_tool("create_feed", {"name": "test-requests"})
-        await release.call_tool("create_feed", {"name": "test-results", "inbox": True})
+        await caller.call_tool("create_feed", {"name": "test-requests"})
+        await caller.call_tool("create_feed", {"name": "test-results", "inbox": True})
         results, _ = await next_push(
-            release, FEED_EVENT, {"feeds": ["test-results"]}, stack, tasks
+            caller, FEED_EVENT, {"feeds": ["test-results"]}, stack, tasks
         )
         requests, _ = await next_push(
-            tester, FEED_EVENT, {"feeds": ["test-requests"]}, stack, tasks
+            worker, FEED_EVENT, {"feeds": ["test-requests"]}, stack, tasks
         )
-        sent = await release.call_tool(*request)
+        sent = await caller.call_tool(*request)
         job = await requests
         assert job.event_id == sent.structured_content["event_id"]
         request_id = job.data["payload"]["context"]["request_id"]
+        inbox = await caller.call_tool("get_feed", {"name": "test-results"})
+        assert inbox.structured_content["retention"] is None
         assert not results.done()
 
-        response = await tester.call_tool(*reply)
+        response = await worker.call_tool(*reply)
         report = await results
         assert report.event_id == response.structured_content["event_id"]
         assert report.event_id != job.event_id
