@@ -76,11 +76,7 @@ class FeedDetails(FeedSummary, FeedActions):
 
 
 def _summary(broker: Broker, feed: Definition) -> FeedSummary:
-    available = (
-        feed.name in broker.installed
-        if feed.type == "installed"
-        else feed.type in broker.models
-    )
+    available = broker.available(feed)
     status: Status = "active"
     if not available:
         status = "unavailable"
@@ -94,7 +90,7 @@ def _summary(broker: Broker, feed: Definition) -> FeedSummary:
         status=status,
         inbox=feed.inbox,
         retention=feed.retention,
-        publishable=feed.publishable,
+        publishable=broker.can_publish(feed),
         next_at=feed.clock.next_at if feed.clock and not feed.paused else None,
     )
 
@@ -114,7 +110,9 @@ def _schemas(broker: Broker, feed: Definition) -> dict[str, dict[str, Any]]:
         todo.extend(feeds[name] for name in source.sources if name in feeds)
         if _summary(broker, source).status == "unavailable":
             continue
-        for kind, schema in event_schema(source, broker.producer(source)).items():
+        for kind, schema in event_schema(
+            source, broker.producer(source), publishable=broker.can_publish(source)
+        ).items():
             if kind in schemas and schemas[kind] != schema:
                 schema = {
                     "type": "object",
@@ -286,11 +284,11 @@ class Croncierge(FastMCP):
             for feed, definition in zip(feeds, definitions, strict=True):
                 if isinstance(feed, (Feed, MCPFeed)) and definition.type == "installed":
                     event_schema(definition, feed)
-            broker.store.install(definitions)
-        for feed, definition in zip(feeds, definitions, strict=True):
+            saved = broker.store.install(definitions)
+        for feed, definition in zip(feeds, saved, strict=True):
             if isinstance(feed, (Feed, MCPFeed)) and definition.type == "installed":
                 broker.installed[definition.name] = feed
-            feed._bind(self, definition.name)
+            feed._bind(self, definition.name, definition.id)
         if broker.running:
             self._changed()
 
@@ -301,12 +299,19 @@ class Croncierge(FastMCP):
             _details, self._broker, feed, now, preview=preview
         )
         if not preview:
-            details._bind(self, feed.name)
+            details._bind(self, feed.name, feed.id)
         return details
 
-    def _changed(self) -> None:
+    def _changed(self, kind: str | None = None) -> None:
         self._broker.timer.changed.set()
-        self._broker.sources_changed.set()
+        if kind not in {"topic", "aggregate", "clock"}:
+            self._broker.sources_changed.set()
+
+    def _feed(self, name: str) -> FeedActions:
+        """MCP calls address the current feed by name. Attached instances also pin its ID."""
+        feed = FeedActions()
+        feed._bind(self, name)
+        return feed
 
     async def list_feed_types(self) -> list[TypeInfo]:
         """List creatable types and their configuration schemas. No upstream requests."""
@@ -341,8 +346,7 @@ class Croncierge(FastMCP):
 
     async def get_feed(self, name: Topic) -> FeedDetails:
         """Show settings, upcoming times, payload schemas and the MCP subscription."""
-        feed = await asyncio.to_thread(self._broker.store.get, name)
-        return await self._describe(feed, datetime.now(UTC))
+        return await self._feed(name).get()
 
     async def create_feed(
         self,
@@ -375,7 +379,7 @@ class Croncierge(FastMCP):
         result = await self._describe(feed, now, preview=preview)
         await asyncio.to_thread(self._broker.store.create, feed, preview=preview)
         if not preview:
-            self._changed()
+            self._changed(feed.type)
         return result
 
     async def update_feed(
@@ -389,65 +393,32 @@ class Croncierge(FastMCP):
         """Patch configuration, pause or resume. Snooze a clock to a delay like
         'in 1h' or an ISO time, then resume its cadence. Changing a clock rule
         recomputes future times. Retention changes apply to new events only."""
-        old = await asyncio.to_thread(self._broker.store.get, name)
-        now = datetime.now(UTC)
-        updated = old.update(
-            models=self._broker.models,
-            config=config,
-            paused=paused,
-            snooze_until=snooze_until,
-            retention=retention,
-            now=now,
+        return await self._feed(name).update(
+            config=config, paused=paused, snooze_until=snooze_until, retention=retention
         )
-        result = await self._describe(updated, now)
-        await asyncio.to_thread(self._broker.store.replace, old, updated)
-        self._changed()
-        return result
 
     async def delete_feed(self, name: Topic) -> bool:
         """Stop a feed and delete its history. Existing copies in other feeds remain.
         In-flight events may arrive. False if absent. Pause operator-installed feeds."""
-        if name in self._broker.installed:
-            raise ValueError(
-                "Pause this feed or remove it from the server configuration."
-            )
-        removed = await asyncio.to_thread(self._broker.store.delete, name)
-        if removed:
-            self._changed()
-        return removed
+        return await self._feed(name).delete()
 
     async def publish(
         self, feed: Topic, message: Text, context: Context | None = None
     ) -> StoredEvent:
         """Send one message to an active feed with publishable=true. Each call creates a new event.
         The result confirms storage. It does not confirm receipt by a client."""
-        event = await asyncio.to_thread(
-            self._broker.store.publish,
-            feed,
-            message,
-            context=context,
-            now=datetime.now(UTC),
-        )
-        self._broker.notify()
-        self._broker.timer.changed.set()
-        return event
+        return await self._feed(feed).publish(message, context)
 
     async def list_events(
         self, feed: Topic, limit: Limit = 50, after: str | None = None
     ) -> History:
         """Read retained events oldest first. Pass next_cursor as after for another
         page. Reading does not delete events or change a live subscription."""
-        return await asyncio.to_thread(
-            self._broker.store.history,
-            feed,
-            now=datetime.now(UTC),
-            limit=limit,
-            after=after,
-        )
+        return await self._feed(feed).list_events(limit, after)
 
     async def delete_event(self, feed: Topic, event_id: str) -> bool:
         """Remove one event from this shared inbox. Other copies remain. False if absent."""
-        return await asyncio.to_thread(self._broker.store.delete_event, feed, event_id)
+        return await self._feed(feed).delete_event(event_id)
 
 
 # Preserve the existing construction API for Python hosts and the CLI.

@@ -12,10 +12,13 @@ from pydantic import BaseModel
 
 from croncierge import (
     FEED_EVENT,
+    MESSAGE_EVENT,
     Batch,
     Clock,
     Croncierge,
     Feed,
+    FeedEvent,
+    FeedType,
     NamedEvent,
     SQLiteStore,
 )
@@ -340,3 +343,129 @@ async def test_publishable_aggregate_accepts_messages_and_forwards_sources(tmp_p
         assert forwarded.data.source == "engineering"
         assert published.data.source is None
         assert published.model_dump(mode="json") == direct.structured_content
+
+
+@pytest.mark.parametrize("handle_kind", ["attached", "retrieved"])
+@pytest.mark.parametrize(
+    "operation", ["get", "list_events", "update", "publish", "delete", "delete_event"]
+)
+async def test_stale_feed_handle_cannot_act_on_same_name_replacement(
+    tmp_path, handle_kind, operation
+):
+    attached = Feed("inbox", inbox=True)
+    server = Croncierge(tmp_path / "broker.db", feeds=[attached], catalog=False)
+    handle = attached if handle_kind == "attached" else await server.get_feed("inbox")
+    assert await handle.delete()
+
+    replacement = await server.create_feed("inbox", inbox=True)
+    original = await replacement.publish("belongs to the replacement")
+
+    if operation == "delete":
+        assert await handle.delete() is False
+    else:
+        invocations = {
+            "get": handle.get,
+            "list_events": handle.list_events,
+            "update": lambda: handle.update(paused=True),
+            "publish": lambda: handle.publish("must not be published"),
+            "delete_event": lambda: handle.delete_event(original.event_id),
+        }
+        with pytest.raises(ValueError, match="replaced"):
+            await invocations[operation]()
+
+    assert (await replacement.get()).status == "active"
+    assert (await replacement.list_events()).events == [original]
+
+
+class RolloutConfig(BaseModel):
+    repository: str
+
+
+class UpdatedRolloutConfig(BaseModel):
+    project: str
+
+
+def build_rollouts(config: RolloutConfig | UpdatedRolloutConfig) -> Feed:
+    return Rollouts("rollouts")
+
+
+@pytest.mark.parametrize(
+    ("change", "status"),
+    [
+        ("custom-removed", "unavailable"),
+        ("custom-schema-changed", "unavailable"),
+        ("custom-disabled", "active"),
+        ("attached-removed", "unavailable"),
+        ("attached-disabled", "active"),
+    ],
+)
+@pytest.mark.parametrize("interface", ["metadata", "mcp", "native"])
+async def test_reopened_feed_respects_current_publish_policy(
+    tmp_path, change, status, interface
+):
+    path = tmp_path / "broker.db"
+    if change.startswith("custom"):
+        initial = Croncierge(
+            path,
+            feed_types=[
+                FeedType("pipeline", RolloutConfig, build_rollouts, publishable=True)
+            ],
+            catalog=False,
+        )
+        await initial.create_feed("rollouts", "pipeline", {"repository": "org/repo"})
+    else:
+        initial = Croncierge(
+            path, feeds=[Rollouts("rollouts", publishable=True)], catalog=False
+        )
+    async with Client(initial):
+        kept = await initial.publish("rollouts", "before reopening")
+
+    if change == "custom-schema-changed":
+        reopened = Croncierge(
+            path,
+            feed_types=[
+                FeedType(
+                    "pipeline", UpdatedRolloutConfig, build_rollouts, publishable=True
+                )
+            ],
+            catalog=False,
+        )
+    elif change == "custom-disabled":
+        reopened = Croncierge(
+            path,
+            feed_types=[FeedType("pipeline", RolloutConfig, build_rollouts)],
+            catalog=False,
+        )
+    elif change == "attached-disabled":
+        reopened = Croncierge(path, feeds=[Rollouts("rollouts")], catalog=False)
+    else:
+        reopened = Croncierge(path, catalog=False)
+
+    async with Client(reopened) as client:
+        if interface == "metadata":
+            [summary] = await reopened.list_feeds()
+            details = await client.call_tool("get_feed", {"name": "rollouts"})
+            assert summary.status == details.structured_content["status"] == status
+            assert (
+                summary.publishable
+                is details.structured_content["publishable"]
+                is False
+            )
+            assert MESSAGE_EVENT not in details.structured_content["events"]
+        elif interface == "mcp":
+            with pytest.raises(ToolError):
+                await client.call_tool(
+                    "publish", {"feed": "rollouts", "message": "rejected"}
+                )
+        else:
+            # Use the server's installed extension to cover the SDK emit path.
+            with pytest.raises(ValueError):
+                await reopened._broker.events.emit(
+                    FeedEvent(
+                        feed="rollouts",
+                        type=MESSAGE_EVENT,
+                        payload={"message": "rejected"},
+                    )
+                )
+
+        assert (await reopened.list_events("rollouts")).events == [kept]

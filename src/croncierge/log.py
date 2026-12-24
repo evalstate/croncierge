@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from fastmcp_events.extension import Event
 from fastmcp_events.log import EventLog, LogRead
 
+from .definitions import Definition
 from .events import FeedEvent, Published
 from .messages import MESSAGE_EVENT
 from .storage import Store
@@ -16,8 +18,11 @@ from .storage import Store
 class BrokerLog(EventLog):
     """One shared feed.event log. A write wakes all connected streams."""
 
-    def __init__(self, store: Store):
+    def __init__(
+        self, store: Store, *, can_publish: Callable[[Definition], bool] | None = None
+    ):
         self.store = store
+        self.can_publish = can_publish
         self._changed = asyncio.Event()
 
     def notify(self) -> None:
@@ -60,5 +65,6 @@ class BrokerLog(EventLog):
             context=message.context,
             now=event.timestamp or datetime.now(UTC),
             event_id=event.event_id,
+            can_publish=self.can_publish,
         )
         self.notify()

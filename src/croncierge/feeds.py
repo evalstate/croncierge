@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -62,22 +64,28 @@ class FeedActions:
     if TYPE_CHECKING:
         _owner: Croncierge
         _feed_name: str
+        _feed_id: str | None
 
-    def _bind(self, server: Croncierge, name: str) -> None:
+    def _bind(self, server: Croncierge, name: str, identity: str | None = None) -> None:
         # Outside the dataclass and Pydantic fields: never serialize a server
         # into a declaration, a cursor or an MCP result.
         object.__setattr__(self, "_owner", server)
         object.__setattr__(self, "_feed_name", name)
+        object.__setattr__(self, "_feed_id", identity)
 
-    def _binding(self) -> tuple[Croncierge, str]:
+    @property
+    def _server(self) -> Croncierge:
         server = getattr(self, "_owner", None)
         if server is None:
             raise RuntimeError("Attach this feed to a Croncierge server first.")
-        return server, self._feed_name
+        return server
 
     async def get(self) -> FeedDetails:
-        server, name = self._binding()
-        return await server.get_feed(name)
+        server = self._server
+        saved = await asyncio.to_thread(
+            server._broker.store.get, self._feed_name, expected_id=self._feed_id
+        )
+        return await server._describe(saved, datetime.now(UTC))
 
     async def update(
         self,
@@ -87,14 +95,24 @@ class FeedActions:
         snooze_until: str | None = None,
         retention: str | None = None,
     ) -> FeedDetails:
-        server, name = self._binding()
-        return await server.update_feed(
-            name,
+        server = self._server
+        broker = server._broker
+        old = await asyncio.to_thread(
+            broker.store.get, self._feed_name, expected_id=self._feed_id
+        )
+        now = datetime.now(UTC)
+        updated = old.update(
+            models=broker.models,
             config=config,
             paused=paused,
             snooze_until=snooze_until,
             retention=retention,
+            now=now,
         )
+        result = await server._describe(updated, now)
+        await asyncio.to_thread(broker.store.replace, old, updated)
+        server._changed(updated.type)
+        return result
 
     async def pause(self) -> FeedDetails:
         return await self.update(paused=True)
@@ -108,20 +126,50 @@ class FeedActions:
     async def publish(
         self, message: str, context: Context | None = None
     ) -> StoredEvent:
-        server, name = self._binding()
-        return await server.publish(name, message, context)
+        broker = self._server._broker
+        event = await asyncio.to_thread(
+            broker.store.publish,
+            self._feed_name,
+            message,
+            context=context,
+            now=datetime.now(UTC),
+            expected_id=self._feed_id,
+            can_publish=broker.can_publish,
+        )
+        broker.notify()
+        broker.timer.changed.set()
+        return event
 
     async def list_events(self, limit: int = 50, after: str | None = None) -> History:
-        server, name = self._binding()
-        return await server.list_events(name, limit, after)
+        return await asyncio.to_thread(
+            self._server._broker.store.history,
+            self._feed_name,
+            now=datetime.now(UTC),
+            limit=limit,
+            after=after,
+            expected_id=self._feed_id,
+        )
 
     async def delete_event(self, event_id: str) -> bool:
-        server, name = self._binding()
-        return await server.delete_event(name, event_id)
+        return await asyncio.to_thread(
+            self._server._broker.store.delete_event,
+            self._feed_name,
+            event_id,
+            expected_id=self._feed_id,
+        )
 
     async def delete(self) -> bool:
-        server, name = self._binding()
-        return await server.delete_feed(name)
+        server = self._server
+        if self._feed_name in server._broker.installed:
+            raise ValueError(
+                "Pause this feed or remove it from the server configuration."
+            )
+        removed = await asyncio.to_thread(
+            server._broker.store.delete, self._feed_name, expected_id=self._feed_id
+        )
+        if removed:
+            server._changed()
+        return removed
 
 
 @dataclass(frozen=True)

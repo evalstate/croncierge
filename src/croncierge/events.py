@@ -98,7 +98,10 @@ class FeedEvents(EventsExtension):
 
 
 def event_schema(
-    definition: Definition, source: Producer | None = None
+    definition: Definition,
+    source: Producer | None = None,
+    *,
+    publishable: bool | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Describe one producer. Aggregates inherit schemas from their inputs."""
     models: dict[str, type[BaseModel]] = {}
@@ -106,7 +109,9 @@ def event_schema(
         models[CLOCK_FIRED] = ClockFired
     elif source is not None:
         models.update(source.event_models)
-    if definition.publishable:
+    if publishable is None:
+        publishable = definition.publishable
+    if publishable:
         if models.get(MESSAGE_EVENT, Published) is not Published:
             raise ValueError(f"{MESSAGE_EVENT} is reserved for direct publications.")
         models[MESSAGE_EVENT] = Published

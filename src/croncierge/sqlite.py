@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -36,12 +36,16 @@ def _parse(name: str, identity: str, body: str) -> Definition:
     return feed
 
 
-def _lookup(db: sqlite3.Connection, name: str) -> Definition:
+def _lookup(
+    db: sqlite3.Connection, name: str, expected_id: str | None = None
+) -> Definition:
     row = db.execute(
         "SELECT id,body FROM feeds WHERE name=? AND state!='invalid'", (name,)
     ).fetchone()
     if row is None:
         raise ValueError(f"Feed {name!r} not found.")
+    if expected_id is not None and expected_id != row[0]:
+        raise ValueError(f"Feed {name!r} has been replaced. Get the new feed first.")
     return _parse(name, *row)
 
 
@@ -193,7 +197,7 @@ class SQLiteStore(SQLiteFile):
         with self._transaction() as db:
             (self.epoch,) = db.execute("SELECT epoch FROM broker").fetchone()
 
-    def install(self, definitions: list[Definition]) -> None:
+    def install(self, definitions: list[Definition]) -> list[Definition]:
         """Run under own_timer on startup. Adopt legacy rows and installed sources once."""
         with self._transaction(write=True) as db:
             tables = {
@@ -253,6 +257,7 @@ class SQLiteStore(SQLiteFile):
                         continue
                     _save(db, item, new=True)
                     db.execute("DELETE FROM schedules WHERE id=?", (key,))
+            return [_lookup(db, f.name) for f in definitions]
 
     def create(self, definition: Definition, *, preview: bool = False) -> Definition:
         with self._transaction(write=True) as db:
@@ -286,9 +291,9 @@ class SQLiteStore(SQLiteFile):
                 )
         return updated
 
-    def get(self, name: str) -> Definition:
+    def get(self, name: str, *, expected_id: str | None = None) -> Definition:
         with self._transaction() as db:
-            return _lookup(db, name)
+            return _lookup(db, name, expected_id)
 
     def list_feeds(self) -> list[Definition]:
         feeds = []
@@ -302,9 +307,15 @@ class SQLiteStore(SQLiteFile):
                     logger.error("Ignoring unreadable feed %s", name)
         return feeds
 
-    def delete(self, name: str) -> bool:
+    def delete(self, name: str, *, expected_id: str | None = None) -> bool:
         with self._transaction(write=True) as db:
-            return db.execute("DELETE FROM feeds WHERE name=?", (name,)).rowcount == 1
+            return (
+                db.execute(
+                    "DELETE FROM feeds WHERE name=? AND (? IS NULL OR id=?)",
+                    (name, expected_id, expected_id),
+                ).rowcount
+                == 1
+            )
 
     def tick(self, now: datetime) -> tuple[int, datetime | None]:
         """Commit the event and the next deadline in the same transaction."""
@@ -361,6 +372,8 @@ class SQLiteStore(SQLiteFile):
         context: Context | None = None,
         now: datetime,
         event_id: str | None = None,
+        expected_id: str | None = None,
+        can_publish: Callable[[Definition], bool] | None = None,
     ) -> StoredEvent:
         payload = Published(message=message, context=context or {})
         event = StoredEvent(
@@ -369,8 +382,9 @@ class SQLiteStore(SQLiteFile):
             data=FeedEvent.wrap(name, NamedEvent(MESSAGE_EVENT, payload)),
         )
         with self._transaction(write=True) as db:
-            feed = _lookup(db, name)
-            if not feed.publishable or feed.paused or feed.completed_at:
+            feed = _lookup(db, name, expected_id)
+            allowed = can_publish(feed) if can_publish is not None else feed.publishable
+            if not allowed or feed.paused or feed.completed_at:
                 raise ValueError("Publish requires an active, publishable feed.")
             _append(db, event)
         return event
@@ -402,7 +416,7 @@ class SQLiteStore(SQLiteFile):
                 not row
                 or row[2] != "active"
                 or row[1] != previous
-                or row[0] != definition.model_dump_json()
+                or _parse(definition.name, definition.id, row[0]) != definition
             ):
                 return False
             # Different sources may reuse the same upstream item ID after a
@@ -428,11 +442,12 @@ class SQLiteStore(SQLiteFile):
         now: datetime,
         limit: int = 50,
         after: str | None = None,
+        expected_id: str | None = None,
     ) -> History:
         if not 1 <= limit <= 100:
             raise ValueError("Use a page size between 1 and 100.")
         with self._transaction() as db:
-            feed = _lookup(db, name)
+            feed = _lookup(db, name, expected_id)
             start = 0
             if after is not None:
                 identity, _, value = after.rpartition(":")
@@ -451,9 +466,11 @@ class SQLiteStore(SQLiteFile):
             else None,
         )
 
-    def delete_event(self, name: str, event_id: str) -> bool:
+    def delete_event(
+        self, name: str, event_id: str, *, expected_id: str | None = None
+    ) -> bool:
         with self._transaction(write=True) as db:
-            if not _lookup(db, name).inbox:
+            if not _lookup(db, name, expected_id).inbox:
                 raise ValueError("Only an inbox supports deleting individual events.")
             return (
                 db.execute(

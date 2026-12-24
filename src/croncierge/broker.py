@@ -46,7 +46,7 @@ class Broker:
             self.models[item.name] = item.config_model
             self.custom[item.name] = item
         self.installed: dict[str, Producer] = {}
-        self.log = BrokerLog(store)
+        self.log = BrokerLog(store, can_publish=self.can_publish)
         self.webhooks = webhooks
         self.events = FeedEvents(log=self.log, webhooks=webhooks)
         self.timer = Timer(self._tick)
@@ -77,6 +77,29 @@ class Broker:
 
     def accepts_messages(self, kind: str) -> bool:
         return kind == "topic" or kind in self.custom and self.custom[kind].publishable
+
+    def available(self, feed: Definition) -> bool:
+        if feed.type == "installed":
+            return feed.name in self.installed
+        model = self.models.get(feed.type)
+        if model is None:
+            return False
+        if feed.type in self.custom:
+            try:
+                model.model_validate(feed.config, extra="forbid")
+            except ValueError:
+                # The operator may have replaced a custom type since creation.
+                return False
+        return True
+
+    def can_publish(self, feed: Definition) -> bool:
+        """The current server determines capabilities, including after a restart."""
+        if feed.type == "installed":
+            source = self.installed.get(feed.name)
+            return bool(source and source.publishable)
+        if feed.type in BUILTINS:
+            return feed.publishable
+        return self.accepts_messages(feed.type) and self.available(feed)
 
     def notify(self) -> None:
         """Wake each delivery mechanism only after events are committed."""
