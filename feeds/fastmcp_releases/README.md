@@ -18,6 +18,10 @@ Use `major` for major releases only, `minor` for minor and major releases, or `a
 
 ## Run it in Dagster
 
+For a first look, run `uv run --locked croncierge dev dagster` from the repository root and click **Materialize**. The [walkthrough](../../docs/dagster.mdx) opens a local Dagster project and an MCP listener. It checks the installed version against PyPI and sends the result to `fastmcp-report`. You can also enable the `check_pypi` sensor to watch for new releases. The preview’s database and history disappear when you stop the command.
+
+### Keep the watcher running
+
 Suppose PyPI lists a patch and a new minor version between checks. Dagster shows you two runs, one per version. If one announcement fails, you can retry just that run.
 
 The [sensor](dagster_feed.py) uses the same watcher as the built-in feed. `feed_sensor` gives Dagster the interval and a function to check for changes. `notice` selects which fields reach the agent. Each run calls the ordinary MCP `publish` tool, so listeners subscribe to `message.published` on `fastmcp-releases`. This path sends all stable releases.
@@ -73,6 +77,6 @@ The [test](test_dagster_feed.py) supplies three PyPI responses to the sensor. It
 
 The sensor uses a [Dagster run key](https://dagster.io/docs/guides/automate/sensors) per version. The cursor records what the sensor has requested. If the job fails, inspect that run and re-execute it as needed. Repeating `publish` can create a second message with a different event ID. A consumer that acts once per release should also deduplicate by package and version.
 
-The default publisher connects to an unauthenticated loopback server. For an operator-managed server elsewhere, set `CRONCIERGE_FEED_URL` to its HTTPS MCP endpoint and supply `CRONCIERGE_FEED_TOKEN` through the worker's secret store. Use the token accepted by [your protected server](../../docs/hosting.mdx#protect-access). The standalone token grants access to that whole server. Keep it out of Dagster run configuration and untrusted branches.
+The default publisher connects to an unauthenticated loopback server. For an operator-managed server elsewhere, set `CRONCIERGE_FEED_URL` to its HTTPS MCP endpoint and supply `CRONCIERGE_FEED_TOKEN` through the worker's secret store. The only HTTP exception for a configured endpoint is `http://127.0.0.1:<port>/mcp` on the same machine. Use the token accepted by [your protected server](../../docs/hosting.mdx#protect-access). The standalone token grants access to that whole server. Keep it out of Dagster run configuration and untrusted branches.
 
 For [Dagster+](https://dagster.io/docs/deployment/dagster-plus/deploying-code/adding-project-to-dagster-plus), package the definitions with Croncierge and the matching Dagster runtime, configure a code location and the two environment variables, and enable the sensor in one deployment. The worker needs access to PyPI and to the MCP endpoint. The server must already support `publish`. Subscribers only need access to that server.

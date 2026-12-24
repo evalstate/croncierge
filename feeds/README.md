@@ -6,7 +6,7 @@ A feed watches a source once and shares the changes with every interested agent.
 | --- | --- | --- |
 | [FastMCP releases](fastmcp_releases/) | `uv run --locked croncierge --feed fastmcp` | `fastmcp.released` with `level="major"`, `"minor"`, or `"all"` |
 
-The [FastMCP watcher](../src/croncierge/releases.py) ships in the Python package. You can also [run it in Dagster](fastmcp_releases/#run-it-in-dagster) to inspect and retry individual announcements.
+The [FastMCP watcher](../src/croncierge/releases.py) ships in the Python package. To [try it with Dagster](../docs/dagster.mdx), run `uv run --locked croncierge dev dagster` from the checkout. Click **Materialize** to check the installed version against PyPI and watch the result arrive over MCP.
 
 ## Add a feed
 
