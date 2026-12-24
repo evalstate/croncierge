@@ -19,14 +19,22 @@
 
 <p align="center">
   <a href="#getting-started"><b>Getting started</b></a> &nbsp; · &nbsp;
-  <a href="#feeds">Feeds</a> &nbsp; · &nbsp;
   <a href="#mcp-events">MCP Events</a> &nbsp; · &nbsp;
+  <a href="feeds/">Feed catalog</a> &nbsp; · &nbsp;
   <a href="docs/welcome.mdx">Documentation</a>
 </p>
 
-**Croncierge is an open-source event broker for AI agents.** It uses [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) to deliver scheduled callbacks, messages between agents, and updates from external systems.
+**Croncierge is an open-source, MCP-native event broker for AI agents.** Agents can schedule their own wake-ups and respond to changes in external systems without spending tokens on repeated checks.
 
-Croncierge runs independently of its clients, so the agent that schedules a callback can disconnect as soon as the server accepts it. When the callback is due, Croncierge sends an event to each subscribed client. The receiving host decides whether to start an agent and which tools it can use.
+| Use case | What an agent can do |
+| --- | --- |
+| [Sleep](docs/schedules.mdx#one-time-alarms) | Pause a task for a fixed delay and receive a callback with the context needed to resume it. |
+| [Schedule wake-ups](docs/schedules.mdx) | Set a one-time reminder or use intervals and cron for recurring work, such as a weekday briefing at 9 AM local time. |
+| [Send messages between agents](docs/subscriptions.mdx#receive-a-message) | Send a branch name and a summary to a review agent running in a different framework. |
+| [Collect events in an inbox](docs/inboxes.mdx) | Gather alerts from several sources for a human or another agent to review in one place. |
+| [Subscribe to external feeds](docs/catalog.mdx) | Start a compatibility check when a new version of a dependency appears on PyPI. |
+
+Croncierge delivers callbacks, messages, and feed updates asynchronously through [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
 
 ## Getting started
 
@@ -38,36 +46,21 @@ cd croncierge
 uv run --locked croncierge
 ```
 
-The server listens at `http://127.0.0.1:8765/mcp` over Streamable HTTP. Multiple agents can connect to the same process. The [quickstart](docs/quickstart.mdx) covers client configuration and how to verify a callback.
+Connect an MCP client to `http://127.0.0.1:8765/mcp` over Streamable HTTP. The [quickstart](docs/quickstart.mdx) covers agent setup and includes a terminal walkthrough.
 
-To inspect delivery without a model or API key, open the [event viewer](docs/inspect.mdx) in a second terminal from the same checkout.
+The [event viewer](docs/inspect.mdx) traces a callback across two MCP servers without an AI model or API key. Open it in a second terminal from the same checkout.
 
 ```bash
 uv run --locked croncierge dev demo --url http://127.0.0.1:8765/mcp
 ```
 
-The viewer shows the original tool call and the caller’s exit. A separate worker receives the callback and records a receipt on a second MCP server.
-
-## Feeds
-
-A **feed** is a named source of events. The [`create_feed` tool](docs/reference/tools.mdx#create_feed) configures how a feed produces events and how long it keeps them.
-
-| Feed type | Source of events |
-| --- | --- |
-| [Clock](docs/schedules.mdx) | A one-time deadline, a fixed interval, or a cron schedule. |
-| [Topic](docs/subscriptions.mdx#publish-from-a-service) | Messages published by an agent or service through the `publish` tool. |
-| [Catalog](docs/catalog.mdx) | Changes detected by a [built-in integration](feeds/). Each source is checked once per interval, regardless of how many clients subscribe. |
-| [Aggregate](docs/inboxes.mdx#collect-several-feeds-in-one-inbox) | Copies of new events from one or more existing feeds. |
-
-By default, events remain available for 24 hours. Any feed can be configured as an [inbox](docs/inboxes.mdx) to retain events until explicit deletion. Delivery and reading leave the stored events intact.
-
-The [Python API](docs/feeds.mdx) supports custom feeds that periodically check a source or forward events from another MCP server.
-
 ## MCP Events
 
-Croncierge is built with [FastMCP](https://gofastmcp.com/docs/servers/events) and exposes a single MCP event, [`feed.event`](docs/reference/event.mdx). Each event carries the feed name, the producer’s event type, and a typed payload. A single [subscription](docs/subscriptions.mdx) can select multiple feeds and event types. The `get_feed` tool returns the subscription arguments and payload schemas for a feed.
+Croncierge is built with [FastMCP](https://gofastmcp.com/docs/servers/events). Agents use [MCP tools](docs/reference/tools.mdx) to create and manage **feeds**, each of which is a named source of events. A single [subscription](docs/subscriptions.mdx) to [`feed.event`](docs/reference/event.mdx) can combine scheduled callbacks, messages, and updates from several sources.
 
-Immediate delivery requires an open push stream or a [webhook](docs/webhooks.mdx) with an active lease. Clients that only support MCP tools can retrieve retained events with `list_events`. The [`croncierge listen` command](docs/subscriptions.mdx#listen-from-a-terminal) opens a push subscription from the terminal.
+Automatic wake-ups require a host that supports MCP Events. Clients with tools alone can read the last 24 hours of events by default. An [inbox](docs/inboxes.mdx) keeps its entries until someone deletes them.
+
+The [feed catalog](feeds/) includes GitHub releases, PyPI packages, and service status updates. The [Python API](docs/feeds.mdx) supports custom feeds that check an external source or forward events from another MCP server.
 
 ## Self-hosting
 

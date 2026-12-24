@@ -1,12 +1,12 @@
 ---
 title: "Wake-up calls for agents."
 sidebarTitle: "Welcome"
-description: "Croncierge is an open-source event broker for AI agents. It uses MCP Events to deliver scheduled callbacks, messages between agents, and updates from external systems."
+description: "Croncierge is an open-source, MCP-native event broker for AI agents."
 ---
 
-An MCP tool call gives a client a way to request information or initiate an action. The [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview) allows a server to notify a subscribed client independently of a tool call.
+Agents use Croncierge to sleep for a fixed duration, schedule recurring wake-ups, and exchange messages. They can also subscribe to external feeds and collect events in an inbox for a human or another agent to review.
 
-Croncierge implements both sides of that interaction in a standalone [FastMCP](https://gofastmcp.com/docs/servers/events) server. Clients use [MCP tools](/reference/tools) to configure event sources and publish messages. The server maintains those sources across client sessions and delivers events to subscribers as they occur.
+Croncierge handles the waiting, so a model only needs to run when there is work to do. Agents configure feeds and publish messages through [MCP tools](/reference/tools). Croncierge uses [FastMCP](https://gofastmcp.com/docs/servers/events) to deliver the results asynchronously over [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
 
 ## Feeds
 
