@@ -102,6 +102,7 @@ class Definition(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     id: str = Field(default_factory=lambda: uuid4().hex)
+    revision: int = Field(default=0, ge=0)
     name: Topic
     type: Topic
     config: dict[str, JsonValue]
@@ -237,7 +238,9 @@ class FeedRegistry:
         if snooze_until is not None and current.clock is None:
             raise ValueError("Only clock feeds support snoozing.")
 
-        changes: dict[str, Any] = {}
+        # Reject work started before a pause/resume or a config change, even
+        # when the new settings happen to match the old ones again.
+        changes: dict[str, Any] = {"revision": current.revision + 1}
         if retention is not None:
             changes["retention"] = retention
         if paused is not None:

@@ -344,6 +344,9 @@ async def test_feed_reaches_persisted_signed_webhook_after_restart(
                 ssl_context=tls,
                 store=encrypted_store(tmp_path / "leases", key),
                 interval=0.1,
+                # A canceled sender's claim lasts three POST timeouts plus
+                # the interval. Give the loopback restart time to take over.
+                timeout=1.0,
             )
             return create_server(
                 tmp_path / "agenda.db", auth=auth, webhooks=hooks, feeds=[source]
