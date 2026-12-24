@@ -99,7 +99,7 @@ if __name__ == "__main__":
 ```
 
 1. Start the server with `uv run --locked python wheels.py`.
-2. In a second terminal, run `uv run --locked python examples/listen.py --url http://127.0.0.1:8766/mcp --feed local-wheels`.
+2. In a second terminal, run `uv run --locked croncierge listen local-wheels --url http://127.0.0.1:8766/mcp`.
 3. Once the listener is ready, run `uv build --wheel` in the same checkout. The next check sends `wheel.built` with the filename in `data.payload.file`.
 
 To accept messages alongside builds, instantiate `WheelFeed("local-wheels", every=1, publishable=True)`. The same subscription receives `wheel.built` from the producer and `message.published` from publishers. A publisher cannot impersonate a build. Use `types` in the subscription to select just one.

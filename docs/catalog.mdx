@@ -44,7 +44,7 @@ If you used the startup flags above, the uv feed’s name is `github/astral-sh/u
 To watch the next real release in a terminal, leave a push stream open.
 
 ```bash
-uv run --locked python examples/listen.py --feed uv
+uv run --locked croncierge listen uv
 ```
 
 The agent needs access to your project and the release notes to compare versions. Croncierge supplies the release metadata.

@@ -278,20 +278,28 @@ async def test_standalone_listener_receives_documented_schedule(private_endpoint
     request = dict(arguments("reference/tools.mdx"))["create_feed"]
     listener = await asyncio.create_subprocess_exec(
         sys.executable,
-        str(ROOT / "examples" / "listen.py"),
+        "-m",
+        "croncierge.cli",
+        "listen",
+        request["name"],
         "--url",
         private_endpoint,
-        "--feed",
-        request["name"],
+        "--once",
         stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
-    assert listener.stdout is not None
+    assert listener.stderr is not None
     try:
         async with asyncio.timeout(15):
-            assert await listener.stdout.readline(), "Listener exited before connecting"
+            while line := await listener.stderr.readline():
+                if line.startswith(b"Listening"):
+                    break
+            else:
+                pytest.fail("Listener exited before its push stream was ready")
             async with Client(private_endpoint, auth="docs-token") as caller:
                 receipt = await caller.call_tool("create_feed", short_alarm(request))
-            raw = await listener.stdout.readuntil(b"\n}\n")
+            raw, errors = await listener.communicate()
+            assert listener.returncode == 0, errors.decode()
             event = EventOccurrence.model_validate_json(raw)
             assert event.name == FEED_EVENT
             assert event.data["feed"] == request["name"]
