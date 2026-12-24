@@ -8,6 +8,7 @@ from types import MappingProxyType
 
 import pytest
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 from fastmcp_events import (
     EventsClientExtension,
     list_events,
@@ -19,6 +20,7 @@ from pydantic import BaseModel
 from croncierge import (
     FEED_EVENT,
     Batch,
+    Croncierge,
     Feed,
     Message,
     NamedEvent,
@@ -460,3 +462,91 @@ def test_server_rejects_duplicate_source_names(tmp_path):
     duplicate = feed("reviews", every=1)(no_change)
     with pytest.raises(ValueError):
         create_server(tmp_path / "agenda.db", feeds=[first, duplicate])
+
+
+async def test_adding_a_producer_while_serving_starts_its_poll_loop(tmp_path):
+    upstream = Upstream()
+
+    @feed("reviews", every=60, model=Change, publishable=True)
+    async def reviews(cursor: str | None) -> Batch | None:
+        return await upstream.poll(cursor)
+
+    server = Croncierge(tmp_path / "broker.db", catalog=False)
+    async with client(server) as host, asyncio.timeout(10):
+        start = await poll_events_mcp(host, FEED_EVENT, REVIEWS)
+        assert (await host.call_tool("list_feeds", {})).data == []
+        assert server.add_feed(reviews) is reviews
+        assert await upstream.requests.get() is None
+
+        published = await reviews.publish("Requested by a reviewer")
+        upstream.reply(
+            Batch("next", {"release": Change(component="fastmcp", revision=2)})
+        )
+        subscription = subscribe_events(
+            host, FEED_EVENT, REVIEWS, delivery="push", cursor=start.cursor
+        )
+        async with aclosing(aiter(subscription)) as stream:
+            message, change = await anext(stream), await anext(stream)
+        assert message.event_id == published.event_id
+        assert message.data == {
+            "feed": "reviews",
+            "type": "message.published",
+            "payload": {"message": "Requested by a reviewer", "context": {}},
+        }
+        assert change.data == {
+            "feed": "reviews",
+            "type": "reviews",
+            "payload": {"component": "fastmcp", "revision": 2},
+        }
+        history = await reviews.list_events()
+        assert [item.event_id for item in history.events] == [
+            message.event_id,
+            change.event_id,
+        ]
+
+
+@pytest.mark.parametrize("attach_to_other_server", [False, True])
+async def test_aggregate_rejects_source_objects_from_outside_its_server(
+    tmp_path,
+    attach_to_other_server,
+):
+    source = Feed("source")
+    server = Croncierge(tmp_path / "broker.db")
+    if attach_to_other_server:
+        other = Croncierge(tmp_path / "other.db", feeds=[source])
+        assert (await other.get_feed("source")).name == "source"
+    # An equal name on this server must not silently bind the foreign object.
+    local = server.add_feed(Feed("source"))
+    combined = Feed("combined", sources=[source])
+    with pytest.raises(ValueError, match="Attach source 'source' to the same server"):
+        server.add_feed(combined)
+    assert [item.name for item in await server.list_feeds()] == [local.name]
+
+
+async def test_operator_installed_producer_cannot_be_deleted_over_python_or_mcp(
+    tmp_path,
+):
+    reviews = feed("reviews", every=60)(no_change)
+    server = Croncierge(tmp_path / "broker.db", feeds=[reviews])
+    async with client(server) as host:
+        with pytest.raises(ValueError, match="Pause this feed"):
+            await reviews.delete()
+        with pytest.raises(ToolError, match="Pause this feed"):
+            await host.call_tool("delete_feed", {"name": reviews.name})
+        assert (await reviews.get()).status == "active"
+        await reviews.pause()
+        assert (await reviews.get()).status == "paused"
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"publishable": False}, "A topic needs to accept publications"),
+        ({"events": {}}, "Declare at least one event"),
+        ({"events": {"example.changed": str}}, "Each event needs a Pydantic model"),
+        ({"every": 15}, "Implement poll"),
+    ],
+)
+def test_plain_feed_rejects_incompatible_configuration(options, message):
+    with pytest.raises((TypeError, ValueError), match=message):
+        Feed("source", **options)
