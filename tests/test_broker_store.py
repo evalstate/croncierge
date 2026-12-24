@@ -686,3 +686,63 @@ async def test_reattached_aggregate_retains_user_updated_routing(tmp_path):
     assert [
         (event.data.source, event.data.payload["message"]) for event in page.events
     ] == [("left", "before routing change"), ("right", "after reattachment")]
+
+
+async def test_declared_one_shot_does_not_rearm_after_its_history_expires(tmp_path):
+    path = tmp_path / "broker.db"
+    store = SQLiteStore(path)
+    original = Clock("alarm", when="in 1m", retention="10s")
+    Croncierge(store=store, feeds=[original])
+    due = (await original.get()).next_at
+    assert due is not None
+    assert store.tick(due)[0] == 1
+    assert len(store.history("alarm", now=due).events) == 1
+    completed_id = store.get("alarm").id
+
+    after_expiry = due + timedelta(seconds=11)
+    assert store.tick(after_expiry)[0] == 0
+
+    reopened = SQLiteStore(path)
+    redeclared = Clock("alarm", when="in 1m", retention="10s")
+    server = Croncierge(store=reopened, feeds=[redeclared])
+    details = await redeclared.get()
+    assert details.status == "completed"
+    assert details.completed_at == due
+    assert reopened.get("alarm").id == completed_id
+    assert not reopened.history("alarm", now=after_expiry).events
+    assert reopened.tick(after_expiry + timedelta(minutes=2))[0] == 0
+
+    assert await redeclared.delete()
+    recreated = server.add_feed(Clock("alarm", when="in 1m", retention="10s"))
+    assert (await recreated.get()).status == "active"
+    assert reopened.get("alarm").id != completed_id
+
+
+@pytest.mark.parametrize("handle_kind", ["attached", "retrieved"])
+async def test_aggregate_rejects_stale_source_handles(store, handle_kind):
+    original = Feed("source")
+    server = Croncierge(store=store, feeds=[original])
+    stale = original if handle_kind == "attached" else await server.get_feed("source")
+    assert await original.delete()
+    await server.create_feed("source")
+
+    with pytest.raises(ValueError, match="replaced"):
+        server.add_feed(Feed("combined", sources=[stale], inbox=True))
+
+    assert [feed.name for feed in store.list_feeds()] == ["source"]
+
+
+async def test_aggregate_string_reference_can_target_current_feed_with_reused_name(
+    store,
+):
+    original = Feed("source")
+    server = Croncierge(store=store, feeds=[original])
+    assert await original.delete()
+    replacement = await server.create_feed("source")
+    aggregate = server.add_feed(Feed("combined", sources=["source"], inbox=True))
+
+    await replacement.publish("from the replacement")
+
+    [event] = (await aggregate.list_events()).events
+    assert event.data.source == "source"
+    assert event.data.payload["message"] == "from the replacement"

@@ -550,3 +550,20 @@ async def test_operator_installed_producer_cannot_be_deleted_over_python_or_mcp(
 def test_plain_feed_rejects_incompatible_configuration(options, message):
     with pytest.raises((TypeError, ValueError), match=message):
         Feed("source", **options)
+
+
+@pytest.mark.parametrize(
+    ("declared_name", "payload_model", "error"),
+    [("with a space", Change, ValueError), ("component.changed", str, TypeError)],
+)
+def test_class_feed_rejects_invalid_event_models_at_instantiation(
+    declared_name, payload_model, error
+):
+    class InvalidFeed(Feed):
+        event_models = MappingProxyType({declared_name: payload_model})
+
+        async def poll(self, cursor: str | None) -> Batch | None:
+            return None
+
+    with pytest.raises(error):
+        InvalidFeed("invalid")

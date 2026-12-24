@@ -164,7 +164,9 @@ def _declare(
             if feed.sources is None
             else {
                 "sources": [
-                    item if isinstance(item, str) else item.name
+                    item
+                    if isinstance(item, str)
+                    else getattr(item, "_feed_name", item.name)
                     for item in feed.sources
                 ]
             }
@@ -258,13 +260,18 @@ class Croncierge(FastMCP):
         names = {feed.name for feed in feeds}
         if len(names) != len(feeds) or names.intersection(broker.installed):
             raise ValueError("Duplicate feed name.")
+        expected_sources = set()
         for feed in feeds:
             owner = getattr(feed, "_owner", None)
             if owner is not None and owner is not self and not owner._broker.stopped:
                 raise ValueError(f"Feed {feed.name!r} is attached to another server.")
             if isinstance(feed, Feed) and feed.sources:
                 for item in feed.sources:
-                    if isinstance(item, str) or getattr(item, "_owner", None) is self:
+                    if isinstance(item, str):
+                        continue
+                    if getattr(item, "_owner", None) is self:
+                        if item._feed_id is not None:
+                            expected_sources.add((item._feed_name, item._feed_id))
                         continue
                     if not any(item is f for f in feeds):
                         raise ValueError(
@@ -281,7 +288,11 @@ class Croncierge(FastMCP):
             for feed, definition in zip(feeds, definitions, strict=True):
                 if isinstance(feed, (Feed, MCPFeed)) and definition.type == "installed":
                     event_schema(definition, feed)
-            saved = broker.store.install(definitions)
+            saved = (
+                broker.store.install(definitions, expected_sources=expected_sources)
+                if expected_sources
+                else broker.store.install(definitions)
+            )
         for feed, definition in zip(feeds, saved, strict=True):
             if isinstance(feed, (Feed, MCPFeed)) and definition.type == "installed":
                 broker.installed[definition.name] = feed

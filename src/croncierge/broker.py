@@ -15,7 +15,7 @@ from fastmcp_events import subscribe_events
 
 from .catalog import get_feed
 from .definitions import BUILTINS, CatalogConfig, Definition, FeedType, Producer
-from .events import FeedEvent, FeedEvents, producer_event
+from .events import FeedEvent, FeedEvents, event_schema, producer_event
 from .feeds import Feed, MCPFeed, ProjectionError
 from .log import BrokerLog
 from .runtime import Timer, commit
@@ -59,6 +59,24 @@ class Broker:
         self.events = FeedEvents(log=self.log, webhooks=webhooks)
         self.timer = Timer(self._tick)
         self.sources_changed = asyncio.Event()
+        # A replacement factory can reject saved settings even if its Pydantic
+        # model hasn't changed. Check before serving tools, outside write locks.
+        self._unavailable: dict[str, dict[str, Any]] = {}
+        if self.custom:
+            for saved in store.list_feeds():
+                if saved.type in self.custom:
+                    try:
+                        event_schema(
+                            saved,
+                            self.producer(saved),
+                            publishable=self.accepts_messages(saved.type),
+                        )
+                    except Exception as error:  # noqa: BLE001 - isolate operator code
+                        self._unavailable_source(saved, error)
+
+    def _unavailable_source(self, feed: Definition, error: Exception) -> None:
+        self._unavailable[feed.id] = feed.config
+        logger.error("Cannot load feed %s (%s)", feed.name, type(error).__name__)
 
     def producer(self, definition: Definition) -> Producer | None:
         """Resolve only trusted sources configured on this server."""
@@ -89,16 +107,9 @@ class Broker:
     def available(self, feed: Definition) -> bool:
         if feed.type == "installed":
             return feed.name in self.installed
-        model = self.models.get(feed.type)
-        if model is None:
-            return False
-        if feed.type in self.custom:
-            try:
-                model.model_validate(feed.config, extra="forbid")
-            except ValueError:
-                # The operator may have replaced a custom type since creation.
-                return False
-        return True
+        return (
+            feed.type in self.models and self._unavailable.get(feed.id) != feed.config
+        )
 
     def can_publish(self, feed: Definition) -> bool:
         """The current server determines capabilities, including after a restart."""
@@ -159,7 +170,9 @@ class Broker:
                 desired = {
                     f.name: f
                     for f in feeds
-                    if not f.paused and f.type not in {"clock", "topic", "aggregate"}
+                    if not f.paused
+                    and f.type not in {"clock", "topic", "aggregate"}
+                    and self.available(f)
                 }
                 for name, (old, task) in list(running.items()):
                     if old != desired.get(name) or task.done():
@@ -179,9 +192,7 @@ class Broker:
                                 source = copy(source)
                             source._bind(self.server, name, definition.id)
                     except Exception as error:  # noqa: BLE001 - isolate operator code
-                        logger.error(
-                            "Cannot load feed %s (%s)", name, type(error).__name__
-                        )
+                        self._unavailable_source(definition, error)
                         continue
                     running[name] = (
                         definition,

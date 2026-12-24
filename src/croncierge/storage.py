@@ -30,8 +30,17 @@ class Store(Protocol):
     """Synchronous operations run in worker threads. Support concurrent callers."""
 
     def own_timer(self) -> AbstractContextManager[None]: ...
-    def install(self, definitions: list[Definition]) -> list[Definition]:
-        """Attach all declarations atomically and return the saved instances in order."""
+    def install(
+        self,
+        definitions: list[Definition],
+        *,
+        expected_sources: set[tuple[str, str]] | None = None,
+    ) -> list[Definition]:
+        """Check bound source identities and attach all declarations atomically.
+
+        Completed declared clocks must outlive their event retention window.
+        Return the saved instances in declaration order.
+        """
         ...
 
     def create(

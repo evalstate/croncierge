@@ -424,11 +424,18 @@ def build_rollouts(config: RolloutConfig | UpdatedRolloutConfig) -> Feed:
     return Rollouts("rollouts")
 
 
+def build_rollouts_for_new_repository(config: RolloutConfig) -> Feed:
+    if config.repository == "org/repo":
+        raise ValueError("The old repository is no longer configured.")
+    return build_rollouts(config)
+
+
 @pytest.mark.parametrize(
     ("change", "status"),
     [
         ("custom-removed", "unavailable"),
         ("custom-schema-changed", "unavailable"),
+        ("custom-factory-rejects-config", "unavailable"),
         ("custom-disabled", "active"),
         ("attached-removed", "unavailable"),
         ("attached-disabled", "active"),
@@ -465,6 +472,19 @@ async def test_reopened_feed_respects_current_publish_policy(
             ],
             catalog=False,
         )
+    elif change == "custom-factory-rejects-config":
+        reopened = Croncierge(
+            path,
+            feed_types=[
+                FeedType(
+                    "pipeline",
+                    RolloutConfig,
+                    build_rollouts_for_new_repository,
+                    publishable=True,
+                )
+            ],
+            catalog=False,
+        )
     elif change == "custom-disabled":
         reopened = Croncierge(
             path,
@@ -479,8 +499,14 @@ async def test_reopened_feed_respects_current_publish_policy(
     async with Client(reopened) as client:
         if interface == "metadata":
             [summary] = await reopened.list_feeds()
+            direct = await reopened.get_feed("rollouts")
             details = await client.call_tool("get_feed", {"name": "rollouts"})
-            assert summary.status == details.structured_content["status"] == status
+            [mcp_summary] = (
+                await client.call_tool("list_feeds", {})
+            ).structured_content["result"]
+            assert summary.status == mcp_summary["status"] == status
+            assert direct.status == details.structured_content["status"] == status
+            assert direct.publishable is mcp_summary["publishable"] is False
             assert (
                 summary.publishable
                 is details.structured_content["publishable"]
@@ -504,3 +530,16 @@ async def test_reopened_feed_respects_current_publish_policy(
                 )
 
         assert (await reopened.list_events("rollouts")).events == [kept]
+
+        if change == "custom-factory-rejects-config" and interface == "metadata":
+            response = await client.call_tool(
+                "update_feed",
+                {"name": "rollouts", "config": {"repository": "org/new-repo"}},
+            )
+            assert response.structured_content["status"] == "active"
+            assert response.structured_content["publishable"] is True
+            assert MESSAGE_EVENT in response.structured_content["events"]
+            restored = await reopened.publish(
+                "rollouts", "after updating the repository"
+            )
+            assert (await reopened.list_events("rollouts")).events == [kept, restored]
