@@ -12,11 +12,10 @@ from mcp_types import INVALID_PARAMS
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool
 
 from .definitions import Definition, FeedRegistry, Producer
-from .feeds import NamedEvent
+from .feeds import FEED_EVENT, NamedEvent
 from .messages import MESSAGE_EVENT, Text
 from .models import Context, Note, Topic
 
-FEED_EVENT = "feed.event"
 CLOCK_FIRED = "clock.fired"
 Filters = Annotated[list[Topic], Field(min_length=1, max_length=100)]
 

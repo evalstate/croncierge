@@ -1,4 +1,4 @@
-"""Run a local callback server. Use HTTP for a lifetime independent of the caller."""
+"""Run a local event broker. Use HTTP for a lifetime independent of the caller."""
 
 import argparse
 import os
@@ -61,7 +61,7 @@ def _dev(parser: argparse.ArgumentParser, target: str, flags: list[str]) -> None
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="croncierge",
-        description="Scheduled callbacks and messages over MCP Events. Start the HTTP server by default.",
+        description="Run an MCP Events broker with clocks, topics and feeds. HTTP is the default.",
         allow_abbrev=False,
     )
     commands = parser.add_subparsers(
@@ -83,7 +83,7 @@ def main() -> None:
     parser.add_argument(
         "--db",
         default="~/.croncierge/schedules.db",
-        help="SQLite agenda (default: %(default)s)",
+        help="SQLite broker database (default: %(default)s)",
     )
     parser.add_argument(
         "--stdio", action="store_true", help="Run as a child of one MCP host"
@@ -103,6 +103,11 @@ def main() -> None:
         default=[],
         metavar="ID",
         help="Enable a built-in feed. Repeat to enable more. See 'croncierge feeds'.",
+    )
+    parser.add_argument(
+        "--no-catalog",
+        action="store_true",
+        help="Disable client-configured catalog feeds. Explicit --feed sources still run.",
     )
     args = parser.parse_args()
     if args.command == "feeds":
@@ -152,7 +157,9 @@ def main() -> None:
         feeds = [get_feed(name) for name in args.feed]
     except ValueError as exc:
         parser.error(f"argument --feed: invalid choice. {exc}")
-    server = create_server(args.db, auth=auth, webhooks=hooks, feeds=feeds)
+    server = create_server(
+        args.db, auth=auth, webhooks=hooks, feeds=feeds, catalog=not args.no_catalog
+    )
     with suppress(KeyboardInterrupt):
         if args.stdio:
             server.run(transport="stdio", show_banner=False)

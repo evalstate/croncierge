@@ -235,11 +235,14 @@ class SQLiteStore(SQLiteFile):
                     _save(db, item, new=True)
                     db.execute("DELETE FROM schedules WHERE id=?", (key,))
 
-    def create(self, definition: Definition) -> Definition:
+    def create(self, definition: Definition, *, preview: bool = False) -> Definition:
         with self._transaction(write=True) as db:
             _save(db, definition, new=True)
             if definition.sources:
                 _set_sources(db, definition)
+            if preview:
+                # Validate every constraint against the same database snapshot.
+                db.rollback()
         return definition
 
     def replace(self, previous: Definition, updated: Definition) -> Definition:

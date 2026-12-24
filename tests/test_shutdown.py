@@ -9,6 +9,9 @@ from contextlib import asynccontextmanager
 
 import pytest
 from fastmcp import Client
+from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+from croncierge import FEED_EVENT
 
 
 @asynccontextmanager
@@ -45,7 +48,9 @@ async def running_server(tmp_path):
             else:
                 pytest.fail((await server.communicate())[0].decode())
             async with Client(
-                f"http://127.0.0.1:{port}/mcp", auth="shutdown-test"
+                f"http://127.0.0.1:{port}/mcp",
+                auth="shutdown-test",
+                extensions=[EventsClientExtension()],
             ) as client:
                 yield client
     finally:
@@ -65,9 +70,54 @@ async def running_server(tmp_path):
 async def test_ctrl_c_is_quiet_and_preserves_future_alarms(tmp_path):
     async with running_server(tmp_path) as client:
         result = await client.call_tool(
-            "create_schedule", {"name": "Review", "when": "in 30m"}
+            "create_feed",
+            {"name": "review", "type": "clock", "config": {"when": "in 30m"}},
         )
-        saved = result.structured_content["schedule"]
     async with running_server(tmp_path) as restarted:
-        listing = await restarted.call_tool("list_schedules", {})
-        assert listing.structured_content["result"] == [saved]
+        listing = await restarted.call_tool("list_feeds", {})
+        [summary] = listing.structured_content["result"]
+        assert summary["name"] == "review"
+        assert summary["status"] == "active"
+        assert summary["next_at"] == result.structured_content["next_at"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX terminal signals")
+async def test_restart_materializes_overdue_clock_and_replays_same_durable_event(
+    tmp_path,
+):
+    filters = {"feeds": ["review"]}
+    async with running_server(tmp_path) as client:
+        cursor = (await poll_events_mcp(client, FEED_EVENT, filters)).cursor
+        result = await client.call_tool(
+            "create_feed",
+            {"name": "review", "type": "clock", "config": {"when": "in 2s"}},
+        )
+        history = await client.call_tool("list_events", {"feed": "review"})
+        assert history.structured_content["events"] == []
+    await asyncio.sleep(2.1)
+    async with running_server(tmp_path) as restarted:
+        async with asyncio.timeout(10):
+            while True:
+                page = await poll_events_mcp(
+                    restarted, FEED_EVENT, filters, cursor=cursor
+                )
+                if page.events:
+                    break
+                await asyncio.sleep(0.05)
+        [event] = page.events
+        assert (
+            event.data["payload"]["scheduled_for"]
+            == result.structured_content["next_at"]
+        )
+    async with running_server(tmp_path) as restarted:
+        replay = await poll_events_mcp(restarted, FEED_EVENT, filters, cursor=cursor)
+        assert replay.events == [event]
+        followup = await poll_events_mcp(
+            restarted, FEED_EVENT, filters, cursor=replay.cursor
+        )
+        assert followup.events == []
+        assert not (await poll_events_mcp(restarted, FEED_EVENT, filters)).events
+        history = await restarted.call_tool("list_events", {"feed": "review"})
+        assert [item["event_id"] for item in history.structured_content["events"]] == [
+            event.event_id
+        ]

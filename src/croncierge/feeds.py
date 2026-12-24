@@ -2,27 +2,22 @@
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Coroutine, Mapping
-from contextlib import aclosing
 from dataclasses import dataclass, field
-from hashlib import sha256
 from types import MappingProxyType
 from typing import Any
 
 from fastmcp import Client
-from fastmcp_events import EventFeed, EventOccurrence, EventsExtension, subscribe_events
-from fastmcp_events.log import InMemoryEventLog
+from fastmcp_events import EventOccurrence
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter
 
-from .messages import MESSAGE_EVENT, Message
+from .messages import Message
 from .models import Context, Topic
-from .store import SQLiteBook
 
-FEED_EVENT = "feed.updated"
+FEED_EVENT = "feed.event"
 
 
 class FeedUpdate(BaseModel):
@@ -36,14 +31,6 @@ class FeedUpdate(BaseModel):
     url: str = Field(pattern=r"^https://", max_length=2048)
     occurred_at: AwareDatetime
     details: Context = Field(default_factory=dict)
-
-    def for_subscription(
-        self, feed: Topic, kind: Topic | None = None
-    ) -> FeedUpdate | None:
-        """Select one exact feed from list_feeds and optionally one kind of update."""
-        if self.feed == feed and (kind is None or self.kind == kind):
-            return self
-        return None
 
 
 @dataclass(frozen=True)
@@ -67,15 +54,13 @@ Poll = Callable[[str | None], Coroutine[Any, Any, Batch | None]]
 
 @dataclass(frozen=True)
 class _Source(ABC):
-    """FastMCP owns the lifetime of a single producer for this name."""
+    """A producer controls its logical event names and payload schemas."""
 
     name: str
     events: Mapping[str, type[BaseModel]] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         TypeAdapter(Topic).validate_python(self.name)
-        if self.name in (MESSAGE_EVENT, "schedule.fired", FEED_EVENT):
-            raise ValueError(f"Reserved feed name: {self.name}")
         if self.events is not None:
             if not self.events:
                 raise ValueError("Declare at least one event.")
@@ -133,29 +118,6 @@ class Feed(_Source):
     async def poll(self, cursor: str | None) -> Batch | None:
         """Return new items with the next cursor, or None when unchanged."""
 
-    def install(
-        self, events: EventsExtension, *, update_type: type[FeedUpdate] = FeedUpdate
-    ) -> None:
-        if self.model not in (Message, FeedUpdate):
-            events.event(self.name)(self.model)
-
-        async def run(source: EventFeed) -> None:
-            while True:
-                batch = await self._next_batch(source.position)
-                if batch is not None:
-                    for key, data in batch.events.items():
-                        if isinstance(data, NamedEvent):
-                            data = data.payload
-                        if isinstance(data, FeedUpdate):
-                            data = update_type.model_validate(data.model_dump())
-                        await events.emit(data, event_id=f"{self.name}:{key}")
-                    await source.save_position(batch.cursor)
-                await asyncio.sleep(self.every)
-
-        # FastMCP keys a source's checkpoint and supervisor by function name.
-        run.__name__ = self.name
-        events.source(run)
-
     async def _next_batch(self, cursor: str | None) -> Batch | None:
         return await self.read(cursor)
 
@@ -207,7 +169,7 @@ _FORWARDED = "io.croncierge/forwarded"
 
 @dataclass(frozen=True)
 class MCPFeed(_Source):
-    """Project one upstream MCP push subscription onto local message topics."""
+    """Project one upstream MCP push subscription onto a local feed."""
 
     client: Callable[[], Client] = field(repr=False)
     event: str
@@ -226,69 +188,24 @@ class MCPFeed(_Source):
     def transform(self, event: EventOccurrence) -> BaseModel | NamedEvent | None:
         """Select fields safe for this server. Return None to skip an event."""
 
-    def install(self, events: EventsExtension) -> None:
-        async def run(source: EventFeed) -> None:
-            await self._run(events, source)
-
-        run.__name__ = self.name
-        events.source(run)
-
-    async def _forward(self, events: EventsExtension, event: EventOccurrence) -> None:
-        # Keep a pair of Croncierge relays from echoing each other.
+    def project(self, event: EventOccurrence) -> NamedEvent | None:
+        """Drop relay loops and keep private upstream payloads out of errors."""
         if event.name != self.event or (event.meta or {}).get(_FORWARDED):
-            return
+            return None
         try:
-            message = self.transform(event)
-        except Exception as error:  # noqa: BLE001 - sanitize any operator transform
-            # FastMCP logs source exceptions. Validation errors can include the
-            # private input that the transformation was supposed to remove.
-            raise ValueError(
-                f"Feed {self.name} transform failed ({type(error).__name__})."
+            item = self.transform(event)
+        except Exception as error:  # noqa: BLE001 - never expose upstream data
+            raise ProjectionError(
+                f"transform failed ({type(error).__name__})"
             ) from None
-        if message is None:
-            return
-        if type(message) is not Message:
-            raise TypeError("An MCP feed can only forward a Message.")
-        # Upstream IDs can contain private resource names.
-        key = sha256(event.event_id.encode()).hexdigest()
-        await events.emit(
-            message, event_id=f"{self.name}:{key}", meta={_FORWARDED: True}
-        )
-
-    async def _run(self, events: EventsExtension, source: EventFeed) -> None:
-        async with self.client() as upstream:
-            subscription = subscribe_events(
-                upstream,
-                self.event,
-                self.arguments,
-                delivery="push",
-                cursor=source.position,
+        if item is None:
+            return None
+        if self.events is None and type(item) is not Message:
+            raise ProjectionError(
+                "Invalid event in feed. Expected a Message or a declared event."
             )
-            async with aclosing(aiter(subscription)) as stream:
-                async for event in stream:
-                    await self._forward(events, event)
-                    # Several events in one upstream batch can share a cursor.
-                    # Forward each one, then save only confirmed progress.
-                    if (
-                        subscription.cursor is not None
-                        and subscription.cursor != source.position
-                    ):
-                        await source.save_position(subscription.cursor)
+        return self.named_event(item)
 
 
-class FeedLog(InMemoryEventLog):
-    """Keep the source cursor on disk. Subscriber replay stays in memory.
-
-    SQLiteBook.own_timer already excludes a second server for this agenda,
-    so the native in-process FastMCP source lease is sufficient.
-    """
-
-    def __init__(self, store: SQLiteBook):
-        super().__init__()
-        self.store = store
-
-    async def source_position(self, source: str) -> str | None:
-        return await asyncio.to_thread(self.store.feed_position, source)
-
-    async def save_source_position(self, source: str, position: str) -> None:
-        await asyncio.to_thread(self.store.save_feed_position, source, position)
+class ProjectionError(ValueError):
+    """Sanitized error safe for operator logs."""
