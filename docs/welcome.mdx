@@ -1,42 +1,46 @@
 ---
 title: "Wake-up calls for agents."
 sidebarTitle: "Welcome"
-description: "Croncierge is an MCP-native event broker for scheduled callbacks, topic messages, and feeds."
+description: "Croncierge is a small MCP server that calls your agent back at a time you choose, when another agent sends a message, or when something you follow changes."
 ---
 
-Your agent has finished preparing a release. The rollout starts at 09:00. The agent creates a clock feed for that time, saves the package name in the callback and exits.
+An agent can look up the latest version of FastMCP on PyPI in one turn. To tell you about the **next** release, something has to keep watching after that turn ends.
 
-At 09:00, Croncierge sends [`feed.event`](/reference/event) to a subscribed worker. The worker checks the version on PyPI and records the starting point for the rollout.
+Enable the [FastMCP feed](/catalog) and Croncierge checks PyPI every five minutes. Each new release goes to every subscriber as an [MCP event](https://modelcontextprotocol.io/extensions/events/overview). Your agent’s host can wait without running a model between checks.
 
-<img width="704" src="/images/handoff.svg" alt="A worker subscribes. At 08:00 a caller creates a clock feed for 09:00 and exits. Croncierge sends the event to the worker at 09:00." />
+## What can wake an agent?
 
-## Who gets the callback?
+Each source of events is a **feed**. A **subscription** tells Croncierge which events a host wants to receive.
 
-A **feed** produces events. A **subscription** selects the events a host receives. The caller and subscriber can be different agents. Multiple hosts can listen to the same feed.
+| Request | What produces the event |
+| --- | --- |
+| “At nine on weekdays, check my calendar for conflicts.” | A [clock](/schedules) reaches its deadline. |
+| “When the coding agent finishes, review its branch.” | The coding agent [publishes a message](/subscriptions#receive-a-message) with the branch name. |
+| “Tell me when GitHub resolves this incident.” | A [catalog feed](/catalog) detects the status change. |
 
-Croncierge runs independently of connected clients. For an event to start work immediately, a worker must keep a push stream open or a host must maintain an active [webhook](/webhooks). The host chooses which tools to call and holds the credentials they need.
+You can subscribe to all three over one connection. Croncierge is built with [FastMCP](https://gofastmcp.com/docs/servers/events) and sends a single MCP event called [`feed.event`](/reference/event). The event identifies the feed, the type of change and the data the agent needs.
 
-## What else can a feed do?
+## Who answers the call?
 
-- A [topic](/subscriptions#receive-a-message) accepts a message from an agent or service. A CI job can publish the moment a build passes.
-- A [catalog feed](/catalog) checks a public source. Subscribe to new PyPI releases, GitHub releases or changes in a service incident.
-- An [aggregate](/feeds) collects events from several feeds. Combine the release clock, build reports and new package versions in one place.
+The caller and receiver can be different clients. A worker can subscribe at the start of the day. Another agent can schedule a callback and exit before the clock fires.
 
-Any feed can be an **inbox**. Set `inbox: true` to keep its entries until explicitly deleted. An agent returning tomorrow can call [`list_events`](/reference/tools#list_events) and see what arrived while it was away.
+<img width="704" src="/images/handoff.svg" alt="A worker subscribes. At 08:00 the caller sets a clock for 09:00 and exits. Croncierge sends the event to the worker at 09:00." />
 
-Croncierge is built with [FastMCP](https://gofastmcp.com/docs/servers/events). All these sources use one [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) subscription format.
+For immediate delivery, a host keeps a [push stream](/subscriptions) open or renews a [webhook subscription](/webhooks). The receiving host decides what to do and holds any credentials it needs. Croncierge never runs the agent’s tools.
+
+If nobody will be listening, make the feed an [inbox](/inboxes). An agent can return later and read what happened, even from a host that only supports MCP tools.
 
 <Columns cols={2}>
-  <Card title="Connect your agent" icon="play" href="/quickstart">
-    Start the server with `uv run --locked croncierge` and ask your agent to schedule a callback.
+  <Card title="Get your first event" icon="play" href="/quickstart">
+    Run the server and receive a real callback with an agent or in a terminal.
   </Card>
-  <Card title="Receive events" icon="bell" href="/subscriptions">
-    Follow a feed, select a type of event, or listen to the whole server.
+  <Card title="Inspect a callback" icon="bell" href="/inspect">
+    Open the live viewer to follow a request across two MCP servers.
   </Card>
-  <Card title="Run your own server" icon="server" href="/hosting">
-    Save events in SQLite and control access with FastMCP.
+  <Card title="Follow a source" icon="rss" href="/catalog">
+    Find releases and incident updates from your MCP client.
   </Card>
-  <Card title="Inspect a callback" icon="code" href="/inspect">
-    Watch the caller disconnect and follow the event from the scheduler to a second server.
+  <Card title="Build a feed" icon="code" href="/feeds">
+    Attach your own Python producer or forward an upstream MCP event.
   </Card>
 </Columns>

@@ -1,0 +1,78 @@
+---
+title: "Messages and inboxes"
+sidebarTitle: "Messages and inboxes"
+description: "Send a message from one agent to another and keep it until someone removes it."
+---
+
+A coding agent can finish a branch before a reviewer starts work. Put the branch name and a summary in a feed called `reviews`. The reviewer can subscribe for immediate updates or open the same feed tomorrow.
+
+An **inbox** is a feed with `inbox: true`. An ordinary feed keeps each event for 24 hours by default. An inbox keeps it until someone deletes the event or the feed. Receiving a push event, accepting a webhook and reading history all leave the entry in place.
+
+<Note>
+  Every client on a standalone server can read and manage every inbox. Keep private messages on a [separate server](/hosting#protect-access).
+</Note>
+
+## Leave a message
+
+Connect both agents to [the same HTTP server](/hosting). Ask the reviewer to create a shared inbox.
+
+> Create an inbox named `reviews` in Croncierge. Subscribe to `feed.event` with `{"feeds":["reviews"]}`. When a review is ready, show me the branch and the summary.
+
+The [`create_feed`](/reference/tools#create_feed) arguments are short. With no type specified, the feed accepts messages from any connected client.
+
+```json create_feed
+{"name":"reviews","inbox":true}
+```
+
+The coding agent can now call [`publish`](/reference/tools#publish) and exit as soon as it gets the receipt.
+
+```json publish
+{
+  "feed": "reviews",
+  "message": "The clock now fires once during the repeated hour. The regression test covers New York.",
+  "context": {"branch": "fix/repeated-hour"}
+}
+```
+
+The sender’s `event_id` matches the subscriber’s `eventId`. Use it to recognize a repeated delivery. The receipt confirms that Croncierge saved the message. It cannot tell the sender whether a reviewer has seen it.
+
+## Pick up where you left off
+
+A fresh subscription starts now, so use [`list_events`](/reference/tools#list_events) for messages that arrived earlier.
+
+```json list_events
+{"feed":"reviews"}
+```
+
+When you finish a review, use [`delete_event`](/reference/tools#delete_event) with the feed name and the returned `event_id` to remove the entry for everyone. If two agents read the same inbox, they can both see the same work. Croncierge does not assign it to one of them.
+
+## Collect several feeds in one inbox
+
+Suppose you also want a regular time to review open branches. Create a weekday clock and a new inbox that collects both the clock and future review requests.
+
+```json create_feed
+{
+  "name": "review-window",
+  "type": "clock",
+  "config": {"when": "0 9 * * 1-5", "timezone": "America/New_York"}
+}
+```
+
+```json create_feed
+{
+  "name": "morning",
+  "type": "aggregate",
+  "config": {"sources": ["reviews", "review-window"]},
+  "inbox": true
+}
+```
+
+Subscribe to `feed.event` with `{"feeds":["morning"]}`. Each new arrival has `data.feed = "morning"`. Read `data.source` to tell which feed sent it. The copy has its own event ID. Deleting it leaves the original intact.
+
+## When do you need an aggregate?
+
+To hear from both sources live, one subscription with `{"feeds":["reviews","review-window"]}` is enough. Create an aggregate when you want an independent history. It starts collecting new arrivals as soon as you create it, even while the reviewer is offline. It never imports past messages.
+
+To wake only for review requests, subscribe with `{"feeds":["morning"],"types":["message.published"]}`. The inbox still records the clock firings. Subscribing to both the inbox and its sources can deliver two events for the same change.
+
+A Python server can declare the same inbox with [`Inbox("morning", sources=[reviews, review_window])`](/feeds). To also accept messages directly, add `publishable=True`.

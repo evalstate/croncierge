@@ -21,7 +21,7 @@ Run `uv run --locked croncierge feeds` to [browse built-in feeds](/catalog). Pas
 
 If a host can see the tools but never responds to an alarm, check that it also supports [MCP Events](/subscriptions) and has opened a matching subscription.
 
-## Keep the agenda
+## Keep your data
 
 The default database is `~/.croncierge/schedules.db`. Choose another location with `--db`. Croncierge creates the parent directory and database if needed. Keep the whole directory on a persistent volume so SQLite can manage its journal files.
 
@@ -29,7 +29,7 @@ The default database is `~/.croncierge/schedules.db`. Choose another location wi
 uv run --locked croncierge --db ./data/releases.db --port 8765
 ```
 
-Run one process per agenda. Croncierge holds a lock beside the database while the timer runs. A second process using the same agenda fails at startup. The operating system releases the lock when the process exits. Leave the `.lock` file in place.
+Run one process per database. Croncierge holds a lock beside the database while the timer runs. A second process using the same file fails at startup. The operating system releases the lock when the process exits. Leave the `.lock` file in place.
 
 The process holds the live push connections and a timer that wakes when an earlier deadline is added. A service manager can restart it using the same command. Use a persistent machine or container for this deployment. A platform that stops the process between requests can miss callbacks.
 
@@ -57,7 +57,7 @@ uv run --locked croncierge
 Configure your MCP host to send the same token in the `Authorization: Bearer <token>` header. The CLI requires this token for an external bind such as `--host 0.0.0.0`. Terminate TLS before sending bearer credentials outside the machine. If you use a reverse proxy, allow streaming responses and long-lived requests.
 
 <Accordion title="Embed Croncierge with a FastMCP auth provider">
-  The [`Croncierge`](https://github.com/jlowin/croncierge/blob/main/src/croncierge/server.py) class accepts a [FastMCP auth provider](https://gofastmcp.com/docs/servers/auth/authentication). This example gives one trusted operator access to the shared agenda. Save it as `private_server.py`, set `CRONCIERGE_TOKEN`, and run it from the checkout.
+  The [`Croncierge`](https://github.com/jlowin/croncierge/blob/main/src/croncierge/server.py) class accepts a [FastMCP auth provider](https://gofastmcp.com/docs/servers/auth/authentication). This example gives one trusted operator access to all feeds. Save it as `private_server.py`, set `CRONCIERGE_TOKEN`, and run it from the checkout.
 
   ```bash
   uv run --locked python private_server.py
@@ -102,6 +102,6 @@ A desktop host can launch Croncierge over standard input and output. In hosts th
 }
 ```
 
-For two hosts sharing one agenda, run a single HTTP server and connect both clients to its URL. Give independent stdio hosts separate `--db` paths.
+For two hosts sharing feeds, run a single HTTP server and connect both clients to its URL. Give independent stdio hosts separate `--db` paths.
 
 The stdio process normally exits with the host. Its database survives, but no timer runs while it is closed. Use HTTP for bearer authentication or webhooks. Leave `CRONCIERGE_TOKEN` unset for stdio.

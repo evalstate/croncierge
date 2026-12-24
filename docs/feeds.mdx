@@ -1,9 +1,10 @@
 ---
-title: "How feeds work"
-description: "Attach feeds to a server, run a periodic check, or forward an event from another MCP server."
+title: "Build a feed in Python"
+sidebarTitle: "Python feeds"
+description: "Attach feeds to a server, run a periodic check, or forward events from another MCP server."
 ---
 
-A feed is a named source of events. An agent can [create one over MCP](/reference/tools#create_feed) using a type the operator has made available. In Python, you can attach the feed itself.
+A feed is a named source of events. An agent can [create one over MCP](/reference/tools#create_feed) using a type the operator has made available. In Python, create the feeds and attach them to a `Croncierge` server. The server provides storage, runs any producers, and serves MCP clients.
 
 ```python
 from croncierge import Clock, Croncierge, Feed, Inbox
@@ -64,7 +65,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from croncierge import Batch, Croncierge, Feed, NamedEvent
+from croncierge import Batch, Croncierge, Feed
 
 
 class WheelBuilt(BaseModel):
@@ -84,7 +85,7 @@ class WheelFeed(Feed):
         return Batch(
             cursor=json.dumps(current, sort_keys=True),
             events={
-                f"{name}:{stamp}": NamedEvent("wheel.built", WheelBuilt(file=name))
+                f"{name}:{stamp}": WheelBuilt(file=name)
                 for name, stamp in current.items()
                 if previous.get(name) != stamp
             },
@@ -101,6 +102,8 @@ if __name__ == "__main__":
 1. Start the server with `uv run --locked python wheels.py`.
 2. In a second terminal, run `uv run --locked croncierge listen local-wheels --url http://127.0.0.1:8766/mcp`.
 3. Once the listener is ready, run `uv build --wheel` in the same checkout. The next check sends `wheel.built` with the filename in `data.payload.file`.
+
+When a feed declares one event type, return the Pydantic payload directly. If it declares several, wrap each payload with its name, for example `NamedEvent("wheel.built", WheelBuilt(file=name))`. Croncierge validates the payload and adds the [`feed.event` envelope](/reference/event).
 
 To accept messages alongside builds, instantiate `WheelFeed("local-wheels", every=1, publishable=True)`. The same subscription receives `wheel.built` from the producer and `message.published` from publishers. A publisher cannot impersonate a build. Use `types` in the subscription to select just one.
 
@@ -142,7 +145,9 @@ When a new version of a factory rejects saved settings, the feed becomes `unavai
 
 ## Run a single check
 
-An external scheduler can call `await builds.read(cursor)` to get one validated batch. In that setup, leave the producer off the running server so there is only one checker. The external worker owns its checkpoint. It can [publish selected fields as a message](/subscriptions#publish-from-a-service) to a topic over MCP and save the next cursor after successful publication. Each call to `publish` creates a new event ID, so include a stable upstream key in the context if the worker might retry.
+An external scheduler can call `await builds.read(cursor)` to get one validated batch. For a built-in source, use `croncierge.get_feed("fastmcp")` to construct a standalone producer. This is different from `await server.get_feed("fastmcp")`, which looks up a feed already attached to your server.
+
+Leave the producer off the running server so there is only one checker. The external worker owns its checkpoint. It can [publish selected fields as a message](/subscriptions#publish-from-a-service) to a topic over MCP and save the next cursor after successful publication. Each call to `publish` creates a new event ID, so include a stable upstream key in the context if the worker might retry.
 
 ## Forward an MCP event
 
