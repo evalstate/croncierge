@@ -25,7 +25,7 @@ if __name__ == "__main__":
 
 ## Work with a feed in Python
 
-`server.add_feed(feed)` attaches a single instance and returns it. Attachment supplies storage. You can publish and read history immediately, including before serving MCP clients. Try these calls in an async context after constructing the server and before calling the blocking `server.run()`.
+`server.add_feed(feed)` attaches a single instance and returns it. Once attached, a feed uses the server’s storage for publishing messages and reading history. The following calls work in an async context before the server starts accepting MCP connections.
 
 ```python
 await engineering.publish("The rollout has completed.", context={"region": "eu"})
@@ -34,7 +34,7 @@ for event in inbox.events:
     print(event.data.source, event.data.type, event.data.payload)
 ```
 
-The original entry in `engineering` expires after an hour. Its copy in `on-call` remains until you call `await on_call.delete_event(event.event_id)` or delete that feed. Reading a message never removes it.
+The original entry in `engineering` expires after an hour. Its copy in `on-call` survives until a client deletes the copy or the entire inbox. In Python, `await on_call.delete_event(event.event_id)` removes the copy.
 
 Run the server to start clocks, periodic checks, upstream subscriptions and delivery. Feed logic runs once per active feed regardless of how many clients are listening. Reopen the same database to recover saved settings and progress. A declaration initializes a new feed once. Reattaching a saved clock preserves its next deadline and any snooze. Use `await handoff.update(config={"when": "0 10 * * 1-5"})` to change its time. Attach Python producers again when restarting so the server has their implementation.
 
@@ -48,15 +48,13 @@ Start Croncierge with the built-in [FastMCP release feed](/catalog) enabled.
 uv run --locked croncierge --feed fastmcp
 ```
 
-Connect a host that supports MCP Events to `http://127.0.0.1:8765/mcp` and ask it to listen.
-
-> Subscribe to `feed.event` with `{"feeds":["fastmcp"],"kinds":["major","minor"]}`. When a release arrives, show me the version, the PyPI link and any changes relevant to this project.
+A client connected to `http://127.0.0.1:8765/mcp` can subscribe to `feed.event` with `{"feeds":["fastmcp"],"kinds":["major","minor"]}` to receive major and minor releases.
 
 The first successful check records the stable versions already on PyPI. Each subsequent check emits one `pypi.release` per new stable version, including patches on maintenance branches. Omit `kinds` for all stable releases. The server checks the [PyPI Simple API](https://docs.pypi.org/api/index-api/) every five minutes. Caching and network delays can add time.
 
 ## Write a feed
 
-To notify a reviewer when a new wheel appears in `dist/`, implement `poll` on a `Feed` subclass. Declare the payloads the feed can produce. Choose the interval when you create the instance. Save this as `wheels.py` in your checkout.
+A periodic feed implements `poll` and declares the payload models it can return. The interval belongs to each instance. The following implementation watches `dist/` for new or rebuilt Python wheels. Save it as `wheels.py` in the checkout.
 
 ```python wheels.py
 import asyncio
@@ -107,7 +105,7 @@ When a feed declares one event type, return the Pydantic payload directly. If it
 
 To accept messages alongside builds, instantiate `WheelFeed("local-wheels", every=1, publishable=True)`. The same subscription receives `wheel.built` from the producer and `message.published` from publishers. A publisher cannot impersonate a build. Use `types` in the subscription to select just one.
 
-## Keep your place
+## Producer checkpoints
 
 `poll` receives `None` on its first run, then the last saved string cursor. After a successful check, Croncierge waits `every` seconds before checking again.
 
@@ -141,11 +139,11 @@ server = Croncierge("checks.db", feed_types=[
 
 Clients can discover `wheels` with [`list_feed_types`](/reference/tools#list_feed_types) and call `create_feed` with `{"name":"builds","type":"wheels","config":{"seconds":30}}`. A running producer can call `await self.get()` and `await self.list_events()` to inspect its own instance. The factory must be quick and free of side effects. Discovery can call it to inspect schemas. Do network and file access in `poll`.
 
-When a new version of a factory rejects saved settings, the feed becomes `unavailable`. You can still read its history. Correct the settings with `update_feed` before publishing or collecting new events.
+When a new version of a factory rejects saved settings, the feed becomes `unavailable`. Its history remains available while the operator corrects the configuration with `update_feed`.
 
 ## Run a single check
 
-An external scheduler can call `await builds.read(cursor)` to get one validated batch. For a built-in source, use `croncierge.get_feed("fastmcp")` to construct a standalone producer. This is different from `await server.get_feed("fastmcp")`, which looks up a feed already attached to your server.
+An external scheduler can call `await builds.read(cursor)` to get one validated batch. For a built-in source, use `croncierge.get_feed("fastmcp")` to construct a standalone producer. The server method `await server.get_feed("fastmcp")` looks up an existing feed by name.
 
 Leave the producer off the running server so there is only one checker. The external worker owns its checkpoint. It can [publish selected fields as a message](/subscriptions#publish-from-a-service) to a topic over MCP and save the next cursor after successful publication. Each call to `publish` creates a new event ID, so include a stable upstream key in the context if the worker might retry.
 

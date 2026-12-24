@@ -18,19 +18,19 @@
 </p>
 
 <p align="center">
-  <a href="#run-croncierge"><b>Run Croncierge</b></a> &nbsp; · &nbsp;
-  <a href="#connect-your-agent">Connect your agent</a> &nbsp; · &nbsp;
+  <a href="#getting-started"><b>Getting started</b></a> &nbsp; · &nbsp;
+  <a href="#feeds">Feeds</a> &nbsp; · &nbsp;
   <a href="#mcp-events">MCP Events</a> &nbsp; · &nbsp;
-  <a href="docs/welcome.mdx">Docs</a>
+  <a href="docs/welcome.mdx">Documentation</a>
 </p>
 
-**Croncierge is a small MCP server that calls your agent back.** Ask for a call at nine, when another agent sends a message, or when the next version of FastMCP lands on PyPI.
+**Croncierge is an open-source event broker for AI agents.** It uses [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) to deliver scheduled callbacks, messages between agents, and updates from external systems.
 
-Your agent can finish its turn. Croncierge keeps watch and sends an [MCP event](#mcp-events) to each subscribed host. The host decides whether to start a new turn. An inbox can keep the event for later.
+Croncierge runs independently of its clients, so the agent that schedules a callback can disconnect as soon as the server accepts it. When the callback is due, Croncierge sends an event to each subscribed client. The receiving host decides whether to start an agent and which tools it can use.
 
-## Run Croncierge
+## Getting started
 
-Start the server with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+Start the server from a checkout with [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```bash
 git clone https://github.com/jlowin/croncierge.git
@@ -38,66 +38,41 @@ cd croncierge
 uv run --locked croncierge
 ```
 
-Leave it running at `http://127.0.0.1:8765/mcp`. One process and a local SQLite file are enough.
+The server listens at `http://127.0.0.1:8765/mcp` over Streamable HTTP. Multiple agents can connect to the same process. The [quickstart](docs/quickstart.mdx) covers client configuration and how to verify a callback.
 
-**See a callback without an AI model.** In a second terminal in the checkout, open the [live viewer](docs/inspect.mdx) against your server.
+To inspect delivery without a model or API key, open the [event viewer](docs/inspect.mdx) in a second terminal from the same checkout.
 
 ```bash
 uv run --locked croncierge dev demo --url http://127.0.0.1:8765/mcp
 ```
 
-Enter a note and choose **Wake me in 8s**. Watch the caller exit. A worker receives your note over MCP and calls a tool on a second server. Open **Details** to inspect the request, event and saved receipt.
+The viewer shows the original tool call and the caller’s exit. A separate worker receives the callback and records a receipt on a second MCP server.
 
-## Connect your agent
+## Feeds
 
-Add `http://127.0.0.1:8765/mcp` as a Streamable HTTP server in your local agent’s MCP settings. See the [quickstart](docs/quickstart.mdx) for Claude Code, [stdio](docs/hosting.mdx#run-with-one-host) for desktop clients, or [webhooks](docs/webhooks.mdx) for cloud hosts.
+A **feed** is a named source of events. The [`create_feed` tool](docs/reference/tools.mdx#create_feed) configures how a feed produces events and how long it keeps them.
 
-A **feed** is a named source of events. Try these requests with a host that supports MCP Events.
+| Feed type | Source of events |
+| --- | --- |
+| [Clock](docs/schedules.mdx) | A one-time deadline, a fixed interval, or a cron schedule. |
+| [Topic](docs/subscriptions.mdx#publish-from-a-service) | Messages published by an agent or service through the `publish` tool. |
+| [Catalog](docs/catalog.mdx) | Changes detected by a [built-in integration](feeds/). Each source is checked once per interval, regardless of how many clients subscribe. |
+| [Aggregate](docs/inboxes.mdx#collect-several-feeds-in-one-inbox) | Copies of new events from one or more existing feeds. |
 
-### Schedule a callback
+By default, events remain available for 24 hours. Any feed can be configured as an [inbox](docs/inboxes.mdx) to retain events until explicit deletion. Delivery and reading leave the stored events intact.
 
-> Subscribe to Croncierge’s `feed.event` with `{"feeds":["first-call"]}`. Once you’re listening, create a clock feed named `first-call` for 30 seconds from now. Show me the deadline and finish this turn. When the event arrives, compare its timestamp with the deadline.
-
-You can subscribe before a feed exists. Use a fresh name to repeat the exercise. [Clocks](docs/schedules.mdx) also support intervals, cron, time zones, pause, resume and snooze.
-
-### Send a message between agents
-
-Connect two agents to the same server. Ask the reviewer first.
-
-> Create an inbox named `reviews` and subscribe to it. Show me each branch that’s ready for review.
-
-Then ask the coding agent.
-
-> Publish a summary of the current diff to `reviews`. Include the branch name in the message context.
-
-The reviewer can [read the inbox later](docs/inboxes.mdx). A [CI job](docs/subscriptions.mdx#publish-from-a-service) can use the same `publish` tool.
-
-### Follow a release
-
-> Follow FastMCP on PyPI through Croncierge. When a major or minor version ships, send me the version and a link to the release.
-
-The first check records existing versions quietly. One check every five minutes serves all subscribers. Ask your agent to search `list_catalog` for [other sources](feeds/), including GitHub releases and service incidents.
+The [Python API](docs/feeds.mdx) supports custom feeds that periodically check a source or forward events from another MCP server.
 
 ## MCP Events
 
-A tool call returns a result to its caller. [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) lets a server contact a subscriber later. Croncierge uses [FastMCP](https://gofastmcp.com/docs/servers/events) to expose one event, `feed.event`. Each feed supplies its own [typed payloads](docs/reference/event.mdx).
+Croncierge is built with [FastMCP](https://gofastmcp.com/docs/servers/events) and exposes a single MCP event, [`feed.event`](docs/reference/event.mdx). Each event carries the feed name, the producer’s event type, and a typed payload. A single [subscription](docs/subscriptions.mdx) can select multiple feeds and event types. The `get_feed` tool returns the subscription arguments and payload schemas for a feed.
 
-| What to receive | Subscription arguments |
-| --- | --- |
-| Messages on two feeds | `{"feeds":["reviews","builds"],"types":["message.published"]}` |
-| Major and minor releases on `fastmcp` | `{"feeds":["fastmcp"],"kinds":["major","minor"]}` |
-| Every event | `{"all":true}` |
-
-A host needs an open push stream or a [renewed webhook](docs/webhooks.mdx) to react immediately. If yours only supports tools, it can read history with `list_events`. To [listen in a terminal](docs/subscriptions.mdx#listen-from-a-terminal), run `uv run --locked croncierge listen reviews`.
+Immediate delivery requires an open push stream or a [webhook](docs/webhooks.mdx) with an active lease. Clients that only support MCP tools can retrieve retained events with `list_events`. The [`croncierge listen` command](docs/subscriptions.mdx#listen-from-a-terminal) opens a push subscription from the terminal.
 
 ## Self-hosting
 
-The server stores feeds in `~/.croncierge/schedules.db` and keeps 24 hours of history by default. An inbox keeps events until deleted. **All clients share access**, including to inboxes. [Protect your server](docs/hosting.mdx#protect-access) and keep secrets out of payloads.
+The [standalone server](docs/hosting.mdx) uses one SQLite database, stored at `~/.croncierge/schedules.db` by default. **All clients share access to every feed and inbox.** [Authentication](docs/hosting.mdx#protect-access) controls access to the server as a whole.
 
-[Write a feed in Python](docs/feeds.mdx#write-a-feed) or [forward another server’s MCP events](docs/feeds.mdx#forward-an-mcp-event). Agents use the same [MCP tools](docs/reference/tools.mdx) for both.
+[Croncierge.ai](https://croncierge.ai) is a separate preview for hosted scheduling with its own [MCP interface](https://croncierge.ai/manual).
 
-To read the full manual locally, run [`uv run --locked croncierge dev docs`](CONTRIBUTING.md#preview-the-docs) with Node.js 22.20 or later.
-
-[Croncierge.ai](https://croncierge.ai) is a separate scheduling preview with its own [manual](https://croncierge.ai/manual). The feeds and inboxes described here run on the open-source server.
-
-[Contributing](CONTRIBUTING.md) &nbsp; · &nbsp; [Security](SECURITY.md) &nbsp; · &nbsp; [Apache License 2.0](LICENSE)
+[Local documentation](CONTRIBUTING.md#preview-the-docs) &nbsp; · &nbsp; [Contributing](CONTRIBUTING.md) &nbsp; · &nbsp; [Security](SECURITY.md) &nbsp; · &nbsp; [Apache License 2.0](LICENSE)
