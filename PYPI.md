@@ -8,7 +8,7 @@
 | --- | --- |
 | [Sleep](https://github.com/jlowin/croncierge/blob/main/docs/schedules.mdx#one-time-alarms) | Pause a task for a fixed delay and receive a callback with the context needed to resume it. |
 | [Schedule wake-ups](https://github.com/jlowin/croncierge/blob/main/docs/schedules.mdx) | Set a one-time reminder or use intervals and cron for recurring work, such as a weekday briefing at 9 AM local time. |
-| [Send messages between agents](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx#receive-a-message) | Send a branch name and a summary to a review agent running in a different framework. |
+| [Send messages between agents](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx#receive-a-message) | Delegate a long-running task to another agent and keep working until it sends back the result. |
 | [Collect events in an inbox](https://github.com/jlowin/croncierge/blob/main/docs/inboxes.mdx) | Gather alerts from several sources for a human or another agent to review in one place. |
 | [Subscribe to external feeds](https://github.com/jlowin/croncierge/blob/main/docs/catalog.mdx) | Start a compatibility check when a new version of a dependency appears on PyPI. |
 
