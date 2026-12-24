@@ -44,3 +44,10 @@ jobs:
           uv run --locked --isolated --extra dagster ty check
           uv run --locked --isolated --extra dagster \
             python -m pytest -q feeds/fastmcp_releases
+      - name: Load the FastMCP feed as a Dagster project
+        working-directory: feeds/fastmcp_releases
+        env:
+          DAGSTER_DISABLE_TELEMETRY: "1"
+        run: |
+          uv run --locked --isolated --extra dagster --with 'dagster-dg-cli==1.13.35' \
+            dg check defs --use-active-venv

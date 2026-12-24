@@ -93,7 +93,7 @@ Each selected item gets a stable Dagster run key. The cursor records how far the
 
 ## Keep it running
 
-Follow the [persistent setup](https://github.com/jlowin/croncierge/tree/main/feeds/fastmcp_releases#keep-the-watcher-running) to run Dagster locally with a saved history and your own Croncierge server. Ask an [MCP Events client](/subscriptions) to listen.
+The preview uses a [Dagster project in the repository](https://github.com/jlowin/croncierge/tree/main/feeds/fastmcp_releases#open-the-project). Follow the [persistent setup](https://github.com/jlowin/croncierge/tree/main/feeds/fastmcp_releases#keep-the-watcher-running) to run that project with saved history and your own Croncierge server. Ask an [MCP Events client](/subscriptions) to listen.
 
 > Subscribe to `message.published` on the `fastmcp-releases` topic. When a release arrives, compare it with the FastMCP version in my lockfile and show me the release link.
 

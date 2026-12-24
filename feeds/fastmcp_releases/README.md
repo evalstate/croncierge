@@ -20,6 +20,19 @@ Use `major` for major releases only, `minor` for minor and major releases, or `a
 
 For a first look, run `uv run --locked croncierge dev dagster` from the repository root and click **Materialize**. The [walkthrough](../../docs/dagster.mdx) opens a local Dagster project and an MCP listener. It checks the installed version against PyPI and sends the result to `fastmcp-report`. You can also enable the `check_pypi` sensor to watch for new releases. The preview’s database and history disappear when you stop the command.
 
+### Open the project
+
+The [Dagster project](dg.toml) points to the same [Python file](dagster_feed.py) that runs in the preview. From the repository root, list its definitions without starting a web server.
+
+```sh
+cd feeds/fastmcp_releases
+uv run --locked --isolated --extra dagster --with 'dagster-dg-cli==1.13.35' \
+  dg list defs
+cd ../..
+```
+
+Look for the `fastmcp_release_report` asset, the `check_pypi` sensor and the `publish_message` job. If you already have a Dagster project, you can [add a sensor to its definitions](../README.md#run-your-feed-in-dagster) and keep your existing deployment.
+
 ### Keep the watcher running
 
 Suppose PyPI lists a patch and a new minor version between checks. Dagster shows you two runs, one per version. If one announcement fails, you can retry just that run.
@@ -46,14 +59,17 @@ export DAGSTER_HOME="$PWD/.croncierge/dagster"
 mkdir -p "$DAGSTER_HOME"
 ```
 
-For the local UI, start Dagster and turn on `check_pypi` under **Automation**. No Dagster+ account is required.
+For the local UI, open the project and turn on `check_pypi` under **Automation**. No Dagster+ account is required.
 
 ```sh
-uv run --locked --with 'dagster-dg-cli==1.13.35' --with 'dagster-webserver==1.13.35' \
-  dg dev --host 127.0.0.1 -f feeds/fastmcp_releases/dagster_feed.py
+cd feeds/fastmcp_releases
+uv run --locked --isolated --extra dagster \
+  --with 'dagster-dg-cli==1.13.35' --with 'dagster-webserver==1.13.35' \
+  dg dev --host 127.0.0.1 --use-active-venv
+cd ../..
 ```
 
-For a headless installation, use these two commands instead. The first enables the sensor once. The second runs the daemon in the foreground.
+For a headless installation, use these two commands from the repository root instead. The first enables the sensor once. The second runs the daemon in the foreground.
 
 ```sh
 uv run --locked --isolated --extra dagster \
