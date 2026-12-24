@@ -1,6 +1,6 @@
 # Curated feeds
 
-A feed watches a source once and shares the changes with every interested agent. The server operator chooses the source. Each agent can choose a different subscription.
+A feed watches a source once and shares the changes with every interested agent. You can start feeds from an MCP client or choose them at server startup. Each agent can choose a different subscription.
 
 From the repository root, browse the catalog offline and start a server with two sources.
 
@@ -9,13 +9,15 @@ uv run --locked croncierge feeds
 uv run --locked croncierge --feed github/astral-sh/uv --feed status/github
 ```
 
-Ask your agent to call `list_feeds` for the event names and subscription arguments. To follow uv releases, subscribe to `feed.updated` with `{"feed":"github/astral-sh/uv"}`. To hear only about incident resolutions, subscribe with `{"feed":"status/github","kind":"resolved"}`.
+Call `list_feeds` for active feed names and `get_feed` for each subscription and payload schema. To follow uv releases, subscribe to `feed.event` with `{"feeds":["github/astral-sh/uv"]}`. To hear only about incident resolutions, use `{"feeds":["status/github"],"kinds":["resolved"]}`.
+
+You can also start a source from an MCP client with `create_feed` and `{"name":"releases","type":"catalog","config":{"source":"fastmcp"}}`. Subscribe with `{"feeds":["releases"]}`. Use `update_feed` to pause or resume checks for everyone.
 
 ## Built-in sources
 
 | Source | ID to pass to `--feed` | Interval |
 | --- | --- | --- |
-| [FastMCP releases](fastmcp_releases/) | `fastmcp` uses the dedicated `fastmcp.released` event | 5 min |
+| [FastMCP releases](fastmcp_releases/) | `fastmcp` | 5 min |
 | PyPI releases | `pypi/<package>` | 5 min |
 | GitHub releases | `github/<owner>/<repo>` | 20 min |
 | Service incidents | `status/<service>` | 2 min |
@@ -38,7 +40,7 @@ Choose how you learn about a change.
 | Source | What to implement |
 | --- | --- |
 | A site or API you check periodically | [`Feed.poll(cursor)`](../docs/feeds.mdx#write-a-feed). Return a `Batch` with a new cursor and one stable key for each item. |
-| An MCP server that supports push | [`MCPFeed.transform(event)`](../docs/feeds.mdx#forward-an-mcp-event). Select the fields to include in a `Message` or return `None` to skip it. |
+| An MCP server that supports push | [`MCPFeed.transform(event)`](../docs/feeds.mdx#forward-an-mcp-event). Select the fields to include in a `NamedEvent` or return `None` to skip it. |
 | A service that already receives the change | [Call `publish`](../docs/subscriptions.mdx#publish-from-a-service) on a topic. A CI job or verified webhook handler can do this directly. |
 
 For a new entry, include the source, how to run it, a sample subscription, and what a subscriber will receive. Use a fixture to show that the first check stays quiet and that the same upstream item does not trigger another announcement on the next check. For a push source, test which fields cross the boundary.
