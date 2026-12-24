@@ -12,6 +12,7 @@ from fastmcp_events.log import EventLog, LogRead
 from .definitions import Definition
 from .events import FeedEvent, Published
 from .messages import MESSAGE_EVENT
+from .runtime import commit
 from .storage import Store
 
 
@@ -19,10 +20,15 @@ class BrokerLog(EventLog):
     """One shared feed.event log. A write wakes all connected streams."""
 
     def __init__(
-        self, store: Store, *, can_publish: Callable[[Definition], bool] | None = None
+        self,
+        store: Store,
+        *,
+        can_publish: Callable[[Definition], bool] | None = None,
+        on_append: Callable[[], None] | None = None,
     ):
         self.store = store
         self.can_publish = can_publish
+        self.on_append = on_append or self.notify
         self._changed = asyncio.Event()
 
     def notify(self) -> None:
@@ -58,7 +64,8 @@ class BrokerLog(EventLog):
         if data.type != MESSAGE_EVENT or data.source is not None:
             raise ValueError("Only direct topic messages can be published.")
         message = Published.model_validate(data.payload)
-        await asyncio.to_thread(
+        await commit(
+            self.on_append,
             self.store.publish,
             data.feed,
             message.message,
@@ -67,4 +74,3 @@ class BrokerLog(EventLog):
             event_id=event.event_id,
             can_publish=self.can_publish,
         )
-        self.notify()

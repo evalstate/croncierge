@@ -5,13 +5,16 @@ import os
 import signal
 import socket
 import sys
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
+from threading import Event
+from typing import Any
 
 import pytest
 from fastmcp import Client
-from fastmcp_events import EventsClientExtension, poll_events_mcp
+from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 
-from croncierge import FEED_EVENT
+from croncierge import FEED_EVENT, MESSAGE_EVENT, Croncierge, Feed, SQLiteStore
+from croncierge.definitions import Definition
 
 
 @asynccontextmanager
@@ -121,3 +124,98 @@ async def test_restart_materializes_overdue_clock_and_replays_same_durable_event
         assert [item["event_id"] for item in history.structured_content["events"]] == [
             event.event_id
         ]
+
+
+@pytest.mark.parametrize(
+    ("operation", "event_type"),
+    [("clock", "clock.fired"), ("publish", MESSAGE_EVENT)],
+)
+async def test_subscriber_receives_committed_event_after_caller_cancellation(
+    tmp_path, monkeypatch, operation, event_type
+):
+    entered_write = Event()
+    release_write = Event()
+    committed = Event()
+
+    def before_write():
+        entered_write.set()
+        if not release_write.wait(5):
+            raise TimeoutError("The test did not release the pending write.")
+
+    class BlockedStore(SQLiteStore):
+        def create(self, definition: Definition, *, preview: bool = False):
+            before_write()
+            result = super().create(definition, preview=preview)
+            committed.set()
+            return result
+
+        def publish(self, name: str, message: str, **kwargs: Any):
+            before_write()
+            result = super().publish(name, message, **kwargs)
+            committed.set()
+            return result
+
+    store = BlockedStore(tmp_path / "broker.db")
+    feeds = [Feed("handoff")] if operation == "publish" else []
+    server = Croncierge(store=store, feeds=feeds, catalog=False)
+    timer = server._broker.timer
+    log = server._broker.log
+    timer_idle = asyncio.Event()
+    subscriber_idle = asyncio.Event()
+    timer_wait = timer.changed.wait
+    log_wait = log.wait
+
+    async def observe_timer_idle():
+        timer_idle.set()
+        return await timer_wait()
+
+    async def observe_subscriber_idle(name, cursor, timeout):
+        subscriber_idle.set()
+        return await log_wait(name, cursor, timeout)
+
+    monkeypatch.setattr(timer.changed, "wait", observe_timer_idle)
+    monkeypatch.setattr(log, "wait", observe_subscriber_idle)
+
+    async with (
+        asyncio.timeout(8),
+        Client(server, extensions=[EventsClientExtension()]) as subscriber,
+    ):
+        subscription = subscribe_events(
+            subscriber, FEED_EVENT, {"feeds": ["handoff"]}, delivery="push"
+        )
+        async with (
+            aclosing(aiter(subscription)) as stream,
+            asyncio.TaskGroup() as tasks,
+        ):
+            incoming = tasks.create_task(anext(stream))
+            await timer_idle.wait()
+            await subscriber_idle.wait()
+            if operation == "clock":
+                work = server.create_feed(
+                    "handoff", type="clock", config={"when": "in 1s"}
+                )
+            else:
+                work = server.publish("handoff", "committed after cancellation")
+
+            caller = tasks.create_task(work)
+            try:
+                assert await asyncio.to_thread(entered_write.wait, 3)
+                assert not committed.is_set()
+                assert caller.cancel()
+                # Let asyncio deliver cancellation before unblocking SQLite.
+                cancellation_turn = asyncio.Event()
+                asyncio.get_running_loop().call_soon(cancellation_turn.set)
+                await cancellation_turn.wait()
+            finally:
+                release_write.set()
+
+            with pytest.raises(asyncio.CancelledError):
+                await caller
+            assert await asyncio.to_thread(committed.wait, 3)
+            async with asyncio.timeout(3):
+                delivered = await incoming
+
+    assert delivered.data["feed"] == "handoff"
+    assert delivered.data["type"] == event_type
+    if operation == "publish":
+        assert delivered.data["payload"]["message"] == "committed after cancellation"

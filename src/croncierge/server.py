@@ -21,6 +21,7 @@ from .events import FEED_EVENT, event_schema
 from .feeds import Clock, Feed, FeedActions, MCPFeed, _Source
 from .messages import Text
 from .models import Context, Topic
+from .runtime import commit
 from .sqlite import SQLiteStore
 from .storage import History, Store, StoredEvent
 from .webhooks import AllowedWebhooks
@@ -377,9 +378,12 @@ class Croncierge(FastMCP):
             now=now,
         )
         result = await self._describe(feed, now, preview=preview)
-        await asyncio.to_thread(self._broker.store.create, feed, preview=preview)
-        if not preview:
-            self._changed(feed.type)
+        await commit(
+            None if preview else lambda: self._changed(feed.type),
+            self._broker.store.create,
+            feed,
+            preview=preview,
+        )
         return result
 
     async def update_feed(

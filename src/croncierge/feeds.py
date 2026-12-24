@@ -18,6 +18,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter
 
 from .messages import Message
 from .models import Context, Topic
+from .runtime import commit
 
 if TYPE_CHECKING:
     from .server import Croncierge, FeedDetails
@@ -110,8 +111,9 @@ class FeedActions:
             now=now,
         )
         result = await server._describe(updated, now)
-        await asyncio.to_thread(broker.store.replace, old, updated)
-        server._changed(updated.type)
+        await commit(
+            lambda: server._changed(updated.type), broker.store.replace, old, updated
+        )
         return result
 
     async def pause(self) -> FeedDetails:
@@ -127,7 +129,8 @@ class FeedActions:
         self, message: str, context: Context | None = None
     ) -> StoredEvent:
         broker = self._server._broker
-        event = await asyncio.to_thread(
+        return await commit(
+            broker.published,
             broker.store.publish,
             self._feed_name,
             message,
@@ -136,9 +139,6 @@ class FeedActions:
             expected_id=self._feed_id,
             can_publish=broker.can_publish,
         )
-        broker.notify()
-        broker.timer.changed.set()
-        return event
 
     async def list_events(self, limit: int = 50, after: str | None = None) -> History:
         return await asyncio.to_thread(
@@ -164,12 +164,12 @@ class FeedActions:
             raise ValueError(
                 "Pause this feed or remove it from the server configuration."
             )
-        removed = await asyncio.to_thread(
-            server._broker.store.delete, self._feed_name, expected_id=self._feed_id
+        return await commit(
+            server._changed,
+            server._broker.store.delete,
+            self._feed_name,
+            expected_id=self._feed_id,
         )
-        if removed:
-            server._changed()
-        return removed
 
 
 @dataclass(frozen=True)

@@ -17,7 +17,7 @@ from .definitions import BUILTINS, CatalogConfig, Definition, FeedType, Producer
 from .events import FeedEvent, FeedEvents, producer_event
 from .feeds import Feed, MCPFeed, ProjectionError
 from .log import BrokerLog
-from .runtime import Timer
+from .runtime import Timer, commit
 from .storage import Store
 from .webhooks import AllowedWebhooks
 
@@ -46,7 +46,9 @@ class Broker:
             self.models[item.name] = item.config_model
             self.custom[item.name] = item
         self.installed: dict[str, Producer] = {}
-        self.log = BrokerLog(store, can_publish=self.can_publish)
+        self.log = BrokerLog(
+            store, can_publish=self.can_publish, on_append=self.published
+        )
         self.webhooks = webhooks
         self.events = FeedEvents(log=self.log, webhooks=webhooks)
         self.timer = Timer(self._tick)
@@ -106,6 +108,11 @@ class Broker:
         self.log.notify()
         if self.webhooks:
             self.webhooks.wake()
+
+    def published(self) -> None:
+        """A new arrival can also introduce the earliest expiry deadline."""
+        self.notify()
+        self.timer.changed.set()
 
     async def _tick(self, now: datetime, started_at: datetime) -> datetime | None:
         count, deadline = await asyncio.to_thread(self.store.tick, now)
@@ -239,7 +246,8 @@ class Broker:
         *,
         forwarded: bool = False,
     ) -> bool:
-        saved = await asyncio.to_thread(
+        return await commit(
+            self.published if items else None,
             self.store.record,
             feed,
             items,
@@ -248,7 +256,3 @@ class Broker:
             forwarded=forwarded,
             now=datetime.now(UTC),
         )
-        if saved and items:
-            self.notify()
-            self.timer.changed.set()
-        return saved
