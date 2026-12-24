@@ -187,18 +187,20 @@ class _Source(FeedActions, ABC):
         if self.publishable is None:
             topic = isinstance(self, Feed) and not self.polling and self.sources is None
             object.__setattr__(self, "publishable", topic)
+        # Validate the effective declaration, including subclass event_models.
+        models = self.event_models
+        if not models:
+            raise ValueError("Declare at least one event.")
+        for name, model in models.items():
+            TypeAdapter(Topic).validate_python(name)
+            if not inspect.isclass(model) or not issubclass(model, BaseModel):
+                raise TypeError("Each event needs a Pydantic model.")
         if self.events is not None:
-            if not self.events:
-                raise ValueError("Declare at least one event.")
-            for name, model in self.events.items():
-                TypeAdapter(Topic).validate_python(name)
-                if not inspect.isclass(model) or not issubclass(model, BaseModel):
-                    raise TypeError("Each event needs a Pydantic model.")
             object.__setattr__(self, "events", MappingProxyType(dict(self.events)))
 
     @property
     def event_models(self) -> Mapping[str, type[BaseModel]]:
-        return self.events or {self.name: Message}
+        return self.events if self.events is not None else {self.name: Message}
 
     def named_event(self, item: BaseModel | NamedEvent) -> NamedEvent:
         """Single-event feeds can return their payload directly."""
@@ -257,7 +259,7 @@ class Feed(_Source):
 
     @property
     def event_models(self) -> Mapping[str, type[BaseModel]]:
-        return self.events or {self.name: self.model}
+        return self.events if self.events is not None else {self.name: self.model}
 
     async def poll(self, cursor: str | None) -> Batch | None:
         """Return new items with the next cursor, or None when unchanged."""
