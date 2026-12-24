@@ -1,6 +1,6 @@
 """Let Dagster watch PyPI and publish each new FastMCP version over MCP."""
 
-import dagster as dg  # ty: ignore[import-not-found]
+import dagster as dg
 from pydantic import BaseModel
 
 from croncierge import Message

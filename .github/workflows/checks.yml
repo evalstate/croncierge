@@ -41,5 +41,6 @@ jobs:
         env:
           DAGSTER_DISABLE_TELEMETRY: "1"
         run: |
+          uv run --locked --isolated --extra dagster ty check
           uv run --locked --isolated --extra dagster \
             python -m pytest -q feeds/fastmcp_releases

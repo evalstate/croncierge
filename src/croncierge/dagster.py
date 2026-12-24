@@ -15,7 +15,7 @@ from .feeds import Feed
 from .messages import Message
 
 try:
-    import dagster as dg  # ty: ignore[import-not-found]
+    import dagster as dg
 except ModuleNotFoundError as exc:
     if exc.name != "dagster":
         raise

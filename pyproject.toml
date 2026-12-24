@@ -55,3 +55,7 @@ testpaths = ["tests"]
 
 [tool.ruff.lint]
 extend-select = ["I", "UP", "B"]
+
+[tool.ty.analysis]
+# The base install omits Dagster. CI checks its real types with the extra installed.
+allowed-unresolved-imports = ["dagster"]
