@@ -6,8 +6,9 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing, asynccontextmanager
+from copy import copy
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastmcp import FastMCP
 from fastmcp_events import subscribe_events
@@ -21,18 +22,23 @@ from .runtime import Timer, commit
 from .storage import Store
 from .webhooks import AllowedWebhooks
 
+if TYPE_CHECKING:
+    from .server import Croncierge
+
 logger = logging.getLogger(__name__)
 
 
 class Broker:
     def __init__(
         self,
+        server: Croncierge,
         store: Store,
         webhooks: AllowedWebhooks | None,
         *,
         feed_types: Sequence[FeedType[Any]],
         catalog: bool,
     ):
+        self.server = server
         self.store = store
         self.running = False
         self.stopped = False
@@ -164,16 +170,23 @@ class Broker:
                         continue
                     try:
                         source = self.producer(definition)
+                        if source is None:
+                            continue
+                        if definition.type != "installed":
+                            # A factory can reuse a template. Each running instance
+                            # must act on its own saved feed, including inside poll().
+                            if getattr(source, "_owner", None) is not None:
+                                source = copy(source)
+                            source._bind(self.server, name, definition.id)
                     except Exception as error:  # noqa: BLE001 - isolate operator code
                         logger.error(
                             "Cannot load feed %s (%s)", name, type(error).__name__
                         )
                         continue
-                    if source is not None:
-                        running[name] = (
-                            definition,
-                            tasks.create_task(self._run(definition, source)),
-                        )
+                    running[name] = (
+                        definition,
+                        tasks.create_task(self._run(definition, source)),
+                    )
 
     async def _run(self, feed: Definition, source: Producer) -> None:
         delay = 1

@@ -219,7 +219,9 @@ class Croncierge(FastMCP):
             store = SQLiteStore(
                 database if database is not None else "~/.croncierge/schedules.db"
             )
-        self._broker = Broker(store, webhooks, feed_types=feed_types, catalog=catalog)
+        self._broker = Broker(
+            self, store, webhooks, feed_types=feed_types, catalog=catalog
+        )
         super().__init__(
             "Croncierge",
             instructions=_FEED_INSTRUCTIONS,

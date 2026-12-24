@@ -285,3 +285,47 @@ async def test_clients_cannot_load_unregistered_python_types(
         assert not marker.exists()
         assert not SQLiteStore(path).list_feeds()
         assert requests.empty()
+
+
+async def test_factory_producer_can_read_its_configured_feed_from_poll(tmp_path):
+    observed: asyncio.Future[tuple[str, int]] = (
+        asyncio.get_running_loop().create_future()
+    )
+
+    class InspectingRepository(Feed):
+        event_models = MappingProxyType({"repo.release": Release})
+
+        async def poll(self, cursor: str | None) -> Batch | None:
+            if not observed.done():
+                try:
+                    details = await self.get()
+                    history = await self.list_events()
+                except RuntimeError as error:
+                    observed.set_exception(error)
+                else:
+                    observed.set_result((details.name, len(history.events)))
+            return None
+
+    def build(settings: RepositorySettings) -> Feed:
+        return InspectingRepository("factory-template", every=settings.every)
+
+    registered = FeedType("repository", RepositorySettings, build)
+    async with connected(tmp_path / "broker.db", registered) as (host, _):
+        await host.call_tool("create_feed", config("managed-watch", "org/repo", 60))
+        assert await observed == ("managed-watch", 0)
+
+
+async def test_saved_feed_handle_can_be_used_as_attached_aggregate_source(tmp_path):
+    path = tmp_path / "broker.db"
+    original = create_server(path, catalog=False)
+    await original.create_feed("source")
+    reopened = create_server(path, catalog=False)
+
+    source = await reopened.get_feed("source")
+    aggregate = reopened.add_feed(Feed("collected", sources=[source], inbox=True))
+    await source.publish("through saved source")
+
+    [event] = (await aggregate.list_events()).events
+    assert event.data.feed == "collected"
+    assert event.data.source == "source"
+    assert event.data.payload["message"] == "through saved source"

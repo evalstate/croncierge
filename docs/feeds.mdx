@@ -13,7 +13,9 @@ handoff = Clock("handoff", when="0 9 * * 1-5", timezone="America/New_York")
 on_call = Feed("on-call", sources=[engineering, handoff], inbox=True)
 
 server = Croncierge("broker.db", feeds=[engineering, handoff, on_call])
-server.run(transport="http", host="127.0.0.1", port=8765)
+
+if __name__ == "__main__":
+    server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 
 `engineering` accepts messages. `handoff` fires at nine on weekday mornings. `on-call` keeps an independent copy of each arrival from either feed. A worker can [subscribe](/subscriptions) to `feed.event` with `{"feeds":["on-call"]}` or read the inbox later.
@@ -31,7 +33,9 @@ for event in inbox.events:
 
 The original entry in `engineering` expires after an hour. Its copy in `on-call` remains until you call `await on_call.delete_event(event.event_id)` or delete that feed. Reading a message never removes it.
 
-Run the server to start clocks, periodic checks, upstream subscriptions and delivery. Feed logic runs once per active feed regardless of how many clients are listening. Reopen the same database to recover saved settings and progress. Use `await server.get_feed("on-call")` to work with a saved feed by name. Attach Python producers again when restarting so the server has their implementation.
+Run the server to start clocks, periodic checks, upstream subscriptions and delivery. Feed logic runs once per active feed regardless of how many clients are listening. Reopen the same database to recover saved settings and progress. A declaration initializes a new feed once. Reattaching a saved clock preserves its next deadline and any snooze. Use `await handoff.update(config={"when": "0 10 * * 1-5"})` to change its time. Attach Python producers again when restarting so the server has their implementation.
+
+`await server.get_feed("on-call")` returns a handle to the saved feed. If someone deletes it and reuses its name, retrieve a new handle. The original handle cannot read or change the replacement.
 
 ## FastMCP releases
 
@@ -130,7 +134,7 @@ server = Croncierge("checks.db", feed_types=[
 ])
 ```
 
-Clients can discover `wheels` with [`list_feed_types`](/reference/tools#list_feed_types) and call `create_feed` with `{"name":"builds","type":"wheels","config":{"seconds":30}}`. The factory must be quick and free of side effects. Discovery can call it to inspect schemas. Do network and file access in `poll`.
+Clients can discover `wheels` with [`list_feed_types`](/reference/tools#list_feed_types) and call `create_feed` with `{"name":"builds","type":"wheels","config":{"seconds":30}}`. A running producer can call `await self.get()` and `await self.list_events()` to inspect its own instance. The factory must be quick and free of side effects. Discovery can call it to inspect schemas. Do network and file access in `poll`.
 
 ## Run a single check
 

@@ -222,7 +222,9 @@ class Feed(_Source):
 
     every: float = 60
     model: type[BaseModel] = Message
-    sources: Sequence[_Source | str] | None = field(default=None, kw_only=True)
+    sources: Sequence[_Source | FeedDetails | str] | None = field(
+        default=None, kw_only=True
+    )
 
     @property
     def polling(self) -> bool:
