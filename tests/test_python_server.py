@@ -2,11 +2,23 @@
 
 import asyncio
 from contextlib import aclosing
+from dataclasses import dataclass, field
 
+import pytest
 from fastmcp import Client, FastMCP
+from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
+from pydantic import BaseModel
 
-from croncierge import FEED_EVENT, Croncierge, SQLiteStore
+from croncierge import (
+    FEED_EVENT,
+    Batch,
+    Clock,
+    Croncierge,
+    Feed,
+    NamedEvent,
+    SQLiteStore,
+)
 
 
 async def test_python_can_manage_an_inbox_before_serving(tmp_path):
@@ -20,8 +32,8 @@ async def test_python_can_manage_an_inbox_before_serving(tmp_path):
     published = await server.publish("engineering", "The rollout has completed")
     inbox = await server.list_events("on-call")
 
-    assert topic.retention == "1h"
-    assert aggregate.inbox
+    assert (await topic.get()).retention == "1h"
+    assert (await aggregate.get()).inbox
     [event] = inbox.events
     assert event.data.feed == "on-call"
     assert event.data.source == "engineering"
@@ -52,7 +64,7 @@ async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
             {"feed": "handoff", "message": "From MCP", "context": {"ticket": 12}},
         )
         handoff = await server.get_feed("handoff")
-        assert handoff.inbox
+        assert (await handoff.get()).inbox
         [event] = (await server.list_events("handoff")).events
         assert event.model_dump(mode="json") == response.structured_content
         assert await server.delete_event("handoff", event.event_id)
@@ -92,3 +104,239 @@ async def test_python_created_clock_fires_as_native_mcp_event(tmp_path):
         assert record.event_id == event.event_id
         response = await client.call_tool("get_feed", {"name": receipt.name})
         assert response.structured_content["status"] == "completed"
+
+
+async def test_attached_feed_objects_manage_an_inbox_before_serving(tmp_path):
+    engineering = Feed("engineering", retention="1h")
+    on_call = Feed("on-call", sources=[engineering], inbox=True)
+    server = Croncierge(tmp_path / "broker.db", feeds=[engineering, on_call])
+    extra = Feed("extra")
+    assert server.add_feed(extra) is extra
+
+    published = await engineering.publish("The rollout has completed")
+    [event] = (await on_call.list_events()).events
+    assert event.data.feed == "on-call"
+    assert event.data.source == engineering.name
+    assert event.data.payload == published.data.payload
+    assert (await engineering.get()).retention == "1h"
+
+    assert await on_call.delete_event(event.event_id)
+    assert not await on_call.delete_event(event.event_id)
+    assert (await on_call.list_events()).events == []
+    assert (await engineering.list_events()).events == [published]
+
+
+async def test_configured_feeds_and_events_survive_restart_without_reseeding(tmp_path):
+    path = tmp_path / "broker.db"
+    engineering = Feed("engineering", retention="1h")
+    on_call = Feed("on-call", sources=[engineering], inbox=True)
+    first = Croncierge(path, feeds=[engineering, on_call])
+    async with Client(first):
+        previous = await engineering.publish("Before restart")
+        [copy] = (await on_call.list_events()).events
+
+    reopened = Croncierge(path)
+    async with Client(reopened) as client:
+        restored = await reopened.get_feed("engineering")
+        assert (await restored.get()).retention == "1h"
+        assert (await restored.list_events()).events == [previous]
+        listing = await client.call_tool("list_events", {"feed": "on-call"})
+        assert listing.structured_content["events"] == [copy.model_dump(mode="json")]
+
+        next_event = await restored.publish("After restart")
+        inbox = await reopened.get_feed("on-call")
+        assert [event.data.payload for event in (await inbox.list_events()).events] == [
+            previous.data.payload,
+            next_event.data.payload,
+        ]
+
+
+async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
+    server = Croncierge(tmp_path / "broker.db")
+    async with Client(server) as client:
+        inbox = await server.create_feed("handoff", inbox=True)
+        created = await inbox.publish("From Python")
+        history = await client.call_tool("list_events", {"feed": "handoff"})
+        assert history.structured_content["events"] == [created.model_dump(mode="json")]
+
+        await inbox.pause()
+        detail = await client.call_tool("get_feed", {"name": "handoff"})
+        assert detail.structured_content["status"] == "paused"
+        await inbox.resume()
+        assert (await inbox.get()).status == "active"
+
+        await client.call_tool("create_feed", {"name": "regular"})
+        regular = await server.get_feed("regular")
+        await regular.update(retention="2h")
+        detail = await client.call_tool("get_feed", {"name": "regular"})
+        assert detail.structured_content["retention"] == "2h"
+        direct = (await regular.get()).model_dump(mode="json")
+        assert detail.structured_content == {
+            **direct,
+            "now": detail.structured_content["now"],
+        }
+        assert set(detail.structured_content) == {
+            "name",
+            "type",
+            "status",
+            "inbox",
+            "retention",
+            "publishable",
+            "next_at",
+            "config",
+            "now",
+            "upcoming",
+            "completed_at",
+            "events",
+            "subscription",
+            "preview",
+        }
+
+        response = await client.call_tool(
+            "publish", {"feed": "handoff", "message": "From MCP"}
+        )
+        _, received = (await inbox.list_events()).events
+        assert received.model_dump(mode="json") == response.structured_content
+        assert await inbox.delete_event(received.event_id)
+        assert (await inbox.list_events()).events == [created]
+
+
+async def test_attached_clock_can_be_snoozed_and_read_over_mcp(tmp_path):
+    path = tmp_path / "broker.db"
+    reminder = Clock("reminder", when="in 1h", note="Review the rollout")
+    server = Croncierge(path, feeds=[reminder])
+    async with Client(server) as client:
+        original = await reminder.get()
+        await reminder.snooze("in 2h")
+        snoozed = await reminder.get()
+        assert snoozed.next_at is not None and original.next_at is not None
+        assert snoozed.next_at > original.next_at
+        assert snoozed.config["note"] == "Review the rollout"
+        response = await client.call_tool("get_feed", {"name": "reminder"})
+        assert (
+            response.structured_content["next_at"]
+            == snoozed.model_dump(mode="json")["next_at"]
+        )
+
+    reopened = Croncierge(path, feeds=[reminder])
+    async with Client(reopened) as client:
+        response = await client.call_tool("get_feed", {"name": "reminder"})
+        expected = snoozed.model_dump(mode="json")["next_at"]
+        assert response.structured_content["next_at"] == expected
+        restored = await reopened.get_feed("reminder")
+        assert (await restored.get()).next_at == snoozed.next_at
+
+
+async def test_unattached_feed_cannot_publish_or_read_history():
+    engineering = Feed("engineering")
+    with pytest.raises((RuntimeError, ValueError), match="attach|server"):
+        await engineering.publish("Unroutable")
+    with pytest.raises((RuntimeError, ValueError), match="attach|server"):
+        await engineering.list_events()
+
+
+async def test_feed_cannot_be_rebound_to_another_server(tmp_path):
+    engineering = Feed("engineering")
+    first = Croncierge(tmp_path / "first.db", feeds=[engineering])
+    second = Croncierge(tmp_path / "second.db")
+    async with Client(first), Client(second):
+        with pytest.raises((RuntimeError, ValueError), match="attach|server"):
+            second.add_feed(engineering)
+        published = await engineering.publish("First server only")
+        assert (await first.list_events("engineering")).events == [published]
+        assert await second.list_feeds() == []
+
+
+class Rollout(BaseModel):
+    build: int
+
+
+@dataclass(frozen=True)
+class Rollouts(Feed):
+    ready: asyncio.Event = field(default_factory=asyncio.Event, kw_only=True)
+
+    async def poll(self, cursor: str | None) -> Batch | None:
+        if cursor is not None:
+            return None
+        await self.ready.wait()
+        return Batch(
+            "build-61", {"61": NamedEvent("rollout.completed", Rollout(build=61))}
+        )
+
+
+async def test_publishable_python_producer_delivers_messages_and_named_events(tmp_path):
+    rollouts = Rollouts(
+        "rollouts", events={"rollout.completed": Rollout}, publishable=True
+    )
+    server = Croncierge(tmp_path / "broker.db", feeds=[rollouts])
+    filters = {"feeds": ["rollouts"]}
+    async with (
+        Client(server, extensions=[EventsClientExtension()]) as client,
+        asyncio.timeout(10),
+    ):
+        initial = await poll_events_mcp(client, FEED_EVENT, filters)
+        direct = await rollouts.publish("Manual annotation from Python")
+        response = await client.call_tool(
+            "publish", {"feed": "rollouts", "message": "Manual annotation from MCP"}
+        )
+        rollouts.ready.set()
+        subscription = subscribe_events(
+            client, FEED_EVENT, filters, delivery="push", cursor=initial.cursor
+        )
+        async with aclosing(aiter(subscription)) as stream:
+            received = [await anext(stream) for _ in range(3)]
+
+        details = await rollouts.get()
+        assert details.publishable
+        assert set(details.events) == {"message.published", "rollout.completed"}
+        assert (
+            details.events["rollout.completed"]["properties"]["build"]["type"]
+            == "integer"
+        )
+        assert [(event.name, event.data["type"]) for event in received] == [
+            (FEED_EVENT, "message.published"),
+            (FEED_EVENT, "message.published"),
+            (FEED_EVENT, "rollout.completed"),
+        ]
+        assert received[0].event_id == direct.event_id
+        assert received[1].event_id == response.structured_content["event_id"]
+        assert received[2].data == {
+            "feed": "rollouts",
+            "type": "rollout.completed",
+            "payload": {"build": 61},
+        }
+        saved = await rollouts.list_events()
+        assert [event.event_id for event in saved.events] == [
+            event.event_id for event in received
+        ]
+
+
+async def test_publishing_is_disabled_by_default_for_python_producer(tmp_path):
+    rollouts = Rollouts("rollouts", events={"rollout.completed": Rollout})
+    server = Croncierge(tmp_path / "broker.db", feeds=[rollouts])
+    async with Client(server) as client:
+        assert not (await rollouts.get()).publishable
+        with pytest.raises(ValueError, match="publish|active"):
+            await rollouts.publish("Rejected")
+        with pytest.raises(ToolError):
+            await client.call_tool(
+                "publish", {"feed": "rollouts", "message": "Rejected"}
+            )
+        assert (await rollouts.list_events()).events == []
+
+
+async def test_publishable_aggregate_accepts_messages_and_forwards_sources(tmp_path):
+    engineering = Feed("engineering")
+    on_call = Feed("on-call", sources=[engineering], inbox=True, publishable=True)
+    server = Croncierge(tmp_path / "broker.db", feeds=[engineering, on_call])
+    async with Client(server) as client:
+        await engineering.publish("From an upstream feed")
+        direct = await client.call_tool(
+            "publish", {"feed": "on-call", "message": "Direct to on-call"}
+        )
+        assert (await on_call.get()).publishable
+        history = await on_call.list_events()
+        [forwarded, published] = history.events
+        assert forwarded.data.source == "engineering"
+        assert published.data.source is None
+        assert published.model_dump(mode="json") == direct.structured_content

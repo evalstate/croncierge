@@ -11,7 +11,7 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool
 
-from .definitions import Definition, FeedRegistry, Producer
+from .definitions import Definition, Producer
 from .feeds import FEED_EVENT, NamedEvent
 from .messages import MESSAGE_EVENT, Text
 from .models import Context, Note, Topic
@@ -98,17 +98,18 @@ class FeedEvents(EventsExtension):
 
 
 def event_schema(
-    registry: FeedRegistry, definition: Definition
+    definition: Definition, source: Producer | None = None
 ) -> dict[str, dict[str, Any]]:
     """Describe one producer. Aggregates inherit schemas from their inputs."""
+    models: dict[str, type[BaseModel]] = {}
     if definition.type == "clock":
-        models = {CLOCK_FIRED: ClockFired}
-    elif definition.type == "topic":
-        models = {MESSAGE_EVENT: Published}
-    elif (source := registry.producer(definition)) is not None:
-        models = source.event_models
-    else:
-        return {}
+        models[CLOCK_FIRED] = ClockFired
+    elif source is not None:
+        models.update(source.event_models)
+    if definition.publishable:
+        if models.get(MESSAGE_EVENT, Published) is not Published:
+            raise ValueError(f"{MESSAGE_EVENT} is reserved for direct publications.")
+        models[MESSAGE_EVENT] = Published
     return {
         name: model.model_json_schema(mode="serialization")
         for name, model in models.items()

@@ -1,4 +1,4 @@
-"""A feed registry, producer checkpoints and one ordered event log in SQLite."""
+"""Feed settings, producer checkpoints and one ordered event log in SQLite."""
 
 from __future__ import annotations
 
@@ -202,19 +202,35 @@ class SQLiteStore(SQLiteFile):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 )
             }
+            new_routes = []
             for feed in definitions:
                 old = db.execute(
                     "SELECT 1 FROM feeds WHERE name=?", (feed.name,)
                 ).fetchone()
                 if old:
                     previous = _lookup(db, feed.name)
-                    if previous.type != "installed" or previous.config != feed.config:
+                    if (
+                        previous.type != feed.type
+                        or previous.inbox != feed.inbox
+                        or (feed.type == "installed" and previous.config != feed.config)
+                    ):
                         raise ValueError(
-                            f"Feed {feed.name} conflicts with an installed producer."
+                            f"Feed {feed.name} conflicts with a saved feed."
+                        )
+                    # Operator choices govern direct publishing. Preserve current
+                    # settings, progress, deadlines and any pause across restarts.
+                    if previous.publishable != feed.publishable:
+                        _save(
+                            db,
+                            previous.model_copy(
+                                update={"publishable": feed.publishable}
+                            ),
                         )
                     continue
                 _save(db, feed, new=True)
-                if "feed_positions" in tables:
+                if feed.sources:
+                    new_routes.append(feed)
+                if feed.type == "installed" and "feed_positions" in tables:
                     source = (
                         "fastmcp.released"
                         if feed.config.get("source") == "fastmcp"
@@ -225,6 +241,9 @@ class SQLiteStore(SQLiteFile):
                         (source, feed.name),
                     )
                     db.execute("DELETE FROM feed_positions WHERE name=?", (source,))
+            # All sources exist before connecting them, in any insertion order.
+            for feed in new_routes:
+                _set_sources(db, feed)
             if "schedules" in tables:
                 for key, body in db.execute("SELECT id,body FROM schedules").fetchall():
                     try:
@@ -351,8 +370,8 @@ class SQLiteStore(SQLiteFile):
         )
         with self._transaction(write=True) as db:
             feed = _lookup(db, name)
-            if not feed.publishable or feed.paused:
-                raise ValueError("Publish requires an active topic feed.")
+            if not feed.publishable or feed.paused or feed.completed_at:
+                raise ValueError("Publish requires an active, publishable feed.")
             _append(db, event)
         return event
 

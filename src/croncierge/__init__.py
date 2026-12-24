@@ -3,7 +3,7 @@
 from .catalog import FeedInfo, available_feeds, get_feed
 from .definitions import FeedType
 from .events import FeedEvent
-from .feeds import FEED_EVENT, Batch, Feed, FeedUpdate, MCPFeed, NamedEvent, feed
+from .feeds import FEED_EVENT, Batch, Clock, Feed, FeedUpdate, MCPFeed, NamedEvent, feed
 from .messages import MESSAGE_EVENT, Message
 from .models import Fired, Schedule
 from .server import EVENT, Croncierge, create_server
@@ -17,6 +17,7 @@ __all__ = [
     "MESSAGE_EVENT",
     "AllowedWebhooks",
     "Batch",
+    "Clock",
     "Croncierge",
     "Feed",
     "FeedEvent",

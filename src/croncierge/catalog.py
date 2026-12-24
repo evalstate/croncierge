@@ -1,6 +1,7 @@
 """Operator-selected feeds. Listing the catalog never contacts an upstream."""
 
 import asyncio
+from dataclasses import replace
 
 from pydantic import BaseModel, ConfigDict
 
@@ -165,7 +166,7 @@ _CATALOG = {info.id: info for info in available_feeds()}
 def get_feed(name: str) -> Feed:
     """Return a built-in producer for create_server or a single external read."""
     if name == "fastmcp":
-        return fastmcp_releases
+        return replace(fastmcp_releases)
     if name not in _CATALOG:
         raise ValueError(
             f"Unknown feed: {name}. Run 'croncierge feeds' to list choices."

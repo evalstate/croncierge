@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing, asynccontextmanager
 from datetime import UTC, datetime
+from typing import Any
 
 from fastmcp import FastMCP
 from fastmcp_events import subscribe_events
 
-from .catalog import catalog_id
-from .definitions import Definition, FeedRegistry, Producer
+from .catalog import get_feed
+from .definitions import BUILTINS, CatalogConfig, Definition, FeedType, Producer
 from .events import FeedEvent, FeedEvents, producer_event
-from .feeds import MCPFeed, ProjectionError
+from .feeds import Feed, MCPFeed, ProjectionError
 from .log import BrokerLog
 from .runtime import Timer
 from .storage import Store
@@ -25,15 +26,57 @@ logger = logging.getLogger(__name__)
 
 class Broker:
     def __init__(
-        self, store: Store, registry: FeedRegistry, webhooks: AllowedWebhooks | None
+        self,
+        store: Store,
+        webhooks: AllowedWebhooks | None,
+        *,
+        feed_types: Sequence[FeedType[Any]],
+        catalog: bool,
     ):
         self.store = store
-        self.registry = registry
+        self.running = False
+        self.stopped = False
+        self.models = dict(BUILTINS)
+        if not catalog:
+            del self.models["catalog"]
+        self.custom: dict[str, FeedType[Any]] = {}
+        for item in feed_types:
+            if item.name in self.models or item.name in {"catalog", "installed"}:
+                raise ValueError(f"Duplicate or reserved feed type: {item.name}")
+            self.models[item.name] = item.config_model
+            self.custom[item.name] = item
+        self.installed: dict[str, Producer] = {}
         self.log = BrokerLog(store)
         self.webhooks = webhooks
         self.events = FeedEvents(log=self.log, webhooks=webhooks)
         self.timer = Timer(self._tick)
         self.sources_changed = asyncio.Event()
+
+    def producer(self, definition: Definition) -> Producer | None:
+        """Resolve only trusted sources configured on this server."""
+        if definition.type == "installed":
+            return self.installed.get(definition.name)
+        if definition.type == "catalog":
+            if "catalog" not in self.models:
+                raise ValueError("The server operator has disabled catalog feeds.")
+            return get_feed(CatalogConfig.model_validate(definition.config).source)
+        if definition.type in ("topic", "clock", "aggregate"):
+            return None
+        factory = self.custom.get(definition.type)
+        if factory is None:
+            raise ValueError(f"Unknown feed type {definition.type!r}.")
+        settings = factory.config_model.model_validate(
+            definition.config, extra="forbid"
+        )
+        source = factory.build(settings)
+        if not (
+            isinstance(source, MCPFeed) or isinstance(source, Feed) and source.polling
+        ):
+            raise TypeError("A feed type must build a polling Feed or an MCPFeed.")
+        return source
+
+    def accepts_messages(self, kind: str) -> bool:
+        return kind == "topic" or kind in self.custom and self.custom[kind].publishable
 
     def notify(self) -> None:
         """Wake each delivery mechanism only after events are committed."""
@@ -49,23 +92,19 @@ class Broker:
 
     @asynccontextmanager
     async def lifespan(self, server: FastMCP) -> AsyncGenerator[dict, None]:
-        installed = [
-            Definition(
-                name=name,
-                type="installed",
-                config={"source": key} if (key := catalog_id(source)) else {},
-            )
-            for name, source in self.registry.installed.items()
-        ]
         with self.store.own_timer():
-            await asyncio.to_thread(self.store.install, installed)
+            await asyncio.to_thread(self.store.install, [])
             self.sources_changed.set()
-            async with self.timer.lifespan(server), asyncio.TaskGroup() as tasks:
-                supervisor = tasks.create_task(self._supervise())
-                try:
-                    yield {}
-                finally:
-                    supervisor.cancel()
+            self.running, self.stopped = True, False
+            try:
+                async with self.timer.lifespan(server), asyncio.TaskGroup() as tasks:
+                    supervisor = tasks.create_task(self._supervise())
+                    try:
+                        yield {}
+                    finally:
+                        supervisor.cancel()
+            finally:
+                self.running, self.stopped = False, True
 
     async def _supervise(self) -> None:
         """Reconcile on configuration changes, outside any caller's auth context."""
@@ -94,7 +133,7 @@ class Broker:
                     if name in running:
                         continue
                     try:
-                        source = self.registry.producer(definition)
+                        source = self.producer(definition)
                     except Exception as error:  # noqa: BLE001 - isolate operator code
                         logger.error(
                             "Cannot load feed %s (%s)", name, type(error).__name__
