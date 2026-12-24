@@ -10,6 +10,7 @@ from collections.abc import Callable, Coroutine, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from hashlib import sha256
+from types import MappingProxyType
 from typing import Any
 
 from fastmcp import Client
@@ -46,11 +47,19 @@ class FeedUpdate(BaseModel):
 
 
 @dataclass(frozen=True)
+class NamedEvent:
+    """One logical event from a producer, before the broker adds routing data."""
+
+    name: str
+    payload: BaseModel
+
+
+@dataclass(frozen=True)
 class Batch:
     """One successful poll. Keys are stable identifiers in the upstream source."""
 
     cursor: str
-    events: Mapping[str, BaseModel] = field(default_factory=dict)
+    events: Mapping[str, BaseModel | NamedEvent] = field(default_factory=dict)
 
 
 Poll = Callable[[str | None], Coroutine[Any, Any, Batch | None]]
@@ -61,11 +70,39 @@ class _Source(ABC):
     """FastMCP owns the lifetime of a single producer for this name."""
 
     name: str
+    events: Mapping[str, type[BaseModel]] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         TypeAdapter(Topic).validate_python(self.name)
         if self.name in (MESSAGE_EVENT, "schedule.fired", FEED_EVENT):
             raise ValueError(f"Reserved feed name: {self.name}")
+        if self.events is not None:
+            if not self.events:
+                raise ValueError("Declare at least one event.")
+            for name, model in self.events.items():
+                TypeAdapter(Topic).validate_python(name)
+                if not inspect.isclass(model) or not issubclass(model, BaseModel):
+                    raise TypeError("Each event needs a Pydantic model.")
+            object.__setattr__(self, "events", MappingProxyType(dict(self.events)))
+
+    @property
+    def event_models(self) -> Mapping[str, type[BaseModel]]:
+        return self.events or {self.name: Message}
+
+    def named_event(self, item: BaseModel | NamedEvent) -> NamedEvent:
+        """Single-event feeds can return their payload directly."""
+        models = self.event_models
+        if isinstance(item, NamedEvent):
+            event = item
+        elif len(models) == 1:
+            event = NamedEvent(next(iter(models)), item)
+        else:
+            raise ValueError(f"Feed {self.name} must return a NamedEvent.")
+        if models.get(event.name) is not type(event.payload):
+            raise ValueError(f"Invalid event in feed {self.name}.")
+        if isinstance(event.payload, FeedUpdate) and event.payload.feed != self.name:
+            raise ValueError(f"Invalid source for feed {self.name}.")
+        return event
 
 
 @dataclass(frozen=True)
@@ -83,8 +120,14 @@ class Feed(_Source):
             or self.every <= 0
         ):
             raise ValueError("Feed interval must be positive and finite.")
+        if self.events is not None and self.model is not Message:
+            raise ValueError("Declare events or a single model, not both.")
         if not inspect.iscoroutinefunction(self.poll):
             raise TypeError("A feed needs an async poll function.")
+
+    @property
+    def event_models(self) -> Mapping[str, type[BaseModel]]:
+        return self.events or {self.name: self.model}
 
     @abstractmethod
     async def poll(self, cursor: str | None) -> Batch | None:
@@ -101,6 +144,8 @@ class Feed(_Source):
                 batch = await self._next_batch(source.position)
                 if batch is not None:
                     for key, data in batch.events.items():
+                        if isinstance(data, NamedEvent):
+                            data = data.payload
                         if isinstance(data, FeedUpdate):
                             data = update_type.model_validate(data.model_dump())
                         await events.emit(data, event_id=f"{self.name}:{key}")
@@ -124,10 +169,9 @@ class Feed(_Source):
         # Validate the whole batch before emitting even the first item. A feed
         # can only publish its declared type, never another source's events.
         for key, data in batch.events.items():
-            if not isinstance(key, str) or not key or type(data) is not self.model:
+            if not isinstance(key, str) or not key:
                 raise ValueError(f"Invalid event in feed {self.name}.")
-            if isinstance(data, FeedUpdate) and data.feed != self.name:
-                raise ValueError(f"Invalid source for feed {self.name}.")
+            self.named_event(data)
         return batch
 
 
@@ -140,14 +184,20 @@ class _FunctionFeed(Feed):
 
 
 def feed(
-    name: str, *, every: float, model: type[BaseModel] = Message
+    name: str,
+    *,
+    every: float,
+    model: type[BaseModel] = Message,
+    events: Mapping[str, type[BaseModel]] | None = None,
 ) -> Callable[[Poll], Feed]:
     """Check an upstream source every N seconds. Return None if unchanged."""
 
     def register(poll: Poll) -> Feed:
         if not inspect.iscoroutinefunction(poll):
             raise TypeError("A feed needs an async poll function.")
-        return _FunctionFeed(name=name, every=every, function=poll, model=model)
+        return _FunctionFeed(
+            name=name, every=every, function=poll, model=model, events=events
+        )
 
     return register
 
@@ -173,7 +223,7 @@ class MCPFeed(_Source):
             raise TypeError("MCPFeed.transform must be synchronous.")
 
     @abstractmethod
-    def transform(self, event: EventOccurrence) -> Message | None:
+    def transform(self, event: EventOccurrence) -> BaseModel | NamedEvent | None:
         """Select fields safe for this server. Return None to skip an event."""
 
     def install(self, events: EventsExtension) -> None:

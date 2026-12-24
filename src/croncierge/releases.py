@@ -18,7 +18,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from ._http import PublicFeed, snapshot
 from ._http import client as _client
-from .feeds import Batch
+from .feeds import Batch, NamedEvent
 
 RELEASE_EVENT = "fastmcp.released"
 
@@ -37,6 +37,12 @@ class Release(BaseModel):
         if level == "all" or self.kind == "major" or level == self.kind:
             return self
         return None
+
+
+class PackageRelease(Release):
+    """A new stable package version on PyPI."""
+
+    project: str
 
 
 class _Cursor(BaseModel):
@@ -149,6 +155,15 @@ def _parse_index(
 
 class FastMCPReleases(PublicFeed):
     """Seed on first use, then report new stable releases from PyPI."""
+
+    @property
+    def event_models(self):
+        return {"pypi.release": PackageRelease}
+
+    def named_event(self, item: BaseModel | NamedEvent) -> NamedEvent:
+        if type(item) is Release:
+            item = PackageRelease(project="fastmcp", **item.model_dump())
+        return super().named_event(item)
 
     async def poll(self, cursor: str | None) -> Batch | None:
         async with _client() as client:

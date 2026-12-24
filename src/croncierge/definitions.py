@@ -19,7 +19,7 @@ from pydantic import (
     model_validator,
 )
 
-from .catalog import available_feeds, get_feed
+from .catalog import available_feeds, catalog_id, get_feed
 from .feeds import Feed, MCPFeed
 from .models import Context, Note, Schedule, Topic
 
@@ -91,11 +91,9 @@ class FeedType(Generic[Settings]):
     name: str
     config_model: type[Settings]
     build: Callable[[Settings], Producer]
-    event_type: str
 
     def __post_init__(self) -> None:
         TypeAdapter(Topic).validate_python(self.name)
-        TypeAdapter(Topic).validate_python(self.event_type)
 
 
 class Definition(BaseModel):
@@ -184,7 +182,7 @@ class FeedRegistry:
             self.custom[item.name] = item
         self.installed: dict[str, Producer] = {}
         for source in feeds:
-            name = source.name
+            name = catalog_id(source) or source.name
             if name in self.installed:
                 raise ValueError(f"Duplicate feed name: {name}")
             self.installed[name] = source

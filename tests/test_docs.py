@@ -34,6 +34,7 @@ from croncierge import (
     create_server,
     get_feed,
 )
+from croncierge.feeds import FeedUpdate
 from croncierge.store import SQLiteBook
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -190,6 +191,7 @@ async def test_documented_catalog_event_matches_a_parsed_github_release(monkeypa
     changes = await source.read(baseline.cursor)
     assert changes is not None
     [(key, update)] = changes.events.items()
+    assert isinstance(update, FeedUpdate)
     assert documented.name == FEED_EVENT
     assert documented.event_id == f"{source.name}:{key}"
     assert documented.data == update.model_dump(mode="json")

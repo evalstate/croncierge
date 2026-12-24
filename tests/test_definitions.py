@@ -121,9 +121,7 @@ def test_registered_custom_type_builds_producer_from_validated_settings():
 
         return producer
 
-    registry = FeedRegistry(
-        feed_types=(FeedType("example", Settings, build, event_type="example.updated"),)
-    )
+    registry = FeedRegistry(feed_types=(FeedType("example", Settings, build),))
     definition = registry.create(
         "updates", type="example", config={"interval": 30}, now=NOW
     )
