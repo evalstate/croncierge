@@ -18,9 +18,11 @@ Use `major` for major releases only, `minor` for minor and major releases, or `a
 
 ## Run it in Dagster
 
-Choose this option if you want a run for each release, a record of its publication receipt, or a place to add a step such as checking project compatibility. The [sensor](dagster_feed.py) calls the same `poll` method. Dagster keeps the cursor and launches one job per new version. The job calls the ordinary MCP `publish` tool, so listeners subscribe to `message.published` on `fastmcp-releases`. This path sends all stable releases.
+Suppose PyPI lists a patch and a new minor version between checks. Dagster shows you two runs, one per version. If one announcement fails, you can retry just that run.
 
-Start a plain server in one terminal. Leave the built-in watcher off so only the sensor checks PyPI.
+The [sensor](dagster_feed.py) uses the same watcher as the built-in feed. `feed_sensor` gives Dagster the interval and a function to check for changes. `notice` selects which fields reach the agent. Each run calls the ordinary MCP `publish` tool, so listeners subscribe to `message.published` on `fastmcp-releases`. This path sends all stable releases.
+
+Use Python 3.11–3.14 for the Dagster integration. Start a plain server in one terminal. Leave the built-in watcher off so only the sensor checks PyPI.
 
 ```sh
 uv run --locked croncierge
@@ -50,18 +52,18 @@ uv run --locked --with 'dagster-dg-cli==1.13.35' --with 'dagster-webserver==1.13
 For a headless installation, use these two commands instead. The first enables the sensor once. The second runs the daemon in the foreground.
 
 ```sh
-uv run --locked --with 'dagster==1.13.35' \
+uv run --locked --isolated --extra dagster \
   dagster sensor start check_pypi -f feeds/fastmcp_releases/dagster_feed.py
-uv run --locked --with 'dagster==1.13.35' \
+uv run --locked --isolated --extra dagster \
   dagster-daemon run -f feeds/fastmcp_releases/dagster_feed.py
 ```
 
-The first tick records a baseline and creates no runs. On a new version, compare the `event_id` on the `publish_release` output with the subscriber’s `eventId`. They identify the same publication. The subscriber gets the version and PyPI URL in `data.context`.
+The first check records a baseline and creates no runs. On a new version, open the `publish_message` run and compare the `event_id` on its `publish` step with the subscriber’s `eventId`. They identify the same publication. The subscriber gets the version and PyPI URL in `data.context`.
 
 ### Try the full path without waiting for a release
 
 ```sh
-uv run --locked --isolated --with 'dagster==1.13.35' \
+uv run --locked --isolated --extra dagster \
   python -m pytest -q feeds/fastmcp_releases
 ```
 
