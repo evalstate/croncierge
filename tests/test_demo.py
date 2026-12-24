@@ -392,10 +392,10 @@ async def test_ctrl_c_cleans_up_only_the_viewer_schedules(tmp_path, monkeypatch)
     monkeypatch.delenv("CRONCIERGE_TOKEN", raising=False)
     delete = SQLiteStore.delete
 
-    def slow_delete(store, name):
+    def slow_delete(store, name, *, expected_id=None):
         # A real server may need longer than subprocess.run's SIGINT grace.
         time.sleep(0.35)
-        return delete(store, name)
+        return delete(store, name, expected_id=expected_id)
 
     monkeypatch.setattr(SQLiteStore, "delete", slow_delete)
     async with (
