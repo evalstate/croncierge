@@ -11,7 +11,7 @@ from fastmcp import Client
 from fastmcp_events import EventsClientExtension, list_events, subscribe_events
 from support import serve
 
-from croncierge import EVENT
+from croncierge import FEED_EVENT
 from croncierge.cli import main
 
 
@@ -78,9 +78,8 @@ async def test_cli_loads_webhook_settings_and_defaults_to_loopback(
         ) as host,
     ):
         events = {event.name: event for event in await list_events(host)}
-        assert set(events) == {EVENT, "message.published"}
-        for event in events.values():
-            assert set(event.delivery) == {"webhook", "push", "poll"}
+        assert set(events) == {FEED_EVENT}
+        assert set(events[FEED_EVENT].delivery) == {"webhook", "push", "poll"}
 
 
 async def test_http_worker_receives_the_callers_data_after_disconnect(
@@ -105,29 +104,42 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
         async with Client(
             endpoint, auth="operator", extensions=[EventsClientExtension()]
         ) as worker:
-            sub = subscribe_events(worker, EVENT, {"topic": "release"}, delivery="push")
+            sub = subscribe_events(
+                worker, FEED_EVENT, {"feeds": ["release"]}, delivery="push"
+            )
             async with aclosing(aiter(sub)) as stream, asyncio.TaskGroup() as tasks:
                 incoming = tasks.create_task(anext(stream))
                 while sub.cursor is None:
+                    assert not incoming.done()
                     await asyncio.sleep(0.01)
                 data = {
-                    "name": "Staging review",
                     "note": "Check the release report.",
-                    "topic": "release",
                     "context": {"build": 61, "regions": ["us", "eu"]},
                 }
                 async with Client(endpoint, auth="operator") as caller:
                     receipt = await caller.call_tool(
-                        "create_schedule", {**data, "when": "in 2s"}
+                        "create_feed",
+                        {
+                            "name": "release",
+                            "type": "clock",
+                            "config": {**data, "when": "in 2s"},
+                        },
                     )
-                    schedule = receipt.structured_content["schedule"]
                 assert not caller.is_connected()
                 assert not incoming.done()
                 event = await incoming
+                assert event.name == FEED_EVENT
                 assert event.data == {
-                    **data,
-                    "schedule_id": schedule["id"],
-                    "scheduled_for": schedule["next_at"],
+                    "feed": "release",
+                    "type": "clock.fired",
+                    "payload": {
+                        **data,
+                        "scheduled_for": receipt.structured_content["next_at"],
+                    },
                 }
-                assert event.event_id.startswith(schedule["id"] + ":")
-                assert not (await worker.call_tool("list_schedules", {})).data
+                completed = await worker.call_tool("get_feed", {"name": "release"})
+                assert completed.structured_content["status"] == "completed"
+                history = await worker.call_tool("list_events", {"feed": "release"})
+                assert [
+                    item["event_id"] for item in history.structured_content["events"]
+                ] == [event.event_id]

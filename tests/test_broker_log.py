@@ -8,7 +8,7 @@ import pytest
 from fastmcp import Client, FastMCP
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 
-from croncierge.definitions import FeedRegistry
+from croncierge.definitions import Definition
 from croncierge.events import FEED_EVENT, FeedEvent, FeedEvents
 from croncierge.log import BrokerLog
 from croncierge.messages import MESSAGE_EVENT
@@ -26,7 +26,7 @@ def connect(store):
 
 
 def topic(store, name, *, now, inbox=False, retention=None):
-    definition = FeedRegistry().create(name, inbox=inbox, retention=retention, now=now)
+    definition = Definition.create(name, inbox=inbox, retention=retention, now=now)
     return store.create(definition)
 
 
@@ -120,8 +120,8 @@ async def test_poll_resumes_after_reopen_across_deleted_and_expired_entries(tmp_
     [
         ("updates", "clock.fired", None, "Only direct topic messages"),
         ("updates", MESSAGE_EVENT, "forged", "Only direct topic messages"),
-        ("clock", MESSAGE_EVENT, None, "Publish requires an active topic feed"),
-        ("paused", MESSAGE_EVENT, None, "Publish requires an active topic feed"),
+        ("clock", MESSAGE_EVENT, None, "Publish requires an active, publishable feed"),
+        ("paused", MESSAGE_EVENT, None, "Publish requires an active, publishable feed"),
     ],
 )
 async def test_emit_rejects_ineligible_publications(
@@ -129,13 +129,12 @@ async def test_emit_rejects_ineligible_publications(
 ):
     now = datetime.now(UTC)
     store = SQLiteStore(tmp_path / "broker.db")
-    registry = FeedRegistry()
     topic(store, "updates", now=now)
     store.create(
-        registry.create("clock", type="clock", config={"when": "in 1h"}, now=now)
+        Definition.create("clock", type="clock", config={"when": "in 1h"}, now=now)
     )
     paused = topic(store, "paused", now=now)
-    store.replace(paused, registry.update(paused, paused=True, now=now))
+    store.replace(paused, paused.update(paused=True, now=now))
 
     client, _, events = connect(store)
     async with client:

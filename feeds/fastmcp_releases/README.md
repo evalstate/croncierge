@@ -12,6 +12,6 @@ uv run --locked croncierge --feed fastmcp
 
 Connect your agent to `http://127.0.0.1:8765/mcp` and ask it to subscribe.
 
-> Subscribe to `fastmcp.released` with `level="minor"`. When a new version arrives, compare it to the FastMCP version in my lockfile and show me the release link.
+> Subscribe to `feed.event` with `{"feeds":["fastmcp"],"kinds":["minor","major"]}`. When a new version arrives, compare it to the FastMCP version in my lockfile and show me the release link.
 
-Use `major` for major releases only, `minor` for minor and major releases, or `all` to include patches. The [event reference](../../docs/feeds.mdx#fastmcp-releases) shows the payload.
+Use `"kinds":["major"]` for major releases only. Omit `kinds` to include patches. The event’s `data.type` is `pypi.release`. Read the version, kind, project, publication time and URL from `data.payload`. See [FastMCP releases](../../docs/feeds.mdx#fastmcp-releases).

@@ -33,21 +33,23 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and use an
   <Step title="Subscribe to callbacks">
     Ask the agent to subscribe first so it can receive the callback when it fires.
 
-    > Subscribe to Croncierge’s `schedule.fired` event on the `meetings` topic. When a callback arrives, show me the note and check my calendar for conflicts in the next four hours.
+    > Subscribe to Croncierge’s `feed.event` with `{"feeds":["meeting-prep"]}`. When a callback arrives, show me the note and check my calendar for conflicts in the next four hours.
 
     Keep the subscribing session open for this exercise.
   </Step>
   <Step title="Book a callback">
-    Once the agent confirms the subscription, ask it to create a one-time schedule.
+    Once the agent confirms the subscription, ask it to create a clock feed.
 
-    > Book a callback in one minute on `meetings` with the note “I need 30 minutes to prepare for the design review.” Show me the schedule ID.
+    > Create a clock feed called `meeting-prep` with `when="in 1m"` and the note “I need 30 minutes to prepare for the design review.” Show me the deadline.
 
-    You get a schedule ID now. In a minute, the agent receives the note and can check for conflicts if it has calendar access. Compare the schedule ID in the event with the one on the receipt.
+    The receipt includes `next_at`. In a minute, the agent receives the note and can check for conflicts if it has calendar access. Compare `data.payload.scheduled_for` in the event with the deadline on the receipt.
   </Step>
 </Steps>
 
 ## Use two agents
 
-With the HTTP server still running, connect a second agent to the same URL and ask it to book another callback on `meetings`. Once that agent has the receipt, close it. The first agent’s subscription remains open and receives the event.
+Repeat the exercise with a new feed name. Have one agent subscribe first and a second agent create the clock on the same HTTP server. Close the creator once it has the receipt. The listener stays connected and receives the callback.
 
-Try a [topic message](/subscriptions#receive-a-message) next. A sending agent can publish as soon as it finishes a task. If your host only supports tools, you can still manage schedules and send messages. You can [watch a callback arrive](/inspect) with the included FastMCP worker.
+For an agent that finishes its work early, try a [direct message](/subscriptions#receive-a-message). For an agent that might be offline, create the feed with `inbox: true` and ask it to read `list_events` when it returns.
+
+If your host only supports tools, you can still manage feeds and read their history. To watch a real push subscription, [open the event viewer](/inspect).

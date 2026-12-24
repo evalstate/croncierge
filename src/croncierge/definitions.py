@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Generic, TypeVar
@@ -19,7 +19,7 @@ from pydantic import (
     model_validator,
 )
 
-from .catalog import available_feeds, catalog_id, get_feed
+from .catalog import available_feeds, get_feed
 from .feeds import Feed, MCPFeed
 from .models import Context, Note, Schedule, Topic
 
@@ -91,9 +91,26 @@ class FeedType(Generic[Settings]):
     name: str
     config_model: type[Settings]
     build: Callable[[Settings], Producer]
+    publishable: bool = False
 
     def __post_init__(self) -> None:
         TypeAdapter(Topic).validate_python(self.name)
+
+
+ConfigModels = Mapping[str, type[BaseModel]]
+BUILTINS: ConfigModels = {
+    "topic": TopicConfig,
+    "clock": ClockConfig,
+    "aggregate": AggregateConfig,
+    "catalog": CatalogConfig,
+}
+
+
+def _settings(models: ConfigModels, kind: str, config: dict[str, Any]) -> BaseModel:
+    model = models.get(kind)
+    if model is None:
+        raise ValueError(f"Unknown feed type {kind!r}. Call list_feed_types.")
+    return model.model_validate(config, extra="forbid")
 
 
 class Definition(BaseModel):
@@ -106,6 +123,7 @@ class Definition(BaseModel):
     name: Topic
     type: Topic
     config: dict[str, JsonValue]
+    publishable: bool = Field(default_factory=lambda data: data.get("type") == "topic")
     inbox: bool = False
     retention: Retention | None = DEFAULT_RETENTION
     paused: bool = False
@@ -136,10 +154,6 @@ class Definition(BaseModel):
         return AggregateConfig.model_validate(self.config).sources
 
     @property
-    def publishable(self) -> bool:
-        return self.type == "topic"
-
-    @property
     def lifetime(self) -> timedelta | None:
         if self.retention is None:
             return None
@@ -157,62 +171,29 @@ class Definition(BaseModel):
             }
         )
 
-
-class FeedRegistry:
-    """The complete set of types and fixed producers available to one server."""
-
-    def __init__(
-        self,
-        *,
-        feed_types: Sequence[FeedType[Any]] = (),
-        feeds: Sequence[Producer] = (),
-        catalog: bool = True,
-    ) -> None:
-        self.models: dict[str, type[BaseModel]] = {
-            "topic": TopicConfig,
-            "clock": ClockConfig,
-            "aggregate": AggregateConfig,
-        }
-        if catalog:
-            self.models["catalog"] = CatalogConfig
-        self.custom: dict[str, FeedType[Any]] = {}
-        for item in feed_types:
-            if item.name in self.models or item.name in {"installed", "catalog"}:
-                raise ValueError(f"Duplicate or reserved feed type: {item.name}")
-            self.models[item.name] = item.config_model
-            self.custom[item.name] = item
-        self.installed: dict[str, Producer] = {}
-        for source in feeds:
-            name = catalog_id(source) or source.name
-            if name in self.installed:
-                raise ValueError(f"Duplicate feed name: {name}")
-            self.installed[name] = source
-
-    def _settings(self, kind: str, config: dict[str, Any]) -> BaseModel:
-        model = self.models.get(kind)
-        if model is None:
-            raise ValueError(f"Unknown feed type {kind!r}. Call list_feed_types.")
-        return model.model_validate(config, extra="forbid")
-
+    @classmethod
     def create(
-        self,
+        cls,
         name: str,
         *,
         type: str = "topic",
         config: dict[str, Any] | None = None,
         inbox: bool = False,
+        publishable: bool | None = None,
         retention: str | None = None,
         now: datetime,
+        models: ConfigModels = BUILTINS,
     ) -> Definition:
-        settings = self._settings(type, config or {})
+        settings = _settings(models, type, {} if config is None else config)
         clock = None
         if type == "clock":
             clock = Schedule.create(name, now=now, **settings.model_dump())
-        return Definition(
+        return cls(
             name=name,
             type=type,
             config=settings.model_dump(mode="json"),
             inbox=inbox,
+            publishable=type == "topic" if publishable is None else publishable,
             clock=clock,
             retention=retention
             if inbox or retention is not None
@@ -221,45 +202,43 @@ class FeedRegistry:
 
     def update(
         self,
-        current: Definition,
         *,
         config: dict[str, Any] | None = None,
         paused: bool | None = None,
         snooze_until: str | None = None,
         retention: str | None = None,
         now: datetime,
+        models: ConfigModels = BUILTINS,
     ) -> Definition:
         if all(v is None for v in (config, paused, snooze_until, retention)):
             raise ValueError("Supply config, paused, snooze_until or retention.")
-        if current.completed_at:
+        if self.completed_at:
             raise ValueError("This clock has completed. Create a new feed.")
-        if current.type == "installed" and config is not None:
+        if self.type == "installed" and config is not None:
             raise ValueError("The server operator configures this feed.")
-        if snooze_until is not None and current.clock is None:
+        if snooze_until is not None and self.clock is None:
             raise ValueError("Only clock feeds support snoozing.")
 
         # Reject work started before a pause/resume or a config change, even
         # when the new settings happen to match the old ones again.
-        changes: dict[str, Any] = {"revision": current.revision + 1}
+        changes: dict[str, Any] = {"revision": self.revision + 1}
         if retention is not None:
             changes["retention"] = retention
         if paused is not None:
             changes["paused"] = paused
-        clock = current.clock
+        clock = self.clock
         if config is not None:
-            settings = self._settings(current.type, current.config | config)
+            settings = _settings(models, self.type, self.config | config)
             values = settings.model_dump(mode="json")
             changes["config"] = values
             if clock and isinstance(settings, ClockConfig):
                 if any(
-                    values[k] != current.config.get(k)
+                    values[k] != self.config.get(k)
                     for k in ("when", "start", "until", "timezone")
                 ):
-                    clock = Schedule.create(
-                        current.name, now=now, **settings.model_dump()
-                    )
+                    clock = Schedule.create(self.name, now=now, **settings.model_dump())
                     paused = (
-                        current.paused
+                        self.paused
                         if paused is None and snooze_until is None
                         else paused
                     )
@@ -271,20 +250,4 @@ class FeedRegistry:
             if paused is not None or snooze_until is not None:
                 clock = clock.update(now=now, paused=paused, snooze_until=snooze_until)
             changes.update(clock=clock, paused=clock.paused)
-        return Definition.model_validate(current.model_dump() | changes)
-
-    def producer(self, definition: Definition) -> Producer | None:
-        """Construct a producer using trusted Python installed by the operator."""
-        if definition.type == "installed":
-            return self.installed.get(definition.name)
-        if definition.type == "catalog":
-            if "catalog" not in self.models:
-                raise ValueError("The server operator has disabled catalog feeds.")
-            return get_feed(CatalogConfig.model_validate(definition.config).source)
-        if definition.type in ("topic", "clock", "aggregate"):
-            return None
-        settings = self._settings(definition.type, definition.config)
-        producer = self.custom[definition.type].build(settings)
-        if not isinstance(producer, (Feed, MCPFeed)):
-            raise TypeError("A feed type must build a Feed or MCPFeed.")
-        return producer
+        return Definition.model_validate(self.model_dump() | changes)

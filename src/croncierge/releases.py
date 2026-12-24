@@ -20,23 +20,14 @@ from ._http import PublicFeed, snapshot
 from ._http import client as _client
 from .feeds import Batch, NamedEvent
 
-RELEASE_EVENT = "fastmcp.released"
-
 
 class Release(BaseModel):
-    """FastMCP is available on PyPI. Choose major, minor (includes major), or all stable releases."""
+    """A new stable release is available on PyPI."""
 
     version: str
     kind: Literal["major", "minor", "patch"]
     url: str
     published_at: AwareDatetime
-
-    def for_subscription(
-        self, level: Literal["major", "minor", "all"] = "all"
-    ) -> Release | None:
-        if level == "all" or self.kind == "major" or level == self.kind:
-            return self
-        return None
 
 
 class PackageRelease(Release):
@@ -170,4 +161,4 @@ class FastMCPReleases(PublicFeed):
             return await poll_releases(cursor, client)
 
 
-fastmcp_releases = FastMCPReleases(RELEASE_EVENT, every=300, model=Release)
+fastmcp_releases = FastMCPReleases("fastmcp", every=300, model=Release)

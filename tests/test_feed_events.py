@@ -15,8 +15,8 @@ from fastmcp_events import (
 from mcp.shared.exceptions import MCPError
 from pydantic import BaseModel
 
-from croncierge import NamedEvent
-from croncierge.definitions import FeedRegistry, FeedType
+from croncierge import Croncierge, Feed, NamedEvent, get_feed
+from croncierge.definitions import Definition
 from croncierge.events import (
     FEED_EVENT,
     FeedEvent,
@@ -24,7 +24,7 @@ from croncierge.events import (
     event_schema,
     producer_event,
 )
-from croncierge.feeds import Batch, Feed, FeedUpdate, feed
+from croncierge.feeds import Batch, FeedUpdate, feed
 from croncierge.releases import Release
 
 NOW = datetime(2026, 12, 22, tzinfo=UTC)
@@ -168,11 +168,11 @@ async def test_live_push_can_subscribe_before_a_feed_exists(connection):
 def test_payload_discovery_uses_definition_event_type(
     definition_type, config, payload_type
 ):
-    registry = FeedRegistry()
-    definition = registry.create(
+    definition = Definition.create(
         "updates", type=definition_type, config=config, now=NOW
     )
-    schemas = event_schema(registry, definition)
+    source = get_feed(config["source"]) if definition_type == "catalog" else None
+    schemas = event_schema(definition, source)
     assert set(schemas) == {payload_type}
     assert schemas[payload_type]["type"] == "object"
     assert schemas[payload_type]["properties"]
@@ -200,13 +200,15 @@ def build_custom(settings: CustomSettings):
 
 
 def test_payload_discovery_uses_exact_custom_model_schema():
-    registry = FeedRegistry(
-        feed_types=(FeedType("example", CustomSettings, build_custom),)
+    definition = Definition.create(
+        "custom",
+        type="example",
+        config={"interval": 10},
+        now=NOW,
+        models={"example": CustomSettings},
     )
-    definition = registry.create(
-        "custom", type="example", config={"interval": 10}, now=NOW
-    )
-    assert event_schema(registry, definition) == {
+    source = build_custom(CustomSettings(interval=10))
+    assert event_schema(definition, source) == {
         "example.changed": CustomPayload.model_json_schema()
     }
 
@@ -258,12 +260,10 @@ async def test_event_discovery_describes_subscription_argument_bounds(connection
 def test_catalog_release_producers_normalize_to_same_typed_payload(
     catalog_source, project, item
 ):
-    registry = FeedRegistry()
-    definition = registry.create(
+    definition = Definition.create(
         "releases", type="catalog", config={"source": catalog_source}, now=NOW
     )
-    source = registry.producer(definition)
-    assert source is not None
+    source = get_feed(catalog_source)
     event = producer_event(definition, source, item)
     assert event.feed == "releases"
     assert event.type == "pypi.release"
@@ -277,12 +277,10 @@ def test_catalog_release_producers_normalize_to_same_typed_payload(
 
 
 def test_catalog_producer_rejects_payload_from_a_different_model():
-    registry = FeedRegistry()
-    definition = registry.create(
+    definition = Definition.create(
         "releases", type="catalog", config={"source": "fastmcp"}, now=NOW
     )
-    source = registry.producer(definition)
-    assert source is not None
+    source = get_feed("fastmcp")
     with pytest.raises(ValueError, match="Invalid event in feed"):
         producer_event(definition, source, CustomPayload(count=1, label="x"))
 
@@ -318,18 +316,18 @@ def build_repository(settings: CustomSettings):
 
 
 async def test_poll_and_push_filter_named_types_from_the_same_producer(connection):
-    registry = FeedRegistry(
-        feed_types=(FeedType("repository", CustomSettings, build_repository),)
+    definition = Definition.create(
+        "repo",
+        type="repository",
+        config={"interval": 10},
+        now=NOW,
+        models={"repository": CustomSettings},
     )
-    definition = registry.create(
-        "repo", type="repository", config={"interval": 10}, now=NOW
-    )
-    assert event_schema(registry, definition) == {
+    source = build_repository(CustomSettings(interval=10))
+    assert event_schema(definition, source) == {
         "github.release": Release.model_json_schema(mode="serialization"),
         "github.issue": Issue.model_json_schema(mode="serialization"),
     }
-    source = registry.producer(definition)
-    assert isinstance(source, Feed)
     batch = await source.read(None)
     assert batch is not None
 
@@ -421,3 +419,39 @@ async def test_bad_item_prevents_read_returning_any_of_its_batch(invalid):
 
     with pytest.raises(ValueError):
         await source.read(None)
+
+
+async def test_aggregate_discloses_schema_collision_while_sources_keep_exact_schemas(
+    tmp_path,
+):
+    @feed("issues", every=60, events={"github.changed": Issue}, publishable=True)
+    async def issues(cursor):
+        return None
+
+    @feed("releases", every=60, events={"github.changed": Release}, publishable=True)
+    async def releases(cursor):
+        return None
+
+    combined = Feed("combined", sources=[issues, releases], publishable=True)
+    server = Croncierge(tmp_path / "broker.db", feeds=[issues, releases, combined])
+    async with Client(server) as client:
+        for name, model in (("issues", Issue), ("releases", Release)):
+            result = await client.call_tool("get_feed", {"name": name})
+            data = result.structured_content
+            assert data is not None and data["publishable"]
+            assert set(data["events"]) == {"github.changed", "message.published"}
+            assert data["events"]["github.changed"] == model.model_json_schema(
+                mode="serialization"
+            )
+
+        result = await client.call_tool("get_feed", {"name": "combined"})
+        data = result.structured_content
+        assert data is not None and data["publishable"]
+        assert set(data["events"]) == {"github.changed", "message.published"}
+        assert (
+            data["events"]["message.published"]["properties"]["message"]["type"]
+            == "string"
+        )
+        ambiguous = data["events"]["github.changed"]
+        assert ambiguous["type"] == "object" and "properties" not in ambiguous
+        assert "source" in ambiguous["description"]
