@@ -45,11 +45,9 @@ In this example, `published_at` is the first eligible file’s upload time. The 
 
 ## Run the watcher in Dagster
 
-If the same check discovers two releases, you may want to inspect one or retry a failed announcement independently. [Dagster](https://dagster.io/docs/guides/automate/sensors) keeps a history of each attempt. Its sensor checks PyPI and remembers which versions it has seen. Each new version starts a separate run.
+If one check discovers two releases, Dagster gives you two runs. You can inspect or retry either announcement independently. [Try a check now](/dagster) with `uv run --locked croncierge dev dagster`. The walkthrough opens a local Dagster project and a live MCP listener.
 
-Start a plain Croncierge server and follow the [local Dagster instructions](https://github.com/jlowin/croncierge/tree/main/feeds/fastmcp_releases#run-it-in-dagster). Each run calls `publish` over MCP. Subscribe to `message.published` with `{"topic":"fastmcp-releases"}`. Compare the publication ID in Dagster with the event ID your client received.
-
-Any polling feed that returns `Message` objects works with `feed_sensor(my_feed)`. For a typed feed, [choose the fields to share](https://github.com/jlowin/croncierge/blob/main/feeds/fastmcp_releases/dagster_feed.py) with `transform=`. Only the publisher needs Dagster.
+You can run any polling feed that returns `Message` objects with [`feed_sensor(my_feed)`](/dagster#run-your-own-feed). Only the publisher needs Dagster.
 
 ## Write a feed
 

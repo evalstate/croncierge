@@ -33,7 +33,7 @@ The [feed adapter](src/croncierge/dagster.py) ships with Croncierge. Only publis
 uv run --locked --isolated --extra dagster python -m pytest -q feeds/fastmcp_releases
 ```
 
-The tests use a local broker and a controlled PyPI index. See the [release watcher](feeds/fastmcp_releases/) to run a sensor against PyPI.
+The tests use a local broker and a controlled PyPI index. Run `uv run --locked croncierge dev dagster` to try the [Dagster walkthrough](docs/dagster.mdx) against the public index. Add `--no-open` to print the asset URL without opening a browser.
 
 ## Release to PyPI
 
