@@ -11,7 +11,6 @@ from ._http import client as _client
 from .feeds import FEED_EVENT, Batch, Feed, FeedUpdate, MCPFeed, NamedEvent
 from .models import Topic
 from .releases import (
-    RELEASE_EVENT,
     FastMCPReleases,
     PackageRelease,
     Release,
@@ -257,7 +256,7 @@ class _CatalogFeed(PublicFeed):
 
 def catalog_id(source: Feed | MCPFeed) -> str | None:
     """Identify built-ins by implementation, never by a user-provided name alone."""
-    if isinstance(source, FastMCPReleases) and source.name == RELEASE_EVENT:
+    if isinstance(source, FastMCPReleases):
         return "fastmcp"
     if isinstance(source, _CatalogFeed):
         return source.name

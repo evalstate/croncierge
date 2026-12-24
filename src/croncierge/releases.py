@@ -20,8 +20,6 @@ from ._http import PublicFeed, snapshot
 from ._http import client as _client
 from .feeds import Batch, NamedEvent
 
-RELEASE_EVENT = "fastmcp.released"
-
 
 class Release(BaseModel):
     """A new stable release is available on PyPI."""
@@ -163,4 +161,4 @@ class FastMCPReleases(PublicFeed):
             return await poll_releases(cursor, client)
 
 
-fastmcp_releases = FastMCPReleases(RELEASE_EVENT, every=300, model=Release)
+fastmcp_releases = FastMCPReleases("fastmcp", every=300, model=Release)

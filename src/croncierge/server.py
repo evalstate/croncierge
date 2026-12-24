@@ -18,7 +18,7 @@ from .broker import Broker
 from .catalog import catalog_id
 from .definitions import DEFAULT_RETENTION, Definition, FeedType, Producer, Retention
 from .events import FEED_EVENT, event_schema
-from .feeds import Clock, Feed, FeedActions, MCPFeed, _Source
+from .feeds import Clock, Feed, FeedActions, MCPFeed
 from .messages import Text
 from .models import Context, Topic
 from .runtime import commit
@@ -138,17 +138,11 @@ def _details(
     )
 
 
-def _name(feed: _Source) -> str:
-    if isinstance(feed, (Feed, MCPFeed)):
-        return catalog_id(feed) or feed.name
-    return feed.name
-
-
 def _declare(
     feed: Producer | Clock, previous: Definition | None, now: datetime
 ) -> Definition:
     """Resolve a Python declaration once. Reopening a clock must not reset its deadline."""
-    name = _name(feed)
+    name = feed.name
     if isinstance(feed, Clock):
         if previous is not None and previous.type == "clock":
             if previous.inbox != feed.inbox:
@@ -170,7 +164,7 @@ def _declare(
             if feed.sources is None
             else {
                 "sources": [
-                    item if isinstance(item, str) else _name(item)
+                    item if isinstance(item, str) else item.name
                     for item in feed.sources
                 ]
             }
@@ -259,7 +253,7 @@ class Croncierge(FastMCP):
 
     def _attach(self, feeds: Sequence[Producer | Clock]) -> None:
         broker = self._broker
-        names = {_name(feed) for feed in feeds}
+        names = {feed.name for feed in feeds}
         if len(names) != len(feeds) or names.intersection(broker.installed):
             raise ValueError("Duplicate feed name.")
         for feed in feeds:
@@ -281,7 +275,7 @@ class Croncierge(FastMCP):
                 else {}
             )
             now = datetime.now(UTC)
-            definitions = [_declare(f, previous.get(_name(f)), now) for f in feeds]
+            definitions = [_declare(f, previous.get(f.name), now) for f in feeds]
             for feed, definition in zip(feeds, definitions, strict=True):
                 if isinstance(feed, (Feed, MCPFeed)) and definition.type == "installed":
                     event_schema(definition, feed)

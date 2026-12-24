@@ -46,6 +46,7 @@ def test_catalog_lists_available_sources_and_stable_subscription_arguments():
     assert len(catalog) == len(result)
     assert CATALOG_SAMPLE <= catalog.keys()
     for info in result:
+        assert get_feed(info.id).name == info.id
         assert info.description.strip()
         assert info.every_seconds > 0
         assert info.kinds
