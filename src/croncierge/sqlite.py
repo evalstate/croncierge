@@ -43,7 +43,16 @@ def _lookup(
         "SELECT id,body FROM feeds WHERE name=? AND state!='invalid'", (name,)
     ).fetchone()
     if row is None:
-        raise ValueError(f"Feed {name!r} not found.")
+        alias = db.execute(
+            "SELECT name FROM feeds WHERE catalog=? AND state!='invalid'", (name,)
+        ).fetchone()
+        if alias:
+            raise ValueError(
+                f"Source {name!r} is configured as {alias[0]!r}. Use that feed name."
+            )
+        raise ValueError(
+            f"Feed {name!r} not found. Call list_feeds for existing names."
+        )
     if expected_id is not None and expected_id != row[0]:
         raise ValueError(f"Feed {name!r} has been replaced. Get the new feed first.")
     return _parse(name, *row)
@@ -71,8 +80,17 @@ def _save(db: sqlite3.Connection, feed: Definition, *, new: bool = False) -> Non
                 fields,
             )
     except sqlite3.IntegrityError:
+        if catalog is not None:
+            existing = db.execute(
+                "SELECT name FROM feeds WHERE catalog=?", (catalog,)
+            ).fetchone()
+            if existing:
+                raise ValueError(
+                    f"Catalog source {catalog!r} already has a feed named "
+                    f"{existing[0]!r}. Call get_feed for its subscription."
+                ) from None
         raise ValueError(
-            "A feed with that name or catalog source already exists."
+            f"Feed {feed.name!r} already exists. Call get_feed or choose a different name."
         ) from None
 
 

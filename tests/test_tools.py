@@ -39,6 +39,7 @@ async def listing(client, **filters):
 async def test_standalone_tool_surface(client):
     tools = {tool.name: tool for tool in await client.list_tools()}
     assert set(tools) == {
+        "list_catalog",
         "list_feed_types",
         "list_feeds",
         "get_feed",
@@ -49,12 +50,19 @@ async def test_standalone_tool_surface(client):
         "list_events",
         "delete_event",
     }
-    for name in ("list_feed_types", "list_feeds", "get_feed", "list_events"):
+    for name in (
+        "list_catalog",
+        "list_feed_types",
+        "list_feeds",
+        "get_feed",
+        "list_events",
+    ):
         assert tools[name].annotations.read_only_hint
     for name in ("delete_feed", "delete_event"):
         assert tools[name].annotations.destructive_hint
         assert tools[name].annotations.idempotent_hint
     for name, fields in {
+        "list_catalog": {"query"},
         "create_feed": {"name", "type", "config", "inbox", "retention", "preview"},
         "update_feed": {"name", "config", "paused", "snooze_until", "retention"},
         "list_feeds": {"type", "status", "inbox", "limit", "offset"},

@@ -5,15 +5,23 @@ description: "Follow a release, a service incident, or a published earthquake re
 
 A catalog feed checks one public source and emits an event when it sees a change. For example, a uv release feed can wake your agent when a new version ships so it can compare the release notes with your project’s pinned version.
 
-## Enable sources
+## Find a source
 
-On a fresh server, all catalog sources start off. To enable one from your agent, ask it to call [`list_feed_types`](/reference/tools#list_feed_types) and look at the allowed values of `catalog` → `source`. Then call [`create_feed`](/reference/tools#create_feed).
+Ask your agent to look up a source before it creates a feed.
+
+> Use Croncierge to follow new releases of uv on GitHub. If a feed already follows that repository, use it. Otherwise create one named `uv`. When a release arrives, compare the release notes with the version pinned in this project.
+
+The agent can call [`list_catalog`](/reference/tools#list_catalog) with `{"query":"astral-sh/uv"}`. This searches locally. The **source** is `github/astral-sh/uv`. The **feed** is the name people on this server use to follow it.
+
+If the result already has a feed, pass its name to `get_feed` for the exact subscription. On a fresh server, `feed` is null. Start the source with [`create_feed`](/reference/tools#create_feed).
 
 ```json create_feed
 {"name":"uv","type":"catalog","config":{"source":"github/astral-sh/uv"}}
 ```
 
-Your server now checks GitHub once every 20 minutes. The first successful check records existing releases quietly. Subsequent checks run even when no one is listening. Ten subscribers share the same check. A source can run only once on this server. Use [`list_feeds`](/reference/tools#list_feeds) to see what’s already running.
+Your server now checks GitHub every 20 minutes. The first successful check records existing releases quietly. Subsequent checks run even when no one is listening. Ten subscribers share that one check.
+
+Call [`get_feed`](/reference/tools#get_feed) with `{"name":"uv"}` to see the latest check. An `active` feed can be `retrying` after an upstream error. Once `check.status` is `ok`, `check.last_success_at` tells you when the source was last checked successfully.
 
 <Accordion title="Choose sources at server startup">
   In a [checkout](/hosting#start-a-server), run `uv run --locked croncierge feeds` to browse the sources offline. Use the IDs directly at startup to install feeds with those names.

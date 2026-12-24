@@ -76,7 +76,12 @@ class CatalogConfig(BaseModel):
     @field_validator("source")
     @classmethod
     def known_source(cls, source: str) -> str:
-        get_feed(source)
+        try:
+            get_feed(source)
+        except ValueError:
+            raise ValueError(
+                f"Unknown catalog source {source!r}. Call list_catalog to find a source ID."
+            ) from None
         return source
 
 

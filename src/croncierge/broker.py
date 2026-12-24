@@ -16,7 +16,7 @@ from fastmcp_events import subscribe_events
 from .catalog import get_feed
 from .definitions import BUILTINS, CatalogConfig, Definition, FeedType, Producer
 from .events import FeedEvent, FeedEvents, event_schema, producer_event
-from .feeds import Feed, MCPFeed, ProjectionError
+from .feeds import Feed, FeedCheck, MCPFeed, ProjectionError
 from .log import BrokerLog
 from .runtime import Timer, commit
 from .storage import Store
@@ -59,6 +59,7 @@ class Broker:
         self.events = FeedEvents(log=self.log, webhooks=webhooks)
         self.timer = Timer(self._tick)
         self.sources_changed = asyncio.Event()
+        self.checks: dict[tuple[str, int], FeedCheck] = {}
         # A replacement factory can reject saved settings even if its Pydantic
         # model hasn't changed. Check before serving tools, outside write locks.
         self._unavailable: dict[str, dict[str, Any]] = {}
@@ -152,6 +153,7 @@ class Broker:
                         supervisor.cancel()
             finally:
                 self.running, self.stopped = False, True
+                self.checks.clear()
 
     async def _supervise(self) -> None:
         """Reconcile on configuration changes, outside any caller's auth context."""
@@ -177,6 +179,7 @@ class Broker:
                 for name, (old, task) in list(running.items()):
                     if old != desired.get(name) or task.done():
                         task.cancel()
+                        self.checks.pop((old.id, old.revision), None)
                         del running[name]
                 for name, definition in desired.items():
                     if name in running:
@@ -200,6 +203,9 @@ class Broker:
                     )
 
     async def _run(self, feed: Definition, source: Producer) -> None:
+        check = FeedCheck()
+        if isinstance(source, Feed):
+            self.checks[feed.id, feed.revision] = check
         delay = 1
         while True:
             try:
@@ -208,7 +214,7 @@ class Broker:
                     await self._relay(feed, source, cursor)
                     return
                 while True:
-                    batch = await source._next_batch(cursor)
+                    batch = await source._next_batch(cursor, check=check)
                     if batch is not None:
                         items = {
                             key: producer_event(feed, source, data)
@@ -217,9 +223,12 @@ class Broker:
                         if not await self._save(feed, items, cursor, batch.cursor):
                             return
                         cursor = batch.cursor
+                    check.last_success_at = datetime.now(UTC)
+                    check.status = "ok"
                     delay = 1
                     await asyncio.sleep(source.every)
             except Exception as error:  # noqa: BLE001 - retry independent sources
+                check.status = "retrying"
                 # Producer failures can include private upstream content.
                 reason = (
                     str(error)

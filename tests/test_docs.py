@@ -67,6 +67,9 @@ async def test_tool_reference_examples_work_through_mcp(tmp_path):
     tools = dict(arguments("reference/tools.mdx"))
     async with Client(create_server(tmp_path / "demo.db")) as client:
         assert set(tools) == {tool.name for tool in await client.list_tools()}
+        catalog = await client.call_tool("list_catalog", tools["list_catalog"])
+        [source] = catalog.structured_content["result"]
+        assert source["source"] == "fastmcp" and source["feed"] is None
         types = await client.call_tool("list_feed_types", tools["list_feed_types"])
         assert "clock" in {item["type"] for item in types.structured_content["result"]}
         created = await client.call_tool("create_feed", tools["create_feed"])

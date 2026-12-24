@@ -4,9 +4,19 @@ sidebarTitle: "Tools"
 description: "Create a feed, control what it produces, publish a message, and read retained events."
 ---
 
-All nine tools operate on the same shared server. A feed has a unique name, such as `review` or `releases/uv`. Pass that name to manage it. To receive its events as they arrive, [subscribe to `feed.event`](/subscriptions) through your MCP host.
+All clients share the feeds on this server. Use [list_feeds](#list_feeds) to find one that’s already running, [list_catalog](#list_catalog) to find a public source, or [list_feed_types](#list_feed_types) to inspect the configurations the server accepts. To receive events as they arrive, [subscribe to `feed.event`](/subscriptions) through your MCP host.
 
 The examples show MCP tool arguments. In FastMCP, call `await client.call_tool(name, arguments)`. Read an object from `structured_content` or a list or boolean from `structured_content["result"]`.
+
+## list_catalog
+
+Search the [catalog](/catalog) without contacting any upstream service. Omit `query` to browse all sources. The search matches part of a source ID, description or configured feed name, ignoring case.
+
+```json list_catalog
+{"query": "fastmcp"}
+```
+
+Each result gives the source ID, description, check interval in seconds, and event kinds. When `feed` is set, use that name with [get_feed](#get_feed) and check its `status`. When `feed` is null, use `source` in a new catalog feed’s configuration. Servers started with `--no-catalog` omit this tool.
 
 ## list_feed_types
 
@@ -70,6 +80,8 @@ Inspect a single feed, including the [payload schemas](/reference/event) and the
 ```json get_feed
 {"name": "review"}
 ```
+
+For a running polling feed, `check.status` is `pending` during its first check, `ok` after success, or `retrying` after failure. `check.last_success_at` is null until a check succeeds. A successful check can produce zero events. This diagnostic resets when the producer restarts. Its saved position persists.
 
 ## update_feed
 
