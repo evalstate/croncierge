@@ -35,6 +35,10 @@ def publisher() -> Client:
     if not url or not token or not token.strip():
         raise ValueError("Set both CRONCIERGE_FEED_URL and CRONCIERGE_FEED_TOKEN.")
     target = urlsplit(url)
+    # The local preview starts a private broker on a fresh port. Keep the
+    # cleartext exception to its literal loopback address and exact MCP path.
+    if target.port and url == f"http://127.0.0.1:{target.port}/mcp":
+        return Client(url, auth=token)
     if (
         target.scheme != "https"
         or not target.hostname
@@ -103,6 +107,10 @@ def feed_sensor(
         name=name or "watch_" + re.sub(r"[^a-zA-Z0-9_]", "_", feed.name),
         job=publish_message,
         minimum_interval_seconds=math.ceil(feed.every),
+        description=(
+            f"Check {feed.name} and publish one MCP message per new item. "
+            "Open a run to inspect its publication receipt or retry a failed message."
+        ),
     )
     def evaluate(context: dg.SensorEvaluationContext):
         batch = asyncio.run(feed.read(context.cursor))
@@ -126,6 +134,15 @@ def feed_sensor(
                         "croncierge/topic": message.topic,
                     },
                 )
+            )
+        if not requests:
+            reason = (
+                f"Saved the initial baseline for {feed.name}. Watching for new items."
+                if context.cursor is None and not batch.events
+                else f"Updated {feed.name}. No messages to publish."
+            )
+            return dg.SensorResult(
+                cursor=batch.cursor, skip_reason=dg.SkipReason(reason)
             )
         return dg.SensorResult(cursor=batch.cursor, run_requests=requests)
 
