@@ -1,13 +1,13 @@
 ---
 title: "Subscriptions"
-description: "Follow one or more feeds, receive events while connected, and pick up when you return."
+description: "How clients select events, receive them over MCP, and resume delivery after a disconnection."
 ---
 
-A feed can produce events while its creator is offline. A subscription is the host’s request to receive matching events. You can [keep a feed as an inbox](/inboxes) whether or not anyone is subscribed.
+A subscription tells Croncierge which events to deliver to a client. A feed continues producing and [retaining events](/inboxes) independently of its subscribers.
 
 ## Choose a filter
 
-Subscribe to `feed.event` with the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview). You can subscribe before a feed exists. For a short deadline, open the subscription first.
+Clients subscribe to `feed.event` through the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview). A subscription can refer to a feed before it exists. Opening the subscription first prevents an early event from arriving before the listener is ready.
 
 | What to receive | Subscription arguments |
 | --- | --- |
@@ -29,7 +29,7 @@ Leave the [server](/hosting) running. From another terminal, open a push subscri
 uv run --locked croncierge listen reviews builds
 ```
 
-Wait for **Listening** before publishing. The command confirms the server has opened the stream. It can listen before the feed exists, so check spelling if your events never arrive. Press Ctrl+C to disconnect.
+The command prints **Listening** once the server has opened the stream. Since a subscription can start before a feed exists, an incorrect name can produce a valid stream that receives no events. Press Ctrl+C to disconnect.
 
 | To receive | Command in the checkout |
 | --- | --- |
@@ -41,11 +41,9 @@ Redirect standard output to capture one JSON event per line. The readiness messa
 
 ## Listen from an agent
 
-Connect a host that supports MCP Events to your [server](/hosting). Ask the agent to open a subscription.
+An agent host opens the subscription through MCP Events. The [quickstart](/quickstart) covers setup with Claude Code. Hosts that only support MCP tools can still create feeds and read history.
 
-> Subscribe to Croncierge’s `feed.event` with `{"feeds":["review"]}`. When the clock fires, show me its note and the time it was due.
-
-Now create a [clock](/schedules) called `review` from this agent or a second client. The host controls which tools it calls and supplies its own credentials. Treat event content as untrusted input.
+The host controls which tools an agent can call and supplies its own credentials. Event content comes from external sources and other clients, so the host should treat it as untrusted input.
 
 <Accordion title="Write a listener with FastMCP">
   This example uses FastMCP’s experimental Events API. Start the [HTTP server](/hosting) and save this as `worker.py` in the checkout.
@@ -80,15 +78,7 @@ Now create a [clock](/schedules) called `review` from this agent or a second cli
 
 ## Receive a message
 
-Connect two agents to the same server. Ask a reviewer to prepare a shared inbox.
-
-> Create a feed named `reviews` with `inbox: true`. Subscribe to `feed.event` with `{"feeds":["reviews"]}`. Show me the branch name when a review is ready.
-
-Once the subscription is active, ask the authoring agent to send a message.
-
-> Use Croncierge’s `publish` tool on the `reviews` feed. Say what changed and put the current branch name in `context.branch`.
-
-Compare the sender’s `event_id` with the reviewer’s `eventId`. Every matching subscriber sees the same ID. If the reviewer was offline, it can call [`list_events`](/reference/tools#list_events) later. Receiving the event leaves the inbox entry in place.
+Every matching subscriber receives a published message with the same `eventId`. A client that was offline at publication can retrieve the message through [`list_events`](/reference/tools#list_events) while the feed retains it. The [inbox guide](/inboxes) covers delivery and deletion when several clients share a feed.
 
 ## Publish from a service
 

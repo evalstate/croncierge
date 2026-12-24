@@ -2,46 +2,38 @@
 
 **Wake-up calls for agents.**
 
-Croncierge is a small MCP server that calls your agent back. Ask for a call at nine, when another agent sends a message, or when the next version of FastMCP lands on PyPI.
+**Croncierge is an open-source event broker for AI agents.** It uses [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) to deliver scheduled callbacks, messages between agents, and updates from external systems.
 
-## Run the server
+Croncierge runs independently of its clients, so the agent that schedules a callback can disconnect as soon as the server accepts it. When the callback is due, Croncierge sends an event to each subscribed client. The receiving host decides whether to start an agent and which tools it can use.
 
-Start Croncierge with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+## Installation
+
+Run the server with [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```sh
 uvx croncierge
 ```
 
-Leave it running. Add `http://127.0.0.1:8765/mcp` as a Streamable HTTP server in your local agent’s MCP settings. Two agents can share the same server, and either can disconnect while the other keeps listening.
+The default endpoint is `http://127.0.0.1:8765/mcp` over Streamable HTTP. Several MCP clients can share the same server. For a single desktop client that manages its own server process, `uvx croncierge --stdio` runs until the host disconnects.
 
-## Receive a callback
+## Feeds and subscriptions
 
-In a second terminal, open a push subscription.
+A **feed** is a named source of events. The `create_feed` tool supports clocks, topics for published messages, [built-in integrations](https://github.com/jlowin/croncierge/tree/main/feeds), and aggregates that collect events from other feeds. A [Python API](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx) supports custom producers.
+
+Croncierge uses [FastMCP](https://gofastmcp.com/docs/servers/events) to deliver all of these events through `feed.event`. A subscription can filter by feed, event type, or kind. The `get_feed` tool returns the subscription arguments and payload schemas for a feed.
+
+The command below opens a push subscription to a feed named `reviews` and exits after one event. A subscription can start before the feed exists.
 
 ```sh
-uvx croncierge listen first-call --once
+uvx croncierge listen reviews --once
 ```
 
-Wait for **Listening**, then ask your agent to create a clock.
+A receiving host needs an open push stream or an active webhook subscription for immediate delivery. Any MCP client can read retained events with `list_events`.
 
-> Use Croncierge to create a clock feed called `first-call` for 30 seconds from now. Show me the deadline, then finish this turn.
+## Storage and access
 
-The listener prints the event and exits. Compare `data.payload.scheduled_for` to the deadline your agent received. Use a new feed name to try again.
+The standalone server stores its data in `~/.croncierge/schedules.db` and retains events for 24 hours by default. A feed configured as an [inbox](https://github.com/jlowin/croncierge/blob/main/docs/inboxes.mdx) retains events until deletion.
 
-## Connect an agent that can listen
+**All clients share access to every feed and inbox.** The [self-hosting guide](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx) covers authentication, persistence, and running separate instances.
 
-Croncierge uses [FastMCP](https://gofastmcp.com/docs/servers/events) to send a single [MCP event](https://modelcontextprotocol.io/extensions/events/overview), `feed.event`. Each feed is a named source of events. An agent can subscribe to several at once and decide what to do when one arrives.
-
-- **Schedule a callback.** Ask your agent to subscribe with `{"feeds":["mornings"]}` and create a clock called `mornings` for 08:30 on weekdays in New York.
-- **Send a message.** Have a reviewer create an inbox named `reviews` and subscribe to it. A coding agent can call `publish` with a branch name and a summary. The reviewer can also read the [inbox](https://github.com/jlowin/croncierge/blob/main/docs/inboxes.mdx) later.
-- **Follow a release.** Ask your agent to find FastMCP with `list_catalog`, start a feed if needed, and subscribe to major and minor releases. The first check records existing versions quietly. One check every five minutes serves all subscribers.
-
-Immediate delivery needs a connected push listener or a host that renews a webhook subscription. Hosts with tools alone can call `list_events` to read history.
-
-## Self-hosting
-
-The default database is `~/.croncierge/schedules.db`. Ordinary feeds retain events for 24 hours by default. An inbox keeps them until deleted. **All clients share access to every feed.** [Protect your server](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx#protect-access) and keep secrets out of payloads.
-
-For a single desktop host, use `uvx croncierge --stdio` with its own `--db` path. The timer runs while the process is alive.
-
-[GitHub](https://github.com/jlowin/croncierge) · [Quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) · [Feed catalog](https://github.com/jlowin/croncierge/tree/main/feeds) · [Build a feed](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx)
+[GitHub](https://github.com/jlowin/croncierge) · [Quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) · [MCP tools](https://github.com/jlowin/croncierge/blob/main/docs/reference/tools.mdx) · [Event schema](https://github.com/jlowin/croncierge/blob/main/docs/reference/event.mdx)

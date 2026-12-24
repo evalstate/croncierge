@@ -3,15 +3,13 @@ title: "Feed catalog"
 description: "Follow a release, a service incident, or a published earthquake report from an MCP client."
 ---
 
-A catalog feed checks one public source and emits an event when it sees a change. For example, a uv release feed can wake your agent when a new version ships so it can compare the release notes with your project’s pinned version.
+A catalog feed periodically checks a public source for changes. The first successful check establishes a baseline. Each subsequent check emits events for new items, regardless of whether any clients are connected.
 
 ## Find a source
 
-Ask your agent to look up a source before it creates a feed.
+The [`list_catalog`](/reference/tools#list_catalog) tool searches the local catalog and reports whether each source already has a feed on this server. A **source ID** identifies an integration. A **feed name** identifies the instance to which clients subscribe.
 
-> Use Croncierge to follow new releases of uv on GitHub. If a feed already follows that repository, use it. Otherwise create one named `uv`. When a release arrives, compare the release notes with the version pinned in this project.
-
-The agent can call [`list_catalog`](/reference/tools#list_catalog) with `{"query":"astral-sh/uv"}`. This searches locally. The **source** is `github/astral-sh/uv`. The **feed** is the name people on this server use to follow it.
+For the GitHub releases of uv, a query of `{"query":"astral-sh/uv"}` returns the source ID `github/astral-sh/uv`.
 
 If the result already has a feed, pass its name to `get_feed` for the exact subscription. On a fresh server, `feed` is null. Start the source with [`create_feed`](/reference/tools#create_feed).
 
@@ -19,9 +17,9 @@ If the result already has a feed, pass its name to `get_feed` for the exact subs
 {"name":"uv","type":"catalog","config":{"source":"github/astral-sh/uv"}}
 ```
 
-Your server now checks GitHub every 20 minutes. The first successful check records existing releases quietly. Subsequent checks run even when no one is listening. Ten subscribers share that one check.
+The server checks GitHub every 20 minutes for this feed. All subscribers share the same check.
 
-Call [`get_feed`](/reference/tools#get_feed) with `{"name":"uv"}` to see the latest check. An `active` feed can be `retrying` after an upstream error. Once `check.status` is `ok`, `check.last_success_at` tells you when the source was last checked successfully.
+The [`get_feed`](/reference/tools#get_feed) response for `{"name":"uv"}` includes the status of the latest check and the time of the last successful check. An `active` feed can report `check.status = "retrying"` if the upstream request failed.
 
 <Accordion title="Choose sources at server startup">
   In a [checkout](/hosting#start-a-server), run `uv run --locked croncierge feeds` to browse the sources offline. Use the IDs directly at startup to install feeds with those names.
@@ -33,21 +31,15 @@ Call [`get_feed`](/reference/tools#get_feed) with `{"name":"uv"}` to see the lat
   Add `--no-catalog` to disable client-created catalog feeds. Explicit `--feed` sources still run. Without their flags on restart, installed sources are unavailable and their history follows the usual retention rules.
 </Accordion>
 
-## Subscribe from your agent
+## Subscribing to a feed
 
-Ask a client with [MCP Events](/subscriptions) support to open a subscription on the name you chose.
+An [MCP Events](/subscriptions) client subscribes to `feed.event` with `{"feeds":["uv"]}`. If the server installed the feed at startup, its default name is `github/astral-sh/uv`. The `get_feed` tool returns the exact subscription arguments for either configuration.
 
-> Subscribe to `feed.event` with `{"feeds":["uv"]}`. When uv ships, compare the release with the version pinned in this project. Show me anything that affects our lockfile.
-
-If you used the startup flags above, the uv feed’s name is `github/astral-sh/uv`. Call `get_feed` to see the exact subscription. To follow only resolved GitHub incidents on the second feed, use `{"feeds":["status/github"],"kinds":["resolved"]}`.
-
-To watch the next real release in a terminal, leave a push stream open.
+The following command opens a push stream for the feed named `uv`.
 
 ```bash
 uv run --locked croncierge listen uv
 ```
-
-The agent needs access to your project and the release notes to compare versions. Croncierge supplies the release metadata.
 
 ## Choose a feed
 
@@ -61,7 +53,7 @@ The agent needs access to your project and the release notes to compare versions
 
 [Browse all source IDs on GitHub](https://github.com/jlowin/croncierge/tree/main/feeds). For all PyPI sources, `{"types":["pypi.release"],"kinds":["minor","major"]}` includes minor and major releases. Omit `kinds` to include patches too.
 
-Cancel your subscription to stop listening. To stop a source for everyone, call [`update_feed`](/reference/tools#update_feed) with `paused: true`. Resume with `paused: false`. MCP clients cannot supply arbitrary URLs or change the built-in intervals.
+Canceling a subscription stops delivery to one client. Calling [`update_feed`](/reference/tools#update_feed) with `paused: true` stops checks for everyone until a client sets `paused: false`. The operator controls which sources are available. MCP clients cannot supply arbitrary URLs or change the built-in intervals.
 
 ## What can be missed?
 
@@ -69,4 +61,4 @@ Cancel your subscription to stop listening. To stop a source for everyone, call 
 - The [USGS feed](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) covers the past day. Use official emergency alert services for safety decisions.
 - The [PyPI Simple API](https://docs.pypi.org/api/index-api/) watcher skips yanked files, prereleases and nonstandard version formats. The same release can have many wheels. It produces one event per version.
 - Intervals are minimum delays between checks. The server waits longer when an upstream asks it to retry later. Anonymous GitHub quotas are [shared by IP address](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
-- The server saves each [source cursor](/feeds#keep-your-place) in SQLite. Subscriber replay persists for each feed’s retention period. Treat [event payloads](/reference/event#github-release) as untrusted data and deduplicate by `eventId` before acting.
+- The server saves each [source cursor](/feeds#producer-checkpoints) in SQLite. Subscriber replay persists for each feed’s retention period. Treat [event payloads](/reference/event#github-release) as untrusted data and deduplicate by `eventId` before acting.

@@ -15,9 +15,9 @@ cd croncierge
 uv run --locked croncierge
 ```
 
-Add `http://127.0.0.1:8765/mcp` as a Streamable HTTP server in your MCP host.
+The default Streamable HTTP endpoint is `http://127.0.0.1:8765/mcp`.
 
-Run `uv run --locked croncierge feeds` to [browse built-in feeds](/catalog). Pass `--feed` once per source when starting the server, for example `--feed fastmcp --feed status/github`. A fresh server makes no upstream requests until a client creates a catalog feed. To restrict sources to the ones you selected with `--feed`, add `--no-catalog`.
+Run `uv run --locked croncierge feeds` to [browse built-in feeds](/catalog). Pass `--feed` once per source when starting the server, for example `--feed fastmcp --feed status/github`. A fresh server makes no upstream requests until a client creates a catalog feed. To restrict sources to those selected with `--feed`, add `--no-catalog`.
 
 If a host can see the tools but never responds to an alarm, check that it also supports [MCP Events](/subscriptions) and has opened a matching subscription.
 
@@ -54,7 +54,7 @@ export CRONCIERGE_TOKEN="$(openssl rand -hex 32)"
 uv run --locked croncierge
 ```
 
-Configure your MCP host to send the same token in the `Authorization: Bearer <token>` header. The CLI requires this token for an external bind such as `--host 0.0.0.0`. Terminate TLS before sending bearer credentials outside the machine. If you use a reverse proxy, allow streaming responses and long-lived requests.
+Configure the MCP host to send the same token in the `Authorization: Bearer <token>` header. The CLI requires this token for an external bind such as `--host 0.0.0.0`. Terminate TLS before sending bearer credentials outside the machine. Reverse proxies must allow streaming responses and long-lived requests.
 
 <Accordion title="Embed Croncierge with a FastMCP auth provider">
   The [`Croncierge`](https://github.com/jlowin/croncierge/blob/main/src/croncierge/server.py) class accepts a [FastMCP auth provider](https://gofastmcp.com/docs/servers/auth/authentication). This example gives one trusted operator access to all feeds. Save it as `private_server.py`, set `CRONCIERGE_TOKEN`, and run it from the checkout.
@@ -85,7 +85,7 @@ Configure your MCP host to send the same token in the `Authorization: Bearer <to
 
 ## Run with one host
 
-A desktop host can launch Croncierge over standard input and output. In hosts that read an `mcpServers` object, substitute the absolute path to your checkout. Use a separate database if you already have an HTTP server running.
+A desktop host can launch Croncierge over standard input and output. In hosts that read an `mcpServers` object, substitute the absolute path to the checkout. A separate database avoids conflicts with a running HTTP server.
 
 ```json
 {
