@@ -3,6 +3,7 @@
 import asyncio
 from contextlib import aclosing
 from dataclasses import dataclass, field
+from inspect import signature
 
 import pytest
 from fastmcp import Client, FastMCP
@@ -19,6 +20,7 @@ from croncierge import (
     Feed,
     FeedEvent,
     FeedType,
+    Inbox,
     NamedEvent,
     SQLiteStore,
 )
@@ -127,6 +129,33 @@ async def test_attached_feed_objects_manage_an_inbox_before_serving(tmp_path):
     assert not await on_call.delete_event(event.event_id)
     assert (await on_call.list_events()).events == []
     assert (await engineering.list_events()).events == [published]
+
+
+async def test_inbox_topic_can_reopen_as_a_feed_without_changing_mcp_contract(tmp_path):
+    assert {"inbox", "retention"}.isdisjoint(signature(Inbox).parameters)
+    path = tmp_path / "broker.db"
+    reviews = Inbox("reviews")
+    assert isinstance(reviews, Feed)
+    server = Croncierge(path, feeds=[reviews])
+    async with Client(server) as client:
+        result = await client.call_tool("get_feed", {"name": "reviews"})
+        details = result.structured_content
+        assert details["type"] == "topic"
+        assert details["inbox"] is True
+        assert details["retention"] is None
+        event = await reviews.publish("Ready for review")
+
+    restored = Feed("reviews", inbox=True)
+    reopened = Croncierge(path, feeds=[restored])
+    async with Client(reopened):
+        assert (await restored.list_events()).events == [event]
+        assert await restored.delete_event(event.event_id)
+
+    restored_inbox = Inbox("reviews")
+    server = Croncierge(path, feeds=[restored_inbox])
+    assert (await restored_inbox.list_events()).events == []
+    published = await restored_inbox.publish("Next review")
+    assert (await server.list_events("reviews")).events == [published]
 
 
 async def test_configured_feeds_and_events_survive_restart_without_reseeding(tmp_path):
@@ -330,14 +359,20 @@ async def test_publishing_is_disabled_by_default_for_python_producer(tmp_path):
 
 async def test_publishable_aggregate_accepts_messages_and_forwards_sources(tmp_path):
     engineering = Feed("engineering")
-    on_call = Feed("on-call", sources=[engineering], inbox=True, publishable=True)
+    on_call = Inbox("on-call", sources=[engineering], publishable=True)
     server = Croncierge(tmp_path / "broker.db", feeds=[engineering, on_call])
     async with Client(server) as client:
         await engineering.publish("From an upstream feed")
         direct = await client.call_tool(
             "publish", {"feed": "on-call", "message": "Direct to on-call"}
         )
-        assert (await on_call.get()).publishable
+        details = (
+            await client.call_tool("get_feed", {"name": "on-call"})
+        ).structured_content
+        assert details["type"] == "aggregate"
+        assert details["inbox"] is True
+        assert details["retention"] is None
+        assert details["publishable"] is True
         history = await on_call.list_events()
         [forwarded, published] = history.events
         assert forwarded.data.source == "engineering"

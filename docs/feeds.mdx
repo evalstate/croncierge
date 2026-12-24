@@ -6,11 +6,11 @@ description: "Attach feeds to a server, run a periodic check, or forward an even
 A feed is a named source of events. An agent can [create one over MCP](/reference/tools#create_feed) using a type the operator has made available. In Python, you can attach the feed itself.
 
 ```python
-from croncierge import Clock, Croncierge, Feed
+from croncierge import Clock, Croncierge, Feed, Inbox
 
 engineering = Feed("engineering", retention="1h")
 handoff = Clock("handoff", when="0 9 * * 1-5", timezone="America/New_York")
-on_call = Feed("on-call", sources=[engineering, handoff], inbox=True)
+on_call = Inbox("on-call", sources=[engineering, handoff])
 
 server = Croncierge("broker.db", feeds=[engineering, handoff, on_call])
 
@@ -19,6 +19,8 @@ if __name__ == "__main__":
 ```
 
 `engineering` accepts messages. `handoff` fires at nine on weekday mornings. `on-call` keeps an independent copy of each arrival from either feed. A worker can [subscribe](/subscriptions) to `feed.event` with `{"feeds":["on-call"]}` or read the inbox later.
+
+`Inbox` is shorthand for `Feed(..., inbox=True)`. An inbox with no sources accepts messages directly. To collect events from other feeds and accept direct messages too, use `Inbox("on-call", sources=[engineering, handoff], publishable=True)`.
 
 ## Work with a feed in Python
 
