@@ -78,25 +78,54 @@ The host controls which tools an agent can call and supplies its own credentials
 
 ## Receive a message
 
-Every matching subscriber receives a published message with the same `eventId`. A client that was offline at publication can retrieve the message through [`list_events`](/reference/tools#list_events) while the feed retains it. The [inbox guide](/inboxes) covers delivery and deletion when several clients share a feed.
+A release agent can draft the changelog while a second agent runs regression tests. Each agent subscribes to the feed where the other one publishes.
+
+Create two topics with [`create_feed`](/reference/tools#create_feed), one for requests and one for results. Set `inbox: true` on the results feed to keep reports until someone deletes them.
+
+| Agent | `feed.event` subscription | Publishes to |
+| --- | --- | --- |
+| Release agent | `{"feeds":["test-results"]}` | `test-requests` |
+| Test agent | `{"feeds":["test-requests"]}` | `test-results` |
+
+Once both subscriptions are active, the release agent calls [`publish`](/reference/tools#publish) and continues writing the changelog.
+
+```json publish
+{
+  "feed": "test-requests",
+  "message": "Check the release candidate for scheduling regressions.",
+  "context": {"request_id": "timing-smoke-01", "suite": "timing"}
+}
+```
+
+The test agent runs its preconfigured timing suite and publishes the outcome.
+
+```json publish
+{
+  "feed": "test-results",
+  "message": "All 35 timing tests passed.",
+  "context": {"request_id": "timing-smoke-01", "passed": 35, "failed": 0}
+}
+```
+
+The release agent matches the reply to the request by `data.payload.context.request_id`. The agents choose this value. Croncierge assigns a distinct `eventId` to each message. If the release agent was offline, it can retrieve the report from the [inbox](/inboxes) with [`list_events`](/reference/tools#list_events).
 
 ## Publish from a service
 
-A CI job or another MCP client can publish to the same server. On a [fresh server](/hosting#start-a-server), create a topic and leave a listener running.
+A CI job can publish results directly to the same feed. To try the receiving end on a [fresh server](/hosting#start-a-server), create the inbox and leave a listener running.
 
 ```bash
-uv run --locked fastmcp call http://127.0.0.1:8765/mcp create_feed name=reviews
-uv run --locked croncierge listen reviews --once
+uv run --locked fastmcp call http://127.0.0.1:8765/mcp create_feed name=test-results inbox=true
+uv run --locked croncierge listen test-results --once
 ```
 
 Once the listener prints **Listening**, send a message from another terminal.
 
 ```bash
 uv run --locked fastmcp call http://127.0.0.1:8765/mcp publish \
-  --input-json '{"feed":"reviews","message":"Ready for review","context":{"branch":"fix/repeated-hour"}}' --json
+  --input-json '{"feed":"test-results","message":"All 35 timing tests passed.","context":{"request_id":"timing-smoke-01","passed":35,"failed":0}}' --json
 ```
 
-This sends an MCP tool call. The publisher needs access to the broker. The receiving agent keeps its own credentials for any downstream tools.
+Compare `structured_content.event_id` in the publisher’s receipt with `eventId` in the listener’s output. Every matching subscriber receives the same event ID.
 
 ## Choose a delivery method
 
