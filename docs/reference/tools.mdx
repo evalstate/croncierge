@@ -53,6 +53,14 @@ Operators can also enable [web checks](/catalog/web) on approved origins. Each a
 | [`statuspage`](/catalog/web#add-a-statuspage-site) | Use the origin alone for `url` | `status.incident` |
 | [`ai`](/catalog/decisions) | `question`, requires an operator-supplied decision model | `ai.matched`, `ai.cleared` |
 
+Three more types require a data source configured in Python. Keep credentials on the server.
+
+| Type | Source and condition | Default interval |
+| --- | --- | --- |
+| [`stock`](/catalog/stocks) | `symbol` and one of `above`, `below`, or `percent` | `5m` |
+| [`price`](/catalog/prices) | `product`, optional `currency`, and either `above` or `below` | `5m` |
+| [`x`](/catalog/x) | `username` without `@` | `15m` |
+
 Operators can disable the catalog or supply additional types. A feed attached in Python can also appear as `installed` in listings. Only the operator can supply its code.
 
 ## create_feed
