@@ -47,6 +47,7 @@
         "icon": "server",
         "pages": [
           "hosting",
+          "dagster",
           "webhooks",
           "managed"
         ]
