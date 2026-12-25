@@ -46,7 +46,9 @@ Operators can enable [article feeds](/catalog/articles) and [web checks](/catalo
 | [`uptime`](/catalog/web#check-an-http-status) | Optional `expect`, default `200` | `uptime.down`, `uptime.up` |
 | [`json`](/catalog/web#compare-a-json-field) | `path`, `equals` | `json.matched`, `json.cleared` |
 | [`statuspage`](/catalog/web#add-a-statuspage-site) | Use the origin alone for `url` | `status.incident` |
-| [`ai`](/catalog/decisions) | `question`, requires an operator-supplied decision model | `ai.matched`, `ai.cleared` |
+| [`ai`](/catalog/decisions#follow-an-answer) | `question`, requires an operator-supplied decision model | `ai.matched`, `ai.cleared` |
+
+For [`prompt`](/catalog/decisions#ask-about-approved-pages), the operator supplies a generator and a list of exact pages. Pass `question` and optional `every` (default `1h`). An answer change sends `prompt.matched` or `prompt.cleared`. Each check uses the model.
 
 Stock, price, and X feeds require a data source configured in Python. Keep credentials on the server.
 
