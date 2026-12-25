@@ -89,7 +89,7 @@ Inspect a single feed, including the [payload schemas](/reference/event) and the
 {"name": "review"}
 ```
 
-For a running polling feed, `check.status` is `pending` during its first check, `ok` after success, or `retrying` after failure. `check.last_success_at` is null until a check succeeds. A successful check can produce zero events. This diagnostic resets when the producer restarts. Its saved position persists.
+For a running polling feed, `check.status` is `pending` during its first check, `ok` after success, or `retrying` after failure. `check.last_success_at` is null until a check succeeds. A successful check can produce zero events. The local scheduler normally resets this diagnostic when a producer restarts. The [Dagster sensor](/dagster) saves check status in SQLite. Both keep the feed’s checkpoint.
 
 ## update_feed
 
@@ -99,7 +99,7 @@ Pause a feed. Send `paused: false` to resume it.
 {"name": "review", "paused": true}
 ```
 
-- `config` patches the supplied fields. Changing a clock’s timing rule recalculates its deadlines. Replacing an aggregate’s `sources` affects future arrivals. Changing a feed’s interval preserves its checkpoint. Switching to another source starts a new one.
+- `config` patches the supplied fields. Changing a clock’s timing rule recalculates its deadlines. Replacing an aggregate’s `sources` affects future arrivals. Changing the interval of a built-in feed preserves its checkpoint. [Custom feed types](/feeds#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
 - `snooze_until` delays the next clock firing to a future time or delay and resumes a paused clock. It must fall at or after the next deadline and within any end time.
 - `retention` changes the expiry of future entries on a regular feed. Inbox mode is fixed at creation.
 
