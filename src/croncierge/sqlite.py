@@ -6,6 +6,7 @@ import json
 import logging
 import sqlite3
 from collections.abc import Callable, Mapping
+from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -17,7 +18,7 @@ from pydantic import TypeAdapter
 
 from .definitions import ClockConfig, Definition
 from .events import CLOCK_FIRED, ClockFired, FeedEvent, Published
-from .feeds import _FORWARDED, NamedEvent
+from .feeds import _FORWARDED, FeedCheck, NamedEvent
 from .messages import MESSAGE_EVENT
 from .models import Context, Schedule, Topic
 from .storage import History, StoredEvent
@@ -204,6 +205,11 @@ class SQLiteStore(SQLiteFile):
         );
         CREATE INDEX IF NOT EXISTS feed_due ON feeds(deadline) WHERE deadline IS NOT NULL;
         CREATE INDEX IF NOT EXISTS feed_complete ON feeds(state) WHERE state='complete';
+        CREATE TABLE IF NOT EXISTS feed_polls (
+            id TEXT PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE,
+            revision INTEGER, cadence REAL NOT NULL, checked REAL, success REAL,
+            retry_after REAL NOT NULL DEFAULT 0
+        );
         CREATE TABLE IF NOT EXISTS declared_clocks (
             name TEXT PRIMARY KEY REFERENCES feeds(name) ON DELETE CASCADE
         );
@@ -220,7 +226,21 @@ class SQLiteStore(SQLiteFile):
         CREATE INDEX IF NOT EXISTS feed_expiry ON entries(expires) WHERE expires IS NOT NULL;
     """
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, existing: bool = False):
+        if existing:
+            # A sensor must never create a database or migrate an unrelated file.
+            self.path = Path(path).expanduser().resolve()
+            try:
+                with closing(
+                    sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)
+                ) as db:
+                    db.execute("SELECT revision FROM feed_polls LIMIT 0")
+                    (self.epoch,) = db.execute("SELECT epoch FROM broker").fetchone()
+            except (sqlite3.Error, TypeError, ValueError):
+                raise ValueError(
+                    "Start Croncierge first and check CRONCIERGE_DB."
+                ) from None
+            return
         super().__init__(path)
         with self._transaction() as db:
             (self.epoch,) = db.execute("SELECT epoch FROM broker").fetchone()
@@ -342,6 +362,7 @@ class SQLiteStore(SQLiteFile):
                 db.execute(
                     "UPDATE feeds SET position=NULL WHERE name=?", (updated.name,)
                 )
+                db.execute("DELETE FROM feed_polls WHERE id=?", (updated.id,))
         return updated
 
     def get(self, name: str, *, expected_id: str | None = None) -> Definition:
@@ -443,6 +464,62 @@ class SQLiteStore(SQLiteFile):
             _append(db, event)
         return event
 
+    def schedule_polls(self, active: list[tuple[Definition, float]]) -> None:
+        """Only the broker enables sources. Preserve progress through disable/resume."""
+        with self._transaction(write=True) as db:
+            db.execute("UPDATE feed_polls SET revision=NULL WHERE revision IS NOT NULL")
+            db.executemany(
+                """INSERT INTO feed_polls(id,revision,cadence)
+                   SELECT id,?,? FROM feeds WHERE id=? AND state='active'
+                   ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,
+                   cadence=excluded.cadence""",
+                ((feed.revision, every, feed.id) for feed, every in active),
+            )
+
+    def due_polls(self, now: float, limit: int) -> list[tuple[Definition, str | None]]:
+        with self._transaction() as db:
+            rows = db.execute(
+                """SELECT name,id,body,position,revision FROM feeds JOIN feed_polls USING(id)
+                   WHERE state='active' AND revision IS NOT NULL AND retry_after<=?
+                   AND (checked IS NULL OR checked+cadence<=?)
+                   ORDER BY checked+cadence,id""",
+                (now, now),
+            )
+            due = []
+            for name, identity, body, position, revision in rows:
+                try:
+                    feed = _parse(name, identity, body)
+                except ValueError:
+                    logger.error("Ignoring unreadable poll source %s", name)
+                    continue
+                if feed.revision == revision:
+                    due.append((feed, position))
+                    if len(due) == limit:
+                        break
+            return due
+
+    def inherited_deadline(self, feed: Definition, every: float) -> float:
+        """Keep the sensor's upstream backoff when returning to local execution."""
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT checked,retry_after FROM feed_polls WHERE id=?",
+                (feed.id,),
+            ).fetchone()
+        return max(row[0] + every, row[1]) if row and row[0] else 0.0
+
+    def poll_status(self, feed: Definition) -> FeedCheck | None:
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT checked,success FROM feed_polls WHERE id=?",
+                (feed.id,),
+            ).fetchone()
+        if row is None or row[0] is None:
+            return None
+        return FeedCheck(
+            status="ok" if row[0] == row[1] else "retrying",
+            last_success_at=datetime.fromtimestamp(row[1], UTC) if row[1] else None,
+        )
+
     def position(self, definition: Definition) -> str | None:
         with self._transaction() as db:
             row = db.execute(
@@ -459,6 +536,7 @@ class SQLiteStore(SQLiteFile):
         position: str | None,
         now: datetime,
         forwarded: bool = False,
+        poll_retry_after: float | None = None,
     ) -> bool:
         """Compare the source state after I/O so a stale poll cannot publish."""
         with self._transaction(write=True) as db:
@@ -473,6 +551,23 @@ class SQLiteStore(SQLiteFile):
                 or _parse(definition.name, definition.id, row[0]) != definition
             ):
                 return False
+            if poll_retry_after is not None:
+                # One atomic acknowledgement covers the check, cursor and all events.
+                stamp = now.timestamp()
+                if not db.execute(
+                    """UPDATE feed_polls SET checked=?,retry_after=?,
+                       success=CASE WHEN ?=0 THEN ? ELSE success END
+                       WHERE id=? AND revision=?""",
+                    (
+                        stamp,
+                        poll_retry_after,
+                        poll_retry_after,
+                        stamp,
+                        definition.id,
+                        definition.revision,
+                    ),
+                ).rowcount:
+                    return False
             # Different sources may reuse the same upstream item ID after a
             # configuration change. Pause/resume must preserve the namespace.
             namespace = json.dumps(definition.checkpoint_config, sort_keys=True)

@@ -351,7 +351,8 @@ def test_cli_accepts_repeated_feeds(tmp_path, monkeypatch):
     db = tmp_path / "agenda.db"
     launched = []
 
-    def capture(database, *, auth, webhooks, feeds, catalog):
+    def capture(database, *, auth, webhooks, feeds, catalog, scheduler):
+        assert scheduler == "local"
         launched.append((database, [source.name for source in feeds], catalog))
         return FastMCP("test")
 

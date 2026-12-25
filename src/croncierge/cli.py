@@ -137,6 +137,12 @@ def main() -> None:
         action="store_true",
         help="Disable client-configured catalog feeds. Explicit --feed sources still run.",
     )
+    parser.add_argument(
+        "--scheduler",
+        choices=("local", "dagster"),
+        default="local",
+        help="Drive periodic feeds locally or from the croncierge.dagster sensor sharing this SQLite database.",
+    )
     args = parser.parse_args()
     if args.command == "listen":
         _listen.run(listen, args)
@@ -193,7 +199,12 @@ def main() -> None:
     except ValueError as exc:
         parser.error(f"argument --feed: invalid choice. {exc}")
     server = Croncierge(
-        args.db, auth=auth, webhooks=hooks, feeds=feeds, catalog=not args.no_catalog
+        args.db,
+        auth=auth,
+        webhooks=hooks,
+        feeds=feeds,
+        catalog=not args.no_catalog,
+        scheduler=args.scheduler,
     )
     with suppress(KeyboardInterrupt):
         if args.stdio:
