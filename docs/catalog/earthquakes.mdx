@@ -5,7 +5,7 @@ description: "Receive a callback when the U.S. Geological Survey reports an eart
 
 import Earthquakes from '/snippets/catalog/earthquakes.mdx'
 
-Croncierge checks the [USGS worldwide earthquake feed](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) every two minutes. The first successful check records existing earthquakes. Later checks report newly observed earthquakes once per USGS event ID. A revision to an existing report produces no additional callback.
+Croncierge checks the [USGS worldwide earthquake feed](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) every two minutes by default. The first successful check records existing earthquakes. Later checks report newly observed earthquakes once per USGS event ID. A revision to an existing report produces no additional callback.
 
 ## Source ID
 
@@ -13,9 +13,13 @@ Croncierge checks the [USGS worldwide earthquake feed](https://earthquake.usgs.g
 
 ## Subscribe to earthquake reports
 
-On a [running server](/quickstart), call [`list_catalog`](/reference/tools#list_catalog) with `{"query":"earthquakes"}`. If a feed already exists, use its name in the subscription below.
+<Prompt description="Ask your agent to filter by magnitude">
+Use Croncierge to follow USGS earthquake reports. For earthquakes of magnitude 5.0 or greater, show me the magnitude, location, and link to the USGS report.
+</Prompt>
 
-Otherwise call [`create_feed`](/reference/tools#create_feed) with the USGS source ID in `config.source` and a name for the feed.
+On a [running server](/quickstart), call [`list_catalog`](/reference/tools#list_catalog) with `{"query":"earthquakes"}`. If a feed already checks this source at the interval you want, use its name in the subscription below.
+
+Otherwise call [`create_feed`](/reference/tools#create_feed) with the USGS source ID in `config.source` and a name for the feed. Set `config.every` to [choose a different interval](/catalog#change-the-interval).
 
 ```json create_feed
 {
@@ -37,6 +41,31 @@ Every report has `kind` set to `earthquake`. The source fixes the threshold at m
 
 ## Report details
 
-The [callback](/reference/event) has `data.type` set to `usgs.earthquake`. In `data.payload`, `feed` identifies the source and `occurred_at` gives the time of the earthquake. The payload also includes `kind`, `title`, `url`, and a `details` object with the USGS `id`, `magnitude`, and `place`. The place can be null.
+The [earthquake near Yamato, Japan](https://earthquake.usgs.gov/earthquakes/eventpage/us7000u8dl) had a magnitude of 4.8. It clears the feed’s 4.5 threshold, so the host receives the callback. The agent skips the notification because 4.8 is below the requested 5.0.
+
+For a matching report, the agent can read the location from `payload.details.place` and link to `payload.url`. The place can be null. The time in `payload.occurred_at` is when the earthquake happened.
+
+<Accordion title="Historical callback data">
+  This is the `data` object of a [`feed.event` callback](/reference/event) for that historical record.
+
+  ```json data
+  {
+    "feed": "quakes",
+    "type": "usgs.earthquake",
+    "payload": {
+      "feed": "earthquakes/4.5",
+      "kind": "earthquake",
+      "title": "M4.8 2 km S of Yamato, Japan",
+      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u8dl",
+      "occurred_at": "2026-12-24T23:00:23.005000Z",
+      "details": {
+        "magnitude": 4.8,
+        "place": "2 km S of Yamato, Japan",
+        "id": "us7000u8dl"
+      }
+    }
+  }
+  ```
+</Accordion>
 
 The USGS feed covers the past day. An earthquake can drop out of that window while the server is offline. Use official emergency alerts for safety decisions.

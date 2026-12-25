@@ -33,10 +33,10 @@
       {
         "group": "Feeds",
         "icon": "rss",
-        "root": "catalog",
-        "expanded": true,
         "pages": [
+          "catalog",
           "catalog/pypi",
+          "catalog/npm",
           "catalog/github",
           "catalog/incidents",
           "catalog/earthquakes"

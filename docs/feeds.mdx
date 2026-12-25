@@ -130,7 +130,7 @@ When a new version of a factory rejects saved settings, the feed becomes `unavai
 
 ## Run a single check
 
-An external scheduler can call `await builds.read(cursor)` to get one validated batch. To check a [built-in source](/catalog), pass its ID to `croncierge.get_feed`. For example, `croncierge.get_feed("fastmcp")` constructs a standalone [PyPI producer](/catalog/pypi). The server method `await server.get_feed("fastmcp")` looks up an existing feed by name.
+An external scheduler can call `await builds.read(cursor)` to get one validated batch. To check a [built-in source](/catalog), pass its ID to `croncierge.get_feed`. For example, `croncierge.get_feed("pypi/fastmcp", every="10m")` constructs a [PyPI producer](/catalog/pypi) with a ten-minute interval when attached to a server. Calling `read` directly performs a single check. The server method `await server.get_feed("releases")` looks up an existing feed by name.
 
 Leave the producer off the running server so there is only one checker. The external worker owns its checkpoint. It can [publish selected fields as a message](/subscriptions#publish-from-a-service) to a topic over MCP and save the next cursor after successful publication. Each call to `publish` creates a new event ID, so include a stable upstream key in the context if the worker might retry.
 

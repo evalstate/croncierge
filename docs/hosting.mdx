@@ -17,7 +17,9 @@ uv run --locked croncierge
 
 The default Streamable HTTP endpoint is `http://127.0.0.1:8765/mcp`.
 
-Run `uv run --locked croncierge feeds` to [browse built-in feeds](/catalog). Pass `--feed` once per source when starting the server, for example `--feed fastmcp --feed status/github`. A fresh server makes no upstream requests until a client creates a catalog feed. To restrict sources to those selected with `--feed`, add `--no-catalog`.
+Run `uv run --locked croncierge feeds` to see [external feed examples](/catalog) and supported status pages. Pass `--feed` once per source at startup, for example `--feed pypi/requests --feed status/github`. These feeds use the source’s default interval.
+
+On a fresh server with no startup feeds, checks begin when a client creates a feed. Clients can choose public packages, repositories, and [check intervals](/catalog#change-the-interval). Add `--no-catalog` to disable client-configured external feeds and keep only the sources selected with `--feed`.
 
 If a host can see the tools but never responds to an alarm, check that it also supports [MCP Events](/subscriptions) and has opened a matching subscription.
 
