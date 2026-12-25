@@ -341,7 +341,7 @@ function configureTarget() {
   $("feedTarget").replaceWith(input);
   text("targetLabel", target === "min_magnitude" ? "Minimum magnitude" : field.title);
   text("targetHint", field.type === "number"
-    ? "USGS reports from " + field.minimum + " to " + field.maximum + ", in steps of " + field.multipleOf + "."
+    ? "Choose a threshold from " + field.minimum + " to " + field.maximum + " in steps of " + field.multipleOf + "."
     : field.description);
   const every = fields.every;
   $("feedEvery").value = every.default || "";

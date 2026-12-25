@@ -4,6 +4,7 @@ import asyncio
 from contextlib import aclosing
 from uuid import uuid4
 
+from fastmcp.exceptions import ToolError
 from fastmcp_events import subscribe_events
 from pydantic import TypeAdapter
 
@@ -115,7 +116,16 @@ class Watches:
         current = await self.worker._call("get_feed", {"name": receipt["name"]})
         return all(
             current[k] == receipt[k]
-            for k in ("name", "type", "config", "inbox", "publishable", "events")
+            for k in (
+                "name",
+                "type",
+                "config",
+                "inbox",
+                "publishable",
+                "events",
+                "retention",
+                "status",
+            )
         )
 
     async def _listen(self, key, subscription):
@@ -151,8 +161,17 @@ class Watches:
         receipt = self.receipts[key]
         params = {"name": receipt["name"]}
         if not self.external:
-            if not await self._matches(receipt):
-                raise Conflict("The feed changed. It was left untouched.")
+            try:
+                matches = await self._matches(receipt)
+            except ToolError:
+                # The feed may already be gone. Drop only this viewer's watch.
+                matches = False
+            if not matches:
+                await self._cancel(key)
+                self.worker.report("unwatched", name=receipt["name"], removed=False)
+                raise Conflict(
+                    "Stopped listening. The feed changed or could not be verified, so the viewer did not delete it."
+                )
             result = await self.worker.client.call_tool("delete_feed", params)
             if not result.data:
                 raise Conflict("The feed was not removed.")

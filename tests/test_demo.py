@@ -508,16 +508,16 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
             "release-1",
             {
                 "1": FeedUpdate(
-                    feed="github/openclaw/openclaw",
+                    feed="github/prefecthq/fastmcp",
                     kind="release",
                     title="<script>untrusted</script>",
                     occurred_at=datetime.now().astimezone(),
-                    url="https://github.com/openclaw/openclaw/releases",
+                    url="https://github.com/prefecthq/fastmcp/releases",
                 )
             },
         )
 
-    monkeypatch.setattr(type(get_feed("github/openclaw/openclaw")), "poll", poll)
+    monkeypatch.setattr(type(get_feed("github/prefecthq/fastmcp")), "poll", poll)
     server = create_server(tmp_path / "server.db")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         observed = asyncio.Event()
@@ -534,15 +534,15 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
         await client.call_tool("create_feed", {"name": "unrelated"})
         receipt = await watches.add(
             {
-                "name": "watch",
+                "name": "fastmcp-github",
                 "type": "github",
-                "config": {"repository": "OpenClaw/OpenClaw"},
+                "config": {"repository": "PrefectHQ/fastmcp"},
                 "inbox": True,
             }
         )
         try:
             assert receipt["config"] == {
-                "repository": "openclaw/openclaw",
+                "repository": "prefecthq/fastmcp",
                 "every": "20m",
             }
             [item] = watches.snapshot()
@@ -556,13 +556,70 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
             release.set()
             await asyncio.wait_for(observed.wait(), timeout=5)
             assert [v["event"]["data"]["feed"] for k, v in log if k == "observed"] == [
-                "watch"
+                "fastmcp-github"
             ]
             await watches.stop({"id": item["id"]})
             with pytest.raises(Conflict):
                 await watches.stop({"id": item["id"]})
             remaining = {f.name for f in await server.list_feeds()}
-            assert remaining == ({"watch", "unrelated"} if external else {"unrelated"})
+            assert remaining == (
+                {"fastmcp-github", "unrelated"} if external else {"unrelated"}
+            )
+        finally:
+            await watches.close()
+
+
+@pytest.mark.parametrize("change", ["pause", "delete"])
+async def test_private_viewer_stops_listening_without_deleting_a_stale_feed(
+    tmp_path, monkeypatch, change
+):
+    from fastmcp_events import EventsClientExtension
+
+    from croncierge._http import PublicFeed
+
+    monkeypatch.syspath_prepend(str(DEMO.parent))
+    from examples.viewer_feeds import Watches
+    from examples.worker import Conflict, Worker
+
+    async def no_upstream(self, cursor):
+        return None
+
+    monkeypatch.setattr(PublicFeed, "read", no_upstream)
+    server = create_server(tmp_path / "stale-watch.db")
+    async with Client(server, extensions=[EventsClientExtension()]) as client:
+        worker = Worker(
+            client, client, "unused", tmp_path, lambda *args, **kwargs: None
+        )
+        watches = Watches(worker, external=False)
+        await watches.discover()
+        try:
+            await watches.add(
+                {
+                    "name": "fastmcp-github",
+                    "type": "github",
+                    "config": {"repository": "PrefectHQ/fastmcp"},
+                    "inbox": False,
+                }
+            )
+            [item] = watches.snapshot()
+            assert item["listening"]
+            listener = watches.listeners[item["id"]]
+            if change == "pause":
+                await client.call_tool(
+                    "update_feed", {"name": "fastmcp-github", "paused": True}
+                )
+            else:
+                await client.call_tool("delete_feed", {"name": "fastmcp-github"})
+            before = (await client.call_tool("list_feeds", {})).structured_content
+            assert [feed["status"] for feed in before["result"]] == (
+                ["paused"] if change == "pause" else []
+            )
+            with pytest.raises(Conflict, match="Stopped listening"):
+                await watches.stop({"id": item["id"]})
+            assert watches.snapshot() == []
+            assert listener.cancelled()
+            after = (await client.call_tool("list_feeds", {})).structured_content
+            assert after == before
         finally:
             await watches.close()
 
@@ -575,7 +632,13 @@ async def test_feed_dialog_uses_available_schemas(chrome, viewer):
         await page.get_by_role("button", name="Add feed").click()
         dialog = page.get_by_role("dialog", name="Add feed")
         await chrome.expect(dialog.get_by_label("Check every")).to_have_value("5m")
+        await chrome.expect(dialog.get_by_label("Package")).to_have_attribute(
+            "placeholder", "fastmcp"
+        )
         await dialog.get_by_label("Feed type").select_option("github")
+        await chrome.expect(dialog.get_by_label("Repository")).to_have_attribute(
+            "placeholder", "PrefectHQ/fastmcp"
+        )
         await chrome.expect(dialog.get_by_label("Check every")).to_have_value("20m")
         await dialog.get_by_label("Feed name").fill("watch")
         await dialog.get_by_label("Repository").fill("<script>invalid</script>")
