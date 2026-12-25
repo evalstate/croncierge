@@ -39,7 +39,7 @@ Find out which types you can create. Each entry describes its configuration sche
 | `incidents` | A [service incident update](/catalog/incidents) | `service` such as `github`, optional `every` (default `2m`) |
 | `earthquake` | A [USGS report](/catalog/earthquakes) at or above the minimum | Optional `min_magnitude` (default `4.5`) and `every` (default `2m`) |
 
-For compatibility, `type: "catalog"` accepts a source ID in `config.source`, such as `pypi/fastmcp`, `status/github`, or `earthquakes/2.5`. It shares the corresponding type’s default interval. Both forms identify the same source, so check [`list_catalog`](#list_catalog) for an existing feed before creating one.
+For compatibility, `type: "catalog"` accepts a source ID in `config.source`, such as `pypi/fastmcp`, `status/github`, or `earthquakes/2.5`. It shares the corresponding type’s default interval. If a feed already checks the same source at the same interval, you can [subscribe](/subscriptions) to it by name.
 
 Operators can also enable [web checks](/catalog/web) on approved origins. Each accepts a `url` and an optional `every` (default `5m`).
 
