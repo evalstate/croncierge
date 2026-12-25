@@ -8,15 +8,17 @@ A feed checks a source on its own schedule. You can check FastMCP on PyPI every 
 | [npm releases](../docs/catalog/npm.mdx) | `npm/<package>` | 10 min |
 | [GitHub releases](../docs/catalog/github.mdx) | `github/<owner>/<repo>` | 20 min |
 | [Service incidents](../docs/catalog/incidents.mdx) | `status/<service>` | 2 min |
-| [USGS earthquakes](../docs/catalog/earthquakes.mdx) | `earthquakes/4.5` | 2 min |
+| [USGS earthquakes](../docs/catalog/earthquakes.mdx) | `earthquakes/<magnitude>` | 2 min |
 
-Supply a public project name such as `pypi/requests`, `npm/typescript`, or `github/psf/requests`. The short ID [`fastmcp`](fastmcp_releases/) also works for `pypi/fastmcp`. For status pages, use one of the names below with the `status/` prefix.
+Supply a public project name such as `pypi/requests`, `npm/typescript`, or `github/psf/requests`. The short ID [`fastmcp`](fastmcp_releases/) also works for `pypi/fastmcp`. For USGS, choose a minimum magnitude from 0 through 10 in steps of 0.1, such as `earthquakes/2.5`. The default is `earthquakes/4.5`. For status pages, use one of the names below with the `status/` prefix.
 
 **Service incidents** · `atlassian`, `claude`, `cloudflare`, `discord`, `docker`, `figma`, `github`, `hashicorp`, `netlify`, `npm`, `openai`, `python`, `reddit`, `render`, `supabase`, `vercel`
 
 Operators can also enable [web checks](../docs/catalog/web.mdx) for specific HTTPS origins. These feeds follow HTTP status changes, JSON field values, and additional Statuspage sites. [AI page decisions](../docs/catalog/decisions.mdx) require a separate Python configuration.
 
 ## Start a feed
+
+Use [Add feed in the viewer](../docs/inspect.mdx#add-a-feed) to try these sources in a browser. Over MCP, set `type` to `pypi`, `npm`, `github`, `incidents`, or `earthquake`. For example, `incidents` takes `{"service":"github"}` and `earthquake` takes `{"min_magnitude":2.5}` in `config`.
 
 Call [`list_catalog`](../docs/reference/tools.mdx#list_catalog) with a source ID to find feeds already checking it. Reuse a feed with the interval you want or call [`create_feed`](../docs/reference/tools.mdx#create_feed) to create one.
 

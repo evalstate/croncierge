@@ -214,29 +214,42 @@ def test_documented_event_matches_the_documented_request(tmp_path):
     assert event.data == actual.data.model_dump(mode="json")
 
 
-def test_docs_list_the_fixed_catalog_sources():
-    directory = (DOCS / "catalog.mdx").read_text()
+def test_docs_list_the_fixed_incident_services():
+    snippet = "snippets/catalog/incidents.mdx"
+    documented = re.findall(r"`([^`\n]+)`", (DOCS / snippet).read_text())
     readme = (ROOT / "feeds" / "README.md").read_text()
-    available = {info.id for info in available_feeds()}
     [status_line] = [
         line for line in readme.splitlines() if line.startswith("**Service incidents**")
     ]
-    github_inventory = {
-        "incidents": [
-            f"status/{name}" for name in re.findall(r"`([^`]+)`", status_line)
-        ],
-        "earthquakes": re.findall(
-            r"^\| [^|]+\| `(earthquakes/[^`]+)`", readme, re.MULTILINE
-        ),
-    }
-    for page, prefix in (("incidents", "status"), ("earthquakes", "earthquakes")):
-        snippet = f"snippets/catalog/{page}.mdx"
-        sources = re.findall(r"`([^`\n]+)`", (DOCS / snippet).read_text())
-        expected = {source for source in available if source.startswith(f"{prefix}/")}
-        assert Counter(sources) == Counter(expected)
-        assert Counter(github_inventory[page]) == Counter(expected)
-        assert snippet in directory
-        assert snippet in (DOCS / f"catalog/{page}.mdx").read_text()
+    github_inventory = [
+        f"status/{name}" for name in re.findall(r"`([^`]+)`", status_line)
+    ]
+    expected = {info.id for info in available_feeds() if info.id.startswith("status/")}
+    assert Counter(documented) == Counter(expected)
+    assert Counter(github_inventory) == Counter(expected)
+    assert snippet in (DOCS / "catalog.mdx").read_text()
+    assert snippet in (DOCS / "catalog/incidents.mdx").read_text()
+
+
+async def test_earthquake_example_matches_the_public_threshold_schema(tmp_path):
+    examples = dict(arguments("catalog/earthquakes.mdx"))
+    request = examples["create_feed"]
+    assert request["type"] == "earthquake"
+    minimum = request["config"]["min_magnitude"]
+    assert minimum <= examples["data"]["payload"]["details"]["magnitude"]
+    async with Client(create_server(tmp_path / "earthquake-schema.db")) as client:
+        listing = await client.call_tool("list_feed_types", {})
+    [schema] = [
+        item["config_schema"]
+        for item in listing.structured_content["result"]
+        if item["type"] == request["type"]
+    ]
+    threshold = schema["properties"]["min_magnitude"]
+    assert threshold["type"] == "number"
+    assert threshold["minimum"] == 0
+    assert threshold["maximum"] == 10
+    assert threshold["multipleOf"] == 0.1
+    assert threshold["default"] == 4.5
 
 
 @pytest.fixture(scope="module")
@@ -253,6 +266,9 @@ async def test_docs_catalog_family_examples_work_through_mcp(
     request = examples["create_feed"]
     filters = examples[FEED_EVENT]
     sample = catalog_snapshots[page]
+    if page == "incidents":
+        assert request["type"] == "incidents"
+        assert request["config"]["service"] == "github"
 
     def snapshot(http_request):
         assert http_request.method == "GET"

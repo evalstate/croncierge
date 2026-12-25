@@ -5,9 +5,10 @@ description: "Choose what Croncierge watches, how often it checks, and which cha
 ---
 
 import Services from '/snippets/catalog/incidents.mdx'
-import Earthquakes from '/snippets/catalog/earthquakes.mdx'
 
-An external feed checks a public source for changes on a schedule you choose. Each feed runs independently, so one [subscription](/subscriptions) can follow projects that update at different rates.
+Croncierge can check PyPI, npm, GitHub, service status pages, and USGS earthquake reports. A fresh server makes no external checks until you enable a feed. Each feed runs on its own schedule, so one [subscription](/subscriptions) can follow projects that update at different rates.
+
+To try a feed in your browser, use [**Add feed** in the event viewer](/inspect#add-a-feed).
 
 <Prompt description="Try three release feeds with your agent">
 Use Croncierge to check PyPI for FastMCP every 10 minutes and Dagster every 3 days. Check openclaw/openclaw on GitHub every 30 minutes. Subscribe to all three feeds and tell me the project, version or tag, and release link whenever one publishes a release.
@@ -84,7 +85,7 @@ Use Croncierge to follow @modelcontextprotocol/sdk on npm. For each new minor re
 
 ## Service incidents
 
-[Choose incident updates](/catalog/incidents#subscribe-to-a-service) with `type` set to `catalog` and a status page ID such as `status/cloudflare` in `config.source`. The default interval is two minutes.
+[Follow service incidents](/catalog/incidents#subscribe-to-a-service) with `type` set to `incidents` and a service name such as `cloudflare` in `config.service`. The default interval is two minutes.
 
 <Prompt description="Follow Cloudflare incidents">
 Use Croncierge to tell me when Cloudflare starts investigating an incident and when it resolves one. Include the incident title, status, and link in each update.
@@ -96,12 +97,10 @@ Use Croncierge to tell me when Cloudflare starts investigating an incident and w
 
 ## USGS earthquakes
 
-[Follow worldwide earthquake reports](/catalog/earthquakes#subscribe-to-earthquake-reports) of magnitude 4.5 or greater. Use `type` set to `catalog` with the following source ID in `config.source`. The default interval is two minutes.
-
-<Earthquakes />
+[Follow worldwide earthquake reports](/catalog/earthquakes#subscribe-to-earthquake-reports) with `type` set to `earthquake`. Choose a `config.min_magnitude` from 0 through 10 in steps of 0.1. The default is 4.5, checked every two minutes.
 
 <Prompt description="Read USGS reports">
-Subscribe to USGS reports through Croncierge. For each earthquake, give me the magnitude, location, and time in UTC, with a link to the report.
+Use Croncierge to follow USGS earthquakes of magnitude 2.5 or greater. Give me the magnitude, location, and time in UTC, with a link to each report.
 </Prompt>
 
 ## Web checks
@@ -135,7 +134,8 @@ Checks continue when clients disconnect. Pausing the feed stops checks for every
     --feed pypi/requests \
     --feed github/astral-sh/uv \
     --feed npm/typescript \
-    --feed status/github
+    --feed status/github \
+    --feed earthquakes/2.5
   ```
 
   The server uses the source ID as the feed name. Use `create_feed` for scoped npm packages or source IDs longer than 96 characters so you can give them a shorter local name. Keep the flags when restarting so installed feeds stay available. Add `--no-catalog` to disable client-created catalog feeds. [Web checks](/catalog/web#allow-a-site) have their own settings.
