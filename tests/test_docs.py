@@ -317,7 +317,7 @@ async def test_documented_catalog_event_matches_a_parsed_github_release(
         dict(arguments("reference/event.mdx"))["github.release"]
     )
     source = get_feed("github/astral-sh/uv")
-    sample = catalog_snapshots["github"]
+    sample = catalog_snapshots["github_uv_reference"]
     responses = iter((sample["baseline"], sample["updated"]))
 
     def snapshot(request):
