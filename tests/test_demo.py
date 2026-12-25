@@ -474,6 +474,9 @@ async def test_viewer_feed_controls_reject_unknown_calls_and_cross_origin(viewer
     assert (await viewer.post("/feeds", content=b"{}")).status_code == 415
     for bad in [
         {"type": "clock", "config": {"when": "every 1m"}},
+        {"type": "incidents", "config": {"service": "https://example.org"}},
+        {"type": "earthquake", "config": {"min_magnitude": "3.0"}},
+        {"type": "catalog", "config": {"source": "status/github"}},
         {"type": "uptime", "config": {"url": "https://example.org"}},
         {"config": {"package": "https://example.org"}},
         {"config": {"package": "fastmcp", "every": "1s"}},
@@ -580,4 +583,34 @@ async def test_feed_dialog_uses_available_schemas(chrome, viewer):
         await chrome.expect(dialog.get_by_role("alert")).to_contain_text("repository")
         assert await dialog.locator("script").count() == 0
         assert await dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+
+        # Inspect the browser's request without starting any upstream polling.
+        submissions = []
+
+        async def intercept(route):
+            submissions.append(route.request.post_data_json)
+            await route.fulfill(status=409, body="Preview only")
+
+        await page.route("**/feeds", intercept)
+        await dialog.get_by_label("Feed type").select_option("incidents")
+        assert not await dialog.locator('option[value="catalog"]').count()
+        await chrome.expect(
+            dialog.get_by_role("combobox", name="Service", exact=True)
+        ).to_have_value("github")
+        await dialog.get_by_role("combobox", name="Service", exact=True).select_option(
+            "vercel"
+        )
+        await chrome.expect(dialog.get_by_label("Check every")).to_have_value("2m")
+        await dialog.get_by_role("button", name="Create feed").click()
+        await chrome.expect(dialog.get_by_role("alert")).to_have_text("Preview only")
+        assert submissions[-1]["config"] == {"service": "vercel", "every": "2m"}
+        await dialog.get_by_label("Feed type").select_option("earthquake")
+        magnitude = dialog.get_by_label("Minimum magnitude")
+        await chrome.expect(magnitude).to_have_value("4.5")
+        for attr, value in [("min", "0"), ("max", "10"), ("step", "0.1")]:
+            await chrome.expect(magnitude).to_have_attribute(attr, value)
+        await magnitude.fill("2.5")
+        await dialog.get_by_role("button", name="Create feed").click()
+        await chrome.expect(dialog.get_by_role("alert")).to_have_text("Preview only")
+        assert submissions[-1]["config"] == {"min_magnitude": 2.5, "every": "2m"}
         await browser.close()

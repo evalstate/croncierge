@@ -308,14 +308,41 @@ $("copy").onclick = async () => {
   }
 };
 
-const typeLabels = { pypi: "PyPI releases", github: "GitHub releases", npm: "npm releases", catalog: "Catalog source" };
+const typeLabels = {
+  pypi: "PyPI releases",
+  github: "GitHub releases",
+  npm: "npm releases",
+  incidents: "Service incidents",
+  earthquake: "Earthquakes",
+};
+
 function configureTarget() {
   const { target, fields } = state.forms[$("feedType").value];
-  const input = $("feedTarget");
-  text("targetLabel", fields[target].title);
-  input.value = "";
-  input.placeholder = fields[target].examples?.[0] || "";
-  text("targetHint", fields[target].description);
+  const field = fields[target];
+  const input = document.createElement(field.enum ? "select" : "input");
+  input.id = "feedTarget";
+  input.required = true;
+  input.setAttribute("aria-describedby", "targetHint");
+  input.setAttribute("aria-labelledby", "targetLabel");
+  if (field.enum) {
+    for (const choice of field.enum) input.add(new Option(choice, choice));
+    input.value = field.default ?? field.examples?.[0] ?? field.enum[0];
+  } else if (field.type === "number") {
+    input.type = "number";
+    input.min = field.minimum;
+    input.max = field.maximum;
+    input.step = field.multipleOf;
+    input.value = field.default;
+  } else {
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.placeholder = field.examples?.[0] || "";
+  }
+  $("feedTarget").replaceWith(input);
+  text("targetLabel", target === "min_magnitude" ? "Minimum magnitude" : field.title);
+  text("targetHint", field.type === "number"
+    ? "USGS reports from " + field.minimum + " to " + field.maximum + ", in steps of " + field.multipleOf + "."
+    : field.description);
   const every = fields.every;
   $("feedEvery").value = every.default || "";
   $("feedEvery").required = every.default != null;
@@ -365,7 +392,9 @@ async function changeWatch(method, data) {
 $("feedForm").onsubmit = (event) => {
   event.preventDefault();
   const type = $("feedType").value;
-  const config = { [state.forms[type].target]: $("feedTarget").value.trim() };
+  const input = $("feedTarget");
+  const value = input.type === "number" ? input.valueAsNumber : input.value.trim();
+  const config = { [state.forms[type].target]: value };
   const every = $("feedEvery").value.trim();
   if (every) config.every = every;
   changeWatch("POST", { type, config, name: $("feedName").value.trim(), inbox: $("feedInbox").checked });

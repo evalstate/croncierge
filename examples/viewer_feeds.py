@@ -17,7 +17,8 @@ TARGETS = {
     "pypi": "package",
     "github": "repository",
     "npm": "package",
-    "catalog": "source",
+    "incidents": "service",
+    "earthquake": "min_magnitude",
 }
 
 
@@ -39,7 +40,11 @@ class Watches:
             schema = form["config_schema"]
             target = TARGETS[kind]
             fields = schema["properties"]
-            if set(fields) == {target, "every"} and schema["required"] == [target]:
+            if set(fields) != {target, "every"}:
+                continue
+            if kind == "incidents" and not fields[target].get("enum"):
+                continue
+            if target in schema.get("required", []) or "default" in fields[target]:
                 self.forms[kind] = {"target": target, "fields": fields}
 
     def snapshot(self):
