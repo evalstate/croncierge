@@ -459,7 +459,7 @@ class Croncierge(FastMCP):
         Recurring clocks accept start and until as times or delays. For an aggregate
         supply config={"sources":["a","b"]} with existing feed names. See list_feed_types
         for available schemas, e.g. pypi {"package":"fastmcp","every":"10m"},
-        github {"repository":"openclaw/openclaw","every":"30m"} or catalog
+        github {"repository":"PrefectHQ/fastmcp","every":"30m"} or catalog
         {"source":"status/github"}. Subscribe by feed name, not source ID.
         Retention defaults to 24h (s, m, h, d). Set inbox=true instead to keep
         events until deletion. preview=true validates without saving or starting.

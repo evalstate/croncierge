@@ -11,7 +11,7 @@ Croncierge can check PyPI, npm, GitHub, service status pages, and USGS earthquak
 To try a feed in your browser, use [**Add feed** in the event viewer](/inspect#add-a-feed).
 
 <Prompt description="Try three release feeds with your agent">
-Use Croncierge to check PyPI for FastMCP every 10 minutes and Dagster every 3 days. Check openclaw/openclaw on GitHub every 30 minutes. Subscribe to all three feeds and tell me the project, version or tag, and release link whenever one publishes a release.
+Use Croncierge to check PyPI for FastMCP every 10 minutes and Dagster every 3 days. Check PrefectHQ/fastmcp on GitHub every 30 minutes. Subscribe to all three feeds. For each release, tell me where it was published and include the version or tag and a link.
 </Prompt>
 
 ## Configure a feed
@@ -19,7 +19,7 @@ Use Croncierge to check PyPI for FastMCP every 10 minutes and Dagster every 3 da
 [Start Croncierge](/quickstart) and use [`list_feed_types`](/reference/tools#list_feed_types) to see the settings each type accepts. To set up these three feeds, call [`create_feed`](/reference/tools#create_feed) once for each tab below. If you already have feeds, [`list_catalog`](/reference/tools#list_catalog) can help you reuse one with the same source and interval.
 
 <CodeGroup>
-```json FastMCP
+```json FastMCP on PyPI
 {
   "name": "fastmcp-releases",
   "type": "pypi",
@@ -30,7 +30,7 @@ Use Croncierge to check PyPI for FastMCP every 10 minutes and Dagster every 3 da
 }
 ```
 
-```json Dagster
+```json Dagster on PyPI
 {
   "name": "dagster-releases",
   "type": "pypi",
@@ -41,12 +41,12 @@ Use Croncierge to check PyPI for FastMCP every 10 minutes and Dagster every 3 da
 }
 ```
 
-```json OpenClaw
+```json FastMCP on GitHub
 {
-  "name": "openclaw-releases",
+  "name": "fastmcp-github",
   "type": "github",
   "config": {
-    "repository": "openclaw/openclaw",
+    "repository": "PrefectHQ/fastmcp",
     "every": "30m"
   }
 }
@@ -60,10 +60,12 @@ The first successful check records existing releases without announcing them. To
   "feeds": [
     "fastmcp-releases",
     "dagster-releases",
-    "openclaw-releases"
+    "fastmcp-github"
   ]
 }
 ```
+
+The two FastMCP feeds report different events. A stable package upload to PyPI produces `pypi.release` with the version in `payload.version`. A published GitHub release produces `github.release` with the tag in `payload.details.tag`. If the same version appears in both places, you can receive two callbacks.
 
 To catch up later, read a feed’s history with [`list_events`](/reference/tools#list_events). For a shared release log that lasts beyond the default 24 hours, [create an aggregate feed](/inboxes#collect-several-feeds-in-one-inbox) with `inbox: true` and those same names in `config.sources`. It keeps copies of new events from then on.
 
