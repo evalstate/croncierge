@@ -227,3 +227,56 @@ def test_pypi_numeric_releases_and_legacy_cursor_upgrade():
         "6.2.0.1": "patch",
         "2!3.0": "major",
     }
+
+
+def test_prerelease_only_baseline_reports_first_stable_release():
+    import json
+
+    from croncierge.releases import _Cursor, _parse_index
+
+    def index(serial, filename, *, yanked=False):
+        return json.dumps(
+            {
+                "name": "new-project",
+                "meta": {"_last-serial": serial},
+                "files": [
+                    {
+                        "filename": filename,
+                        "upload-time": NOW.isoformat(),
+                        "yanked": yanked,
+                    }
+                ],
+            }
+        ).encode()
+
+    def read(previous, serial, filename):
+        cursor = _Cursor.model_validate_json(previous.cursor) if previous else None
+        return _parse_index(
+            "new-project", cursor, index(serial, filename), f'"{serial}"'
+        )
+
+    for invalid in [
+        "other-1.0rc1.tar.gz",
+        "new_project-nonsense.tar.gz",
+        "new_project-1.0rc1.exe",
+    ]:
+        with pytest.raises(ValueError, match="no usable releases"):
+            read(None, 1, invalid)
+    with pytest.raises(ValueError, match="no usable releases"):
+        _parse_index(
+            "new-project",
+            None,
+            index(1, "new_project-1.0rc1.tar.gz", yanked=True),
+            None,
+        )
+    first = read(None, 1, "new_project-1.0.dev1.tar.gz")
+    assert first and not first.events
+    rc = read(first, 2, "new_project-1.0rc1-py3-none-any.whl")
+    assert rc and not rc.events
+    assert _Cursor.model_validate_json(rc.cursor).etag == '"2"'
+    stable = read(rc, 3, "new_project-1.0.tar.gz")
+    assert stable and list(stable.events) == ["1.0"]
+    repeat = read(stable, 4, "new_project-1.0-py3-none-any.whl")
+    assert repeat and not repeat.events
+    with pytest.raises(ValueError, match="no usable releases"):
+        read(repeat, 5, "new_project-2.0rc1.tar.gz")

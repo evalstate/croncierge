@@ -49,7 +49,7 @@ class _File(BaseModel):
     uploaded: AwareDatetime = Field(alias="upload-time")
     yanked: bool | str = False
 
-    def version(self, project: str) -> str | None:
+    def version(self, project: str) -> Version | None:
         if self.yanked is not False:
             return None
         try:
@@ -61,9 +61,7 @@ class _File(BaseModel):
                 return None
         except (InvalidSdistFilename, InvalidWheelFilename):
             return None
-        if name != project or str(version) != version.base_version:
-            return None
-        return str(version)
+        return version if name == project else None
 
 
 class _Meta(BaseModel):
@@ -117,12 +115,22 @@ def _parse_index(
     # A release can have several artifacts. A maintenance version on an older
     # branch is still new, even when its version sorts below the current one.
     available: dict[str, datetime] = {}
+    has_prerelease = False
     for artifact in index.files:
-        if version := artifact.version(project):
+        parsed = artifact.version(project)
+        if parsed is None:
+            continue
+        if parsed.is_prerelease:
+            has_prerelease = True
+            continue
+        version = str(parsed)
+        if version == parsed.base_version:
             available[version] = min(
                 available.get(version, artifact.uploaded), artifact.uploaded
             )
-    if not available:
+    # A new project can have only prereleases. Record that baseline so its
+    # first stable release is a change. Never erase an existing stable history.
+    if not available and (not has_prerelease or (previous and previous.seen)):
         raise ValueError(f"The {project} index contained no usable releases.")
 
     seen = previous.seen if previous else set(available)
