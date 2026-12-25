@@ -140,6 +140,8 @@ def _details(
     broker: Broker, feed: Definition, now: datetime, *, preview: bool = False
 ) -> FeedDetails:
     check = broker.checks.get((feed.id, feed.revision))
+    if broker.polls and not preview and broker.available(feed):
+        check = broker.polls.poll_status(feed) or check
     return FeedDetails(
         **_summary(broker, feed).model_dump(),
         config=feed.config,
@@ -232,6 +234,7 @@ class Croncierge(FastMCP):
         feeds: Sequence[Producer | Clock] = (),
         feed_types: Sequence[FeedType[Any]] = (),
         catalog: bool = True,
+        scheduler: Literal["local", "dagster"] = "local",
     ) -> None:
         if webhooks is not None and auth is None:
             raise ValueError("Webhooks require an authenticated server.")
@@ -242,7 +245,12 @@ class Croncierge(FastMCP):
                 database if database is not None else "~/.croncierge/schedules.db"
             )
         self._broker = Broker(
-            self, store, webhooks, feed_types=feed_types, catalog=catalog
+            self,
+            store,
+            webhooks,
+            feed_types=feed_types,
+            catalog=catalog,
+            scheduler=scheduler,
         )
         instructions = _FEED_INSTRUCTIONS
         if catalog:
