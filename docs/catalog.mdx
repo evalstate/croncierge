@@ -134,7 +134,7 @@ If you’re building an MCP client or running a server, you can set up feeds dir
   }
   ```
 
-  For catalog sources, Croncierge allows one feed per source at each interval. For example, `1h` and `60m` count as the same interval. [`list_catalog`](/reference/tools#list_catalog) can show which feeds already check a source.
+  For catalog sources, Croncierge allows one feed per source at each interval. For example, `1h` and `60m` count as the same interval. Use [`list_feeds`](/reference/tools#list_feeds) to find an existing feed by type.
 </Accordion>
 
 <Accordion title="Choose sources at server startup">
@@ -154,4 +154,6 @@ If you’re building an MCP client or running a server, you can set up feeds dir
 
 ## Optional feeds
 
-The server operator can enable [web checks](/catalog/web) on approved sites and supply a model for [AI page decisions](/catalog/decisions). [Stock alerts](/catalog/stocks), [product prices](/catalog/prices), and [X posts](/catalog/x) each need a separate data connection. Your agent can check [which types are available](/reference/tools#list_feed_types) on your server.
+Your server operator can approve sites for [new articles](/catalog/articles) and [web checks](/catalog/web). [AI page decisions](/catalog/decisions) also require a model.
+
+[Stock alerts](/catalog/stocks), [product prices](/catalog/prices), and [X posts](/catalog/x) each need a separate data connection. Your agent can check [which types are available](/reference/tools#list_feed_types) on your server.
