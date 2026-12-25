@@ -33,9 +33,9 @@ Croncierge skips inference when the extracted text, question, model name, and th
 
 ## Enable decisions in Python
 
-This preview requires a compatible Dagster AI `decide` API. Croncierge’s [integration test](https://github.com/jlowin/croncierge/blob/main/tests/test_web_feeds.py) uses an offline decision adapter. Compatibility with a public package release and live inference providers is unverified.
+This preview requires a compatible Dagster AI `decide` API. Croncierge’s [integration test](https://github.com/jlowin/croncierge/blob/main/tests/test_web_feeds.py) passed with Dagster AI revision `e53b9d8`, Python 3.12, Dagster 1.13.33, and an offline decision adapter. A public package release and live inference providers remain unverified.
 
-Dagster AI revision `e53b9d8` requires Python below 3.14 and pins Dagster 1.13.33. The [Dagster sensor example](/dagster#try-it-locally) uses 1.13.35, so its environment is incompatible with that revision. Ordinary web checks work without Dagster AI.
+That revision requires Python below 3.14 and pins Dagster 1.13.33. Use a separate environment from the [Dagster sensor example](/dagster#try-it-locally), which uses 1.13.35. Ordinary web checks work without Dagster AI.
 
 Supply a configured `dagster_ai.AI` instance with one `decision_model` and no fallbacks. Use a native decision model or a trusted custom `DecisionAdapter`. The CLI and provider credentials alone never enable this feed.
 
