@@ -14,6 +14,7 @@ from packaging.utils import (
     parse_sdist_filename,
     parse_wheel_filename,
 )
+from packaging.version import Version
 from pydantic import AwareDatetime, BaseModel, Field
 
 from ._http import PublicFeed, snapshot
@@ -40,6 +41,7 @@ class _Cursor(BaseModel):
     serial: int
     etag: str | None
     seen: set[str]
+    all_lengths: bool = False
 
 
 class _File(BaseModel):
@@ -59,12 +61,7 @@ class _File(BaseModel):
                 return None
         except (InvalidSdistFilename, InvalidWheelFilename):
             return None
-        if (
-            name != project
-            or len(version.release) != 3
-            or str(version) != version.base_version
-            or version.epoch
-        ):
+        if name != project or str(version) != version.base_version:
             return None
         return str(version)
 
@@ -80,10 +77,10 @@ class _Index(BaseModel):
 
 
 def _release(project: str, version: str, published_at: datetime) -> Release:
-    _, minor, patch = version.split(".")
+    parts = Version(version).release
     return Release(
         version=version,
-        kind="patch" if patch != "0" else "minor" if minor != "0" else "major",
+        kind="patch" if any(parts[2:]) else "minor" if any(parts[1:2]) else "major",
         url=f"https://pypi.org/project/{project}/{version}/",
         published_at=published_at,
     )
@@ -129,10 +126,15 @@ def _parse_index(
         raise ValueError(f"The {project} index contained no usable releases.")
 
     seen = previous.seen if previous else set(available)
+    if previous and not previous.all_lengths:
+        # Legacy cursors indexed only x.y.z without epochs. Seed newly covered
+        # versions at upgrade, while still delivering changes in the old format.
+        seen.update(v for v in available if v.count(".") != 2 or "!" in v)
     next_cursor = _Cursor(
         serial=index.meta.serial,
         etag=etag,
         seen=seen.union(available),
+        all_lengths=True,
     )
     return Batch(
         cursor=next_cursor.model_dump_json(),

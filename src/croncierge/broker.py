@@ -13,8 +13,7 @@ from typing import TYPE_CHECKING, Any
 from fastmcp import FastMCP
 from fastmcp_events import subscribe_events
 
-from .catalog import get_feed
-from .definitions import BUILTINS, CatalogConfig, Definition, FeedType, Producer
+from .definitions import BUILTINS, PUBLIC_TYPES, Definition, FeedType, Producer
 from .events import FeedEvent, FeedEvents, event_schema, producer_event
 from .feeds import Feed, FeedCheck, MCPFeed, ProjectionError
 from .log import BrokerLog
@@ -44,10 +43,15 @@ class Broker:
         self.stopped = False
         self.models = dict(BUILTINS)
         if not catalog:
-            del self.models["catalog"]
+            for kind in PUBLIC_TYPES:
+                del self.models[kind]
         self.custom: dict[str, FeedType[Any]] = {}
         for item in feed_types:
-            if item.name in self.models or item.name in {"catalog", "installed"}:
+            if (
+                item.name in self.models
+                or item.name in PUBLIC_TYPES
+                or item.name == "installed"
+            ):
                 raise ValueError(f"Duplicate or reserved feed type: {item.name}")
             self.models[item.name] = item.config_model
             self.custom[item.name] = item
@@ -83,10 +87,13 @@ class Broker:
         """Resolve only trusted sources configured on this server."""
         if definition.type == "installed":
             return self.installed.get(definition.name)
-        if definition.type == "catalog":
+        if definition.type in PUBLIC_TYPES:
             if "catalog" not in self.models:
                 raise ValueError("The server operator has disabled catalog feeds.")
-            return get_feed(CatalogConfig.model_validate(definition.config).source)
+            public = definition.public_source
+            assert public is not None
+            source, seconds = public
+            return source.producer(name=definition.name, seconds=seconds)
         if definition.type in ("topic", "clock", "aggregate"):
             return None
         factory = self.custom.get(definition.type)

@@ -11,7 +11,7 @@ from pathlib import Path
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 
 from . import _listen
-from .catalog import available_feeds, get_feed
+from .catalog import available_feeds, get_feed, resolve_source
 from .server import Croncierge
 from .webhooks import AllowedWebhooks, encrypted_store
 
@@ -69,7 +69,9 @@ def main() -> None:
     commands = parser.add_subparsers(
         dest="command", title="commands", metavar="[command]"
     )
-    commands.add_parser("feeds", help="Browse available public sources offline")
+    commands.add_parser(
+        "feeds", help="Browse public source examples and fixed IDs offline"
+    )
     listen = commands.add_parser(
         "listen",
         help="Subscribe to a running server and print events",
@@ -128,7 +130,7 @@ def main() -> None:
         action="append",
         default=[],
         metavar="ID",
-        help="Enable a built-in feed. Repeat to enable more. See 'croncierge feeds'.",
+        help="Enable pypi/<package>, npm/<package>, github/<owner>/<repo> or a fixed ID. Repeat to enable more.",
     )
     parser.add_argument(
         "--no-catalog",
@@ -140,6 +142,10 @@ def main() -> None:
         _listen.run(listen, args)
         return
     if args.command == "feeds":
+        print(
+            "Use pypi/<package>, npm/<package> or github/<owner>/<repo> for public releases."
+        )
+        print("Examples and fixed sources (default intervals):")
         for info in available_feeds():
             print(f"{info.id:<37} {info.every_seconds / 60:>2g}m  {info.description}")
         return
@@ -180,10 +186,10 @@ def main() -> None:
         hooks = AllowedWebhooks(
             args.webhook_origin, store=encrypted_store(directory, key)
         )
-    if len(set(args.feed)) != len(args.feed):
-        parser.error("Pass each --feed ID only once.")
     try:
         feeds = [get_feed(name) for name in args.feed]
+        if len({resolve_source(feed.name).key for feed in feeds}) != len(feeds):
+            parser.error("Pass each --feed ID only once.")
     except ValueError as exc:
         parser.error(f"argument --feed: invalid choice. {exc}")
     server = Croncierge(

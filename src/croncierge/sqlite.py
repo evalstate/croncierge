@@ -44,7 +44,9 @@ def _lookup(
     ).fetchone()
     if row is None:
         alias = db.execute(
-            "SELECT name FROM feeds WHERE catalog=? AND state!='invalid'", (name,)
+            "SELECT name FROM feeds WHERE state!='invalid' AND "
+            "(catalog=? OR instr(catalog, ? || ':')=1) ORDER BY name LIMIT 1",
+            (name, name),
         ).fetchone()
         if alias:
             raise ValueError(
@@ -64,9 +66,14 @@ def _save(db: sqlite3.Connection, feed: Definition, *, new: bool = False) -> Non
     )
     ttl = feed.lifetime.total_seconds() if feed.lifetime else None
     state = "complete" if feed.completed_at else "paused" if feed.paused else "active"
-    catalog = (
-        feed.config.get("source") if feed.type in {"catalog", "installed"} else None
-    )
+    # Keep the original unique key at the default interval, including for
+    # databases created before configurable feeds. ':' is never a source character.
+    catalog = None
+    if public := feed.public_source:
+        source, seconds = public
+        catalog = source.key
+        if seconds != source.default_seconds:
+            catalog += f":{float(seconds)}"
     fields = (feed.id, feed.model_dump_json(), state, deadline, ttl, catalog, feed.name)
     try:
         if new:
@@ -86,7 +93,7 @@ def _save(db: sqlite3.Connection, feed: Definition, *, new: bool = False) -> Non
             ).fetchone()
             if existing:
                 raise ValueError(
-                    f"Catalog source {catalog!r} already has a feed named "
+                    f"Catalog source {catalog.partition(':')[0]!r} already has a feed named "
                     f"{existing[0]!r}. Call get_feed for its subscription."
                 ) from None
         raise ValueError(
@@ -244,18 +251,30 @@ class SQLiteStore(SQLiteFile):
                     if (
                         previous.type != feed.type
                         or previous.inbox != feed.inbox
-                        or (feed.type == "installed" and previous.config != feed.config)
+                        or (
+                            feed.type == "installed"
+                            and previous.checkpoint_config != feed.checkpoint_config
+                        )
                     ):
                         raise ValueError(
                             f"Feed {feed.name} conflicts with a saved feed."
                         )
                     # Operator choices govern direct publishing. Preserve current
                     # settings, progress, deadlines and any pause across restarts.
-                    if previous.publishable != feed.publishable:
+                    config = (
+                        feed.config if feed.type == "installed" else previous.config
+                    )
+                    if (
+                        previous.publishable != feed.publishable
+                        or previous.config != config
+                    ):
                         _save(
                             db,
                             previous.model_copy(
-                                update={"publishable": feed.publishable}
+                                update={
+                                    "publishable": feed.publishable,
+                                    "config": config,
+                                }
                             ),
                         )
                     continue
@@ -319,7 +338,7 @@ class SQLiteStore(SQLiteFile):
             _save(db, updated)
             if previous.sources != updated.sources:
                 _set_sources(db, updated)
-            if previous.config != updated.config:
+            if previous.checkpoint_config != updated.checkpoint_config:
                 db.execute(
                     "UPDATE feeds SET position=NULL WHERE name=?", (updated.name,)
                 )
@@ -456,7 +475,7 @@ class SQLiteStore(SQLiteFile):
                 return False
             # Different sources may reuse the same upstream item ID after a
             # configuration change. Pause/resume must preserve the namespace.
-            namespace = json.dumps(definition.config, sort_keys=True)
+            namespace = json.dumps(definition.checkpoint_config, sort_keys=True)
             for key, data in items.items():
                 if data.feed != definition.name or data.source is not None or not key:
                     raise ValueError("An upstream feed can only emit its own events.")
