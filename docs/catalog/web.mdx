@@ -121,7 +121,7 @@ uv run --locked croncierge \
 
 Each flag allows clients to request checks on **any path** at that exact origin. Omit the trailing slash. Subdomains need separate approval. Croncierge sends a GET without credentials, checks that the destination is public on every request, and never follows redirects. URLs cannot contain an IP address, explicit port, credentials, query string, or fragment.
 
-This also enables [article feeds](/catalog/articles) on those sites. To ask a question about page text, see [AI page decisions](/catalog/decisions).
+This also enables [article feeds](/catalog/articles) on those sites. To ask a question about page text, see [AI page monitoring](/catalog/decisions).
 
 Use [`list_feed_types`](/reference/tools#list_feed_types) to see the available types. Checks default to every five minutes. Changing only [`every`](/catalog#change-the-interval) preserves the previous result.
 
