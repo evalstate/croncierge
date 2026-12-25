@@ -29,6 +29,7 @@ from support import next_push, serve
 from croncierge import (
     FEED_EVENT,
     AllowedWebhooks,
+    Feed,
     available_feeds,
     catalog,
     create_server,
@@ -319,7 +320,15 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
     request = examples["create_feed"]
     filters = examples[FEED_EVENT]
     zone = ZoneInfo("America/Los_Angeles")
-    tomorrow = datetime.now(zone).date() + timedelta(days=1)
+    observed_at = datetime(2026, 12, 25, 22, tzinfo=UTC)
+
+    class ForecastClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return observed_at.astimezone(tz)
+
+    monkeypatch.setattr(weather, "datetime", ForecastClock)
+    tomorrow = observed_at.astimezone(zone).date() + timedelta(days=1)
     midnight = datetime.combine(tomorrow, datetime.min.time(), zone)
     peak = midnight.replace(hour=12)
     first = midnight.astimezone(UTC)
@@ -369,7 +378,9 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
     producer = Broker.producer
 
     def fast_producer(self, definition):
-        return replace(producer(self, definition), every=0.05)
+        source = producer(self, definition)
+        assert isinstance(source, Feed)
+        return replace(source, every=0.05)
 
     monkeypatch.setattr(Broker, "producer", fast_producer)
     async with (
