@@ -13,6 +13,7 @@ The first check skips existing versions. On later checks, Croncierge sends each 
 | [GitHub releases](../docs/catalog/github.mdx) | `PrefectHQ/fastmcp` | 20 min |
 | [Service incidents](../docs/catalog/incidents.mdx) | GitHub | 2 min |
 | [USGS earthquakes](../docs/catalog/earthquakes.mdx) | Magnitude 4.5 or higher | 2 min |
+| [Rain forecasts](../docs/catalog/rain.mdx) | At least a 50% chance of rain tomorrow in Seattle | 1 hour |
 
 **Service incidents** · `atlassian`, `claude`, `cloudflare`, `discord`, `docker`, `figma`, `github`, `hashicorp`, `netlify`, `npm`, `openai`, `python`, `reddit`, `render`, `supabase`, `vercel`
 

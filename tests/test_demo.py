@@ -676,4 +676,89 @@ async def test_feed_dialog_uses_available_schemas(chrome, viewer):
         await dialog.get_by_role("button", name="Create feed").click()
         await chrome.expect(dialog.get_by_role("alert")).to_have_text("Preview only")
         assert submissions[-1]["config"] == {"min_magnitude": 2.5, "every": "2m"}
+        await dialog.get_by_label("Feed type").select_option("rain")
+        await chrome.expect(dialog.get_by_label("Latitude")).to_be_empty()
+        await chrome.expect(dialog.get_by_label("Day", exact=True)).to_have_value(
+            "tomorrow"
+        )
+        await chrome.expect(dialog.get_by_label("Rain chance (%)")).to_have_value("50")
+        await chrome.expect(dialog.get_by_label("Check every")).to_have_value("1h")
+        await dialog.get_by_label("Latitude").fill("47.6062")
+        await dialog.get_by_label("Longitude").fill("-122.3321")
+        await dialog.get_by_label("Day", exact=True).select_option("today")
+        await dialog.get_by_role("button", name="Create feed").click()
+        await chrome.expect(dialog.get_by_role("alert")).to_have_text("Preview only")
+        assert submissions[-1]["config"] == {
+            "latitude": 47.6062,
+            "longitude": -122.3321,
+            "threshold": 50,
+            "day": "today",
+            "every": "1h",
+        }
+        assert await dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
         await browser.close()
+
+
+@pytest.mark.parametrize("outcome", ["ok", "retrying"])
+async def test_viewer_status_uses_server_checks_without_emitting_events(
+    tmp_path, monkeypatch, outcome
+):
+    from fastmcp_events import EventsClientExtension
+
+    from croncierge import Batch, get_feed
+
+    monkeypatch.syspath_prepend(str(DEMO.parent))
+    from examples.viewer_feeds import Watches
+    from examples.worker import Conflict, Worker
+
+    release = asyncio.Event()
+
+    async def poll(self, cursor):
+        await release.wait()
+        if outcome == "retrying":
+            raise ValueError("private upstream failure")
+        return Batch("baseline")
+
+    monkeypatch.setattr(type(get_feed("pypi/fastmcp")), "poll", poll)
+    server = create_server(tmp_path / "checks.db")
+    async with Client(server, extensions=[EventsClientExtension()]) as client:
+        stages = []
+        changed = asyncio.Event()
+        worker = Worker(
+            client,
+            client,
+            "unused",
+            tmp_path,
+            lambda stage, **kwargs: stages.append(stage),
+        )
+        watches = Watches(worker, external=True, notify=changed.set)
+        await watches.discover()
+        try:
+            await watches.add(
+                {
+                    "name": "fastmcp-pypi",
+                    "type": "pypi",
+                    "config": {"package": "fastmcp"},
+                    "inbox": False,
+                }
+            )
+            await asyncio.wait_for(changed.wait(), timeout=3)
+            [item] = watches.snapshot()
+            assert item["listening"] and item["check"]["status"] == "pending"
+            key = item["id"]
+            with pytest.raises(Conflict):
+                await watches.refresh({"id": "unrelated"})
+            release.set()
+            await asyncio.wait_for(watches.probes[key], timeout=5)
+            [updated] = watches.snapshot()
+            assert updated["check"]["status"] == outcome
+            assert bool(updated["check"]["last_success_at"]) == (outcome == "ok")
+            assert stages == ["created"]
+            await server.update_feed("fastmcp-pypi", paused=True)
+            await watches.refresh({"id": key})
+            [changed_item] = watches.snapshot()
+            assert changed_item["check"]["status"] == "changed"
+            assert not changed_item["listening"] and watches.listeners[key].done()
+        finally:
+            await watches.close()
+        assert not watches.probes and not watches.listeners and not watches.checks

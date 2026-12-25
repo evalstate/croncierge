@@ -40,6 +40,7 @@
           "catalog/github",
           "catalog/incidents",
           "catalog/earthquakes",
+          "catalog/rain",
           "catalog/web",
           "catalog/decisions"
         ]
