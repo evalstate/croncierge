@@ -47,6 +47,7 @@
         "group": "Optional feeds",
         "icon": "plug",
         "pages": [
+          "catalog/articles",
           "catalog/web",
           "catalog/decisions",
           "catalog/stocks",

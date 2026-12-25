@@ -17,7 +17,7 @@ The first check skips existing versions. On later checks, Croncierge sends each 
 
 **Service incidents** · `atlassian`, `claude`, `cloudflare`, `discord`, `docker`, `figma`, `github`, `hashicorp`, `netlify`, `npm`, `openai`, `python`, `reddit`, `render`, `supabase`, `vercel`
 
-Operators can also enable [web checks](../docs/catalog/web.mdx) for specific HTTPS origins. [AI page decisions](../docs/catalog/decisions.mdx) require a decision model. Operators can connect sources for [stock alerts](../docs/catalog/stocks.mdx), [product prices](../docs/catalog/prices.mdx), and [X posts](../docs/catalog/x.mdx) separately.
+Operators can also enable [article feeds](../docs/catalog/articles.mdx) and [web checks](../docs/catalog/web.mdx) for specific HTTPS origins. [AI page decisions](../docs/catalog/decisions.mdx) require a decision model. Operators can connect sources for [stock alerts](../docs/catalog/stocks.mdx), [product prices](../docs/catalog/prices.mdx), and [X posts](../docs/catalog/x.mdx) separately.
 
 ## Start a feed
 
