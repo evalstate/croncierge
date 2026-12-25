@@ -40,6 +40,15 @@ Find out which types you can create. Each entry describes its configuration sche
 
 The `catalog` type also accepts release IDs such as `pypi/fastmcp`, `npm/typescript`, and `github/astral-sh/uv` with the same defaults as the corresponding release types.
 
+Operators can also enable [web checks](/catalog/web) on approved origins. Each accepts a `url` and an optional `every` (default `5m`).
+
+| Type | Additional settings | Event types |
+| --- | --- | --- |
+| [`uptime`](/catalog/web#check-an-http-status) | Optional `expect`, default `200` | `uptime.down`, `uptime.up` |
+| [`json`](/catalog/web#compare-a-json-field) | `path`, `equals` | `json.matched`, `json.cleared` |
+| [`statuspage`](/catalog/web#add-a-statuspage-site) | Use the origin alone for `url` | `status.incident` |
+| [`ai`](/catalog/decisions) | `question`, requires an operator-supplied decision model | `ai.matched`, `ai.cleared` |
+
 Operators can disable the catalog or supply additional types. A feed attached in Python can also appear as `installed` in listings. Only the operator can supply its code.
 
 ## create_feed
@@ -60,7 +69,7 @@ Create a clock that fires once, one minute from the server’s current time.
 
 - `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A duplicate name fails.
 - `config` holds settings specific to the type. For example, `{"sources":["review","reviews"]}` collects future events from two existing feeds. Each source keeps its own history.
-- For [external feeds](/catalog), `config.every` accepts one positive whole number of minutes, hours, or days from `1m` through `365d`. A source can have one feed per distinct interval.
+- For [external feeds](/catalog), `config.every` accepts one positive whole number of minutes, hours, or days from `1m` through `365d`. For sources in the catalog, each distinct interval can have one feed.
 - `retention` defaults to `24h`. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
 - Set `inbox` to `true` and omit `retention` to keep entries until you delete them or the feed.
 - Set `preview` to `true` to validate the request and preview up to three deadlines without saving or starting the feed. Relative delays are recalculated when you create it.

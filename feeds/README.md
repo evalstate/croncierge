@@ -14,6 +14,8 @@ Supply a public project name such as `pypi/requests`, `npm/typescript`, or `gith
 
 **Service incidents** · `atlassian`, `claude`, `cloudflare`, `discord`, `docker`, `figma`, `github`, `hashicorp`, `netlify`, `npm`, `openai`, `python`, `reddit`, `render`, `supabase`, `vercel`
 
+Operators can also enable [web checks](../docs/catalog/web.mdx) for specific HTTPS origins. These feeds follow HTTP status changes, JSON field values, and additional Statuspage sites. [AI page decisions](../docs/catalog/decisions.mdx) require a separate Python configuration.
+
 ## Start a feed
 
 Call [`list_catalog`](../docs/reference/tools.mdx#list_catalog) with a source ID to find feeds already checking it. Reuse a feed with the interval you want or call [`create_feed`](../docs/reference/tools.mdx#create_feed) to create one.

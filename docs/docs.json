@@ -39,7 +39,9 @@
           "catalog/npm",
           "catalog/github",
           "catalog/incidents",
-          "catalog/earthquakes"
+          "catalog/earthquakes",
+          "catalog/web",
+          "catalog/decisions"
         ]
       },
       {
