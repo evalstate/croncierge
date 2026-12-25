@@ -20,6 +20,7 @@ from pydantic import (
 )
 
 from .catalog import (
+    STATUS_SERVICES,
     Interval,
     Package,
     Repository,
@@ -109,6 +110,50 @@ class GitHubConfig(BaseModel):
         return f"github/{self.repository}"
 
 
+class EarthquakeConfig(BaseModel):
+    """Watch USGS earthquakes at or above the minimum magnitude."""
+
+    model_config = ConfigDict(extra="forbid")
+    min_magnitude: float = Field(
+        default=4.5,
+        ge=0,
+        le=10,
+        multiple_of=0.1,
+        allow_inf_nan=False,
+        strict=True,
+        description="Minimum magnitude, inclusive, to one decimal place.",
+        examples=[2.5, 5.0],
+    )
+    every: Interval = "2m"
+
+    @property
+    def source(self) -> str:
+        return f"earthquakes/{self.min_magnitude or 0:.1f}"
+
+
+class IncidentsConfig(BaseModel):
+    """Watch incident updates from a supported public status page."""
+
+    model_config = ConfigDict(extra="forbid")
+    service: str = Field(
+        description="Service whose public status page to check.",
+        examples=["github"],
+        json_schema_extra={"enum": list(STATUS_SERVICES)},
+    )
+    every: Interval = "2m"
+
+    @field_validator("service")
+    @classmethod
+    def known_service(cls, value: str) -> str:
+        if value not in STATUS_SERVICES:
+            raise ValueError("Choose a supported status service from list_feed_types.")
+        return value
+
+    @property
+    def source(self) -> str:
+        return f"status/{self.service}"
+
+
 class CatalogConfig(BaseModel):
     """Watch a catalog source. Omit every for the source's default interval."""
 
@@ -125,11 +170,23 @@ class CatalogConfig(BaseModel):
         return resolve_source(source).id
 
 
-PUBLIC_TYPES: dict[str, type[CatalogConfig | PyPIConfig | GitHubConfig | NpmConfig]] = {
+PUBLIC_TYPES: dict[
+    str,
+    type[
+        CatalogConfig
+        | PyPIConfig
+        | GitHubConfig
+        | NpmConfig
+        | EarthquakeConfig
+        | IncidentsConfig
+    ],
+] = {
     "catalog": CatalogConfig,
     "pypi": PyPIConfig,
     "npm": NpmConfig,
     "github": GitHubConfig,
+    "earthquake": EarthquakeConfig,
+    "incidents": IncidentsConfig,
 }
 
 

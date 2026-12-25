@@ -9,6 +9,8 @@ Croncierge checks each selected status page every two minutes by default. The fi
 
 ## Services
 
+Use the part after `status/` as the service name. For example, the source ID `status/github` corresponds to `"service": "github"`.
+
 <Services />
 
 For another service that publishes incidents through Statuspage, an operator can [approve its origin](/catalog/web#allow-a-site) and you can [follow it by URL](/catalog/web#add-a-statuspage-site).
@@ -21,14 +23,15 @@ Subscribe to GitHub incident resolutions through Croncierge. Tell me which incid
 
 On a [running server](/quickstart), use [`list_catalog`](/reference/tools#list_catalog) to find the status page. For GitHub, pass `{"query":"status/github"}`. If a feed already checks this source at the interval you want, use its name in the subscription below.
 
-Otherwise call [`create_feed`](/reference/tools#create_feed) with the service’s source ID in `config.source` and a name for the feed. Set `config.every` to [choose a different interval](/catalog#change-the-interval).
+Otherwise call [`create_feed`](/reference/tools#create_feed) with the service name in `config.service`. You can change the [check interval](/catalog#change-the-interval) later without losing your place. Changing the service starts a new baseline.
 
 ```json create_feed
 {
   "name": "github-status",
-  "type": "catalog",
+  "type": "incidents",
   "config": {
-    "source": "status/github"
+    "service": "github",
+    "every": "2m"
   }
 }
 ```

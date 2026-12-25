@@ -54,6 +54,8 @@ The [event viewer](docs/inspect.mdx) traces a callback across two MCP servers wi
 uv run --locked croncierge dev demo --url http://127.0.0.1:8765/mcp
 ```
 
+Use **Add feed** to [watch a public source](docs/inspect.mdx#add-a-feed) from the viewer. With `--url`, those feeds keep running on your server after you close the viewer. Omit `--url` to try them on a temporary server.
+
 ## MCP Events
 
 Croncierge is an open-source event broker built with [FastMCP](https://gofastmcp.com/docs/servers/events). Each callback comes from a **feed**, a named source of events. Agents use [MCP tools](docs/reference/tools.mdx) to create feeds and publish messages. Their hosts [subscribe](docs/subscriptions.mdx) to the events they want to receive.

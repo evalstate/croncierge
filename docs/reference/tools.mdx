@@ -10,9 +10,9 @@ The examples show MCP tool arguments. In FastMCP, call `await client.call_tool(n
 
 ## list_catalog
 
-Look up a public source and the feeds that check it. Omit `query` to browse configured feeds, example projects, and the supported status pages and USGS feed.
+Look up a public source and the feeds that check it. Omit `query` to browse configured feeds, example projects, supported status pages, and a sample USGS threshold.
 
-An exact source ID such as `pypi/requests`, `npm/@modelcontextprotocol/sdk`, or `github/openclaw/openclaw` works even for a project outside the examples. The lookup checks the ID’s format locally. It makes no network requests, so the first successful check confirms that Croncierge can read the source. Other queries match part of a source ID, description, or feed name, ignoring case.
+An exact source ID such as `pypi/requests`, `npm/@modelcontextprotocol/sdk`, or `github/prefecthq/fastmcp` works even for a project outside the examples. The lookup checks the ID’s format locally. It makes no network requests, so the first successful check confirms that Croncierge can read the source. Other queries match part of a source ID, description, or feed name, ignoring case.
 
 ```json list_catalog
 {"query": "fastmcp"}
@@ -36,9 +36,10 @@ Find out which types you can create. Each entry describes its configuration sche
 | `pypi` | A stable [PyPI release](/catalog/pypi) | `package`, optional `every` (default `5m`) |
 | `npm` | A stable [npm release](/catalog/npm) | `package`, optional `every` (default `10m`) |
 | `github` | A published [GitHub release](/catalog/github) | `repository` as `owner/repo`, optional `every` (default `20m`) |
-| `catalog` | A [service incident update](/catalog/incidents), [USGS report](/catalog/earthquakes), or release | `source`, optional `every` (default `2m` for incidents and earthquakes) |
+| `incidents` | A [service incident update](/catalog/incidents) | `service` such as `github`, optional `every` (default `2m`) |
+| `earthquake` | A [USGS report](/catalog/earthquakes) at or above the minimum | Optional `min_magnitude` (default `4.5`) and `every` (default `2m`) |
 
-The `catalog` type also accepts release IDs such as `pypi/fastmcp`, `npm/typescript`, and `github/astral-sh/uv` with the same defaults as the corresponding release types.
+For compatibility, `type: "catalog"` accepts a source ID in `config.source`, such as `pypi/fastmcp`, `status/github`, or `earthquakes/2.5`. It shares the corresponding type’s default interval. Both forms identify the same source, so check [`list_catalog`](#list_catalog) for an existing feed before creating one.
 
 Operators can also enable [web checks](/catalog/web) on approved origins. Each accepts a `url` and an optional `every` (default `5m`).
 

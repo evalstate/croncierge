@@ -1,6 +1,7 @@
 """Operator-selected feeds. Listing the catalog never contacts an upstream."""
 
 import asyncio
+import re
 from dataclasses import dataclass, field, replace
 from typing import Annotated
 
@@ -39,7 +40,8 @@ _STATUS = {
     "supabase": "https://status.supabase.com",
     "vercel": "https://www.vercel-status.com",
 }
-_QUAKES = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson"
+STATUS_SERVICES = tuple(_STATUS)
+_QUAKES = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary"
 
 
 def _package(value: str) -> str:
@@ -50,7 +52,7 @@ def _repository(value: str) -> str:
     owner, _, repo = value.partition("/")
     if "--" in owner or repo in {".", ".."}:
         raise ValueError(
-            "Use a public GitHub owner/repository, e.g. openclaw/openclaw."
+            "Use a public GitHub owner/repository, e.g. PrefectHQ/fastmcp."
         )
     return value.lower()
 
@@ -70,7 +72,7 @@ Repository = Annotated[
     Field(
         pattern=r"^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}$",
         description="Public GitHub owner/repository, without a URL or credentials.",
-        examples=["openclaw/openclaw"],
+        examples=["PrefectHQ/fastmcp"],
     ),
     AfterValidator(_repository),
 ]
@@ -178,9 +180,17 @@ def resolve_source(name: str) -> Source:
             120,
             ("investigating", "identified", "monitoring", "resolved", "postmortem"),
         )
-    if name == "earthquakes/4.5":
+    if family == "earthquakes":
+        if not re.fullmatch(r"(?:[0-9](?:\.[0-9])?|10(?:\.0)?)", target):
+            raise ValueError(
+                "Use earthquakes/<magnitude> from 0 to 10 with at most one decimal place."
+            )
+        minimum = f"{float(target):.1f}"
         return Source(
-            name, "USGS earthquakes of magnitude 4.5 or greater", 120, ("earthquake",)
+            f"earthquakes/{minimum}",
+            f"USGS earthquakes of magnitude {minimum} or greater",
+            120,
+            ("earthquake",),
         )
     raise ValueError(
         "Unknown feed. Use pypi/<package>, npm/<package>, github/<owner>/<repo> or a source from list_catalog."
@@ -290,7 +300,8 @@ class _CatalogFeed(PublicFeed):
             elif family == "status":
                 url = f"{_STATUS[source]}/api/v2/incidents.json"
             else:
-                url = _QUAKES
+                summary = "4.5" if float(source) >= 4.5 else "all"
+                url = f"{_QUAKES}/{summary}_day.geojson"
             result = await snapshot(client, url, previous.etag if previous else None)
             if result is None:
                 return None
@@ -306,7 +317,7 @@ class _CatalogFeed(PublicFeed):
             )
         else:
             generated, items = await asyncio.to_thread(
-                _snapshots.earthquakes, self.target, body
+                _snapshots.earthquakes, self.target, body, float(source)
             )
         return _snapshots.changes(
             previous,
