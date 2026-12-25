@@ -111,7 +111,12 @@ def offline_providers(tmp_path, monkeypatch):
 
     def advance():
         nonlocal changed
-        path.write_text(json.dumps({"item-1": {"price": 49, "currency": "USD"}}))
+        next_price = path.with_suffix(".next")
+        next_price.write_text(
+            json.dumps({"item-1": {"price": 49, "currency": "USD"}}),
+            encoding="utf-8",
+        )
+        next_price.replace(path)
         changed = True
 
     return advance
