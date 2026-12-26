@@ -476,6 +476,46 @@ class SQLStore(ABC):
                 ((feed.revision, every, feed.id) for feed, every in active),
             )
 
+    def registered_polls(
+        self, *, pending: bool = False
+    ) -> list[tuple[Definition, float]]:
+        """Snapshot enabled checks. Only their identities and timing leave the store."""
+        with self._transaction() as db:
+            rows = db.execute(
+                """SELECT name,id,body,revision,cadence FROM feeds JOIN feed_polls USING(id)
+                   WHERE state='active' AND revision IS NOT NULL"""
+                + (" AND checked IS NULL" if pending else "")
+                + " ORDER BY id"
+            )
+            active = []
+            for name, identity, body, revision, every in rows:
+                try:
+                    feed = _parse(name, identity, body)
+                except ValueError:
+                    logger.error("Ignoring unreadable poll source %s", name)
+                    continue
+                if feed.revision == revision:
+                    active.append((feed, every))
+            return active
+
+    def poll_target(
+        self, identity: str, revision: int, every: float
+    ) -> tuple[Definition, str | None, float | None, float] | None:
+        """Fence outdated Dagster definitions before doing any upstream I/O."""
+        with self._transaction() as db:
+            row = db.execute(
+                """SELECT name,body,position,checked,retry_after
+                   FROM feeds JOIN feed_polls USING(id)
+                   WHERE id=? AND state='active' AND revision=? AND cadence=?""",
+                (identity, revision, every),
+            ).fetchone()
+        if row is None:
+            return None
+        feed = _parse(row[0], identity, row[1])
+        if feed.revision != revision:
+            return None
+        return feed, row[2], row[3], row[4]
+
     def due_polls(self, now: float, limit: int) -> list[tuple[Definition, str | None]]:
         with self._transaction() as db:
             rows = db.execute(
@@ -510,10 +550,16 @@ class SQLStore(ABC):
     def poll_status(self, feed: Definition) -> FeedCheck | None:
         with self._transaction() as db:
             row = db.execute(
-                "SELECT checked,success FROM feed_polls WHERE id=?",
+                "SELECT checked,success,body FROM feed_polls JOIN feeds USING(id) WHERE id=?",
                 (feed.id,),
             ).fetchone()
         if row is None or row[0] is None:
+            return None
+        # An edit receipt is prepared before the new definition commits.
+        if (
+            _parse(feed.name, feed.id, row[2]).checkpoint_config
+            != feed.checkpoint_config
+        ):
             return None
         return FeedCheck(
             status="ok" if row[0] == row[1] else "retrying",
