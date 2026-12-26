@@ -58,13 +58,13 @@ Use **Add feed** to [watch a public source](docs/inspect.mdx#add-a-feed) from th
 
 ## MCP Events
 
-Croncierge is an open-source event broker built with [FastMCP](https://gofastmcp.com/docs/servers/events). Each callback comes from a **feed**, a named source of events. Agents use [MCP tools](docs/reference/tools.mdx) to create feeds and publish messages. Their hosts [subscribe](docs/subscriptions.mdx) to the events they want to receive.
+Croncierge is an open-source event broker built with [FastMCP](https://gofastmcp.com/docs/servers/events). Each callback comes from a **feed**, a named source of events. Each kind of feed has its own [MCP tool](docs/reference/tools.mdx), such as `create_clock` or `create_pypi_feed`. Their hosts [subscribe](docs/subscriptions.mdx) to the events they want to receive.
 
 - A [clock](docs/schedules.mdx) can remind an agent at 9 a.m. to review a build. The callback includes the note the agent saved.
 - A [release feed](docs/catalog/pypi.mdx) checks PyPI for new versions of FastMCP. When one appears, the agent receives the version number and a link.
 - A [topic](docs/subscriptions.mdx#receive-a-message) lets one agent ask another to run tests and receive the results later, even if the tests take hours.
 
-All three callbacks arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover a mix of clocks, messages, and external feeds. The [Python API](docs/feeds.mdx) lets developers add new sources or forward events from another MCP server.
+All three callbacks arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover a mix of clocks, messages, and external feeds. With the [Python API](docs/feeds.mdx), developers can install a feed or register a feed type that gives agents a new MCP tool.
 
 Automatic wake-ups require a host that supports MCP Events. Clients with tools alone can read the last 24 hours of events by default. An [inbox](docs/inboxes.mdx) keeps its entries until someone deletes them.
 
