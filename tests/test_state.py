@@ -1,6 +1,9 @@
 """Exercise real component discovery, run execution and versioned state locally."""
 
 import json
+from importlib import import_module
+from pathlib import Path
+from shutil import copytree
 from uuid import uuid4
 
 import dagster as dg
@@ -10,16 +13,11 @@ from croncierge.dagster import FeedLibrary
 
 
 def test_versioned_feed_library(tmp_path, monkeypatch):
+    example = Path(__file__).resolve().parents[1] / "examples" / "dagster_plus"
+    copytree(example, tmp_path, dirs_exist_ok=True)
     monkeypatch.syspath_prepend(str(tmp_path))
-    (tmp_path / "dg.toml").write_text(
-        'directory_type = "project"\n[project]\nroot_module = "feed_project"\n'
-    )
-    project = tmp_path / "feed_project"
-    feeds = project / "defs" / "feeds"
-    feeds.mkdir(parents=True)
-    (project / "__init__.py").touch()
-    (project / "defs" / "__init__.py").touch()
-    (feeds / "defs.yaml").write_text("type: croncierge.dagster.FeedLibrary\n")
+    defs = import_module("croncierge_location.definitions").defs
+
     (tmp_path / "dagster.yaml").write_text(
         "telemetry:\n  enabled: false\n"
         "defs_state_storage:\n"
@@ -44,6 +42,7 @@ def test_versioned_feed_library(tmp_path, monkeypatch):
         tree = dg.ComponentTree.for_project(path_within_project=tmp_path)
         initial = tree.build_defs()
         assert_empty(initial)
+        assert_empty(defs())
         assert store.get_latest_version(key) is None
 
         refresh = initial.resolve_job_def("croncierge_refresh")
