@@ -213,6 +213,9 @@ async def test_in_flight_and_queued_jobs_cannot_overwrite_later_edits(
     pending = asyncio.create_task(asyncio.to_thread(job.execute_in_process))
     try:
         assert await asyncio.to_thread(started.wait, 8)
+        # An overlapping manual run must neither start another read nor fail.
+        await asyncio.to_thread(FeedComponent(reg)._execute)
+        assert calls == [None]
         if change in {"delete", "replace"}:
             store.delete(feed.name)
             if change == "replace":

@@ -175,3 +175,79 @@ def test_invalid_dsn_is_not_disclosed():
     with pytest.raises(RuntimeError) as caught:
         PostgresStore("secret-that-should-not-appear")
     assert "secret" not in str(caught.value)
+
+
+async def test_detached_job_delivers_to_an_mcp_subscriber_and_saves_for_replay(
+    dsn, tmp_path, monkeypatch
+):
+    from contextlib import aclosing
+
+    from fastmcp import Client
+    from fastmcp_events import (
+        EventsClientExtension,
+        poll_events_mcp,
+        subscribe_events,
+    )
+
+    from croncierge import FEED_EVENT, Croncierge
+    from croncierge._components import definitions, snapshot
+    from croncierge._registrations import Registration
+
+    monkeypatch.delenv("CRONCIERGE_DB", raising=False)
+    monkeypatch.setenv("CRONCIERGE_POSTGRES_DSN", dsn)
+    broker = PostgresStore(dsn)
+    worker = PostgresStore(dsn, existing=True)
+    script = """
+from croncierge import Batch, Feed, FeedType, Message
+from pydantic import BaseModel
+
+class Options(BaseModel):
+    station: str
+
+class Observation(Feed):
+    async def poll(self, cursor):
+        current = str(int(cursor or "0") + 1)
+        return Batch(current, {current: Message(topic=self.name, message=current)})
+
+feed_types = [FeedType("observation", Options, lambda config: Observation(config.station, every=15))]
+"""
+    module = tmp_path / "station.py"
+    module.write_text(script)
+    monkeypatch.setenv("CRONCIERGE_FEEDS_MODULE", str(module))
+    server = Croncierge(store=broker, scheduler="dagster", feed_module=module)
+    filters = {"feeds": ["readings"]}
+    async with Client(server, extensions=[EventsClientExtension()]) as subscriber:
+        subscription = subscribe_events(
+            subscriber, FEED_EVENT, filters, delivery="push"
+        )
+        async with aclosing(aiter(subscription)) as stream, asyncio.timeout(15):
+            pending = asyncio.create_task(anext(stream))
+            while subscription.cursor is None:
+                await asyncio.sleep(0.01)
+            async with Client(server) as creator:
+                await creator.call_tool(
+                    "create_observation_feed",
+                    {"name": "readings", "station": "test", "inbox": True},
+                )
+            while not worker.registered_polls():
+                await asyncio.sleep(0.01)
+            [reg] = [Registration.of(*row) for row in worker.registered_polls()]
+            run = definitions(snapshot()).resolve_job_def(reg.job)
+            assert (await asyncio.to_thread(run.execute_in_process)).success
+            event = await pending
+            assert event.data["payload"]["message"] == "1"
+            cursor = (await poll_events_mcp(subscriber, FEED_EVENT, filters)).cursor
+
+    with worker._transaction(write=True) as db:
+        db.execute("UPDATE feed_polls SET checked=checked-16")
+    assert (await asyncio.to_thread(run.execute_in_process)).success
+    restarted = Croncierge(
+        store=PostgresStore(dsn), scheduler="dagster", feed_module=module
+    )
+    async with Client(restarted, extensions=[EventsClientExtension()]) as subscriber:
+        result = await poll_events_mcp(subscriber, FEED_EVENT, filters, cursor=cursor)
+        [new] = result.events
+        assert new.data["payload"]["message"] == "2"
+        history = await restarted.list_events("readings")
+        assert [e.event_id for e in history.events] == [event.event_id, new.event_id]
+        assert worker.position(worker.get("readings")) == "2"

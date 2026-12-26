@@ -550,10 +550,16 @@ class SQLStore(ABC):
     def poll_status(self, feed: Definition) -> FeedCheck | None:
         with self._transaction() as db:
             row = db.execute(
-                "SELECT checked,success FROM feed_polls WHERE id=?",
+                "SELECT checked,success,body FROM feed_polls JOIN feeds USING(id) WHERE id=?",
                 (feed.id,),
             ).fetchone()
         if row is None or row[0] is None:
+            return None
+        # An edit receipt is prepared before the new definition commits.
+        if (
+            _parse(feed.name, feed.id, row[2]).checkpoint_config
+            != feed.checkpoint_config
+        ):
             return None
         return FeedCheck(
             status="ok" if row[0] == row[1] else "retrying",

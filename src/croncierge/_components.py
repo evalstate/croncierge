@@ -2,13 +2,16 @@
 
 import asyncio
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass
+from hashlib import sha256
 
 import dagster as dg
 
 from ._producers import check, worker_store
 from ._registrations import Registration, registry_schema
 from .sqlite import SQLStore
+from .store import AlreadyRunning
 
 
 def snapshot() -> str:
@@ -63,7 +66,12 @@ class FeedComponent(dg.Component):
         store = worker_store()
         # The daemon can have multiple requests in flight (or a manual rerun).
         # Recheck the current generation and due time under the per-feed lock.
-        with store.own_timer(suffix=f".{self.registration.job}.lock"):
+        identity = sha256(self.registration.id.encode()).hexdigest()[:32]
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(store.own_timer(suffix=f".{identity}.lock"))
+            except AlreadyRunning:
+                return
             if target := self._due(store, time.time()):
                 feed, cursor = target
                 saved = asyncio.run(check(store, feed, cursor, environment=True))

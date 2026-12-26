@@ -22,6 +22,11 @@ from .postgres import PostgresStore
 from .sqlite import SQLiteStore, SQLStore
 from .weather import rain
 
+WORKER_REQUIRED = (
+    "Load custom polling feeds with feed_module so Dagster workers can import them. "
+    "Use scheduler='local' for an in-process test."
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -101,7 +106,7 @@ async def check(
     position = cursor
     retry_after = 0.0
     try:
-        if environment:
+        if environment and not feed.public_source and feed.type != rain.name:
             feed_types, feeds = declarations(os.getenv("CRONCIERGE_FEEDS_MODULE"))
             if origins := os.getenv("CRONCIERGE_FEED_ORIGINS"):
                 from .web_feeds import web_feed_types

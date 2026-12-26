@@ -17,6 +17,7 @@ from uuid import uuid4
 from pydantic import SecretStr
 
 from .sqlite import _SCHEMA, SQLStore, Transaction
+from .store import AlreadyRunning
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +128,7 @@ class PostgresStore(SQLStore):
                 ("croncierge:owner:" + self.epoch + suffix,),
             ).fetchone()
             if not row or not row[0]:
-                raise RuntimeError(
+                raise AlreadyRunning(
                     "Another Croncierge process already holds this lock."
                 )
             yield
