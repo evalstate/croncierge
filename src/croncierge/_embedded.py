@@ -22,7 +22,10 @@ import threading
 import time
 from contextlib import suppress
 from pathlib import Path
-from typing import Self
+from typing import TYPE_CHECKING, Self
+
+if TYPE_CHECKING:
+    from dagster import DagsterInstance
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +83,8 @@ class EmbeddedDagster:
         env.update(self.env)
         env.pop("CRONCIERGE_TOKEN", None)
         env.pop("CRONCIERGE_WEBHOOK_KEY", None)
+        env.pop("CRONCIERGE_DAGSTER_TOKEN", None)
+        env.pop("CRONCIERGE_POSTGRES_DSN", None)
         env["CRONCIERGE_DB"] = str(self.database)
         env["DAGSTER_HOME"] = f"{self.database}.dagster"
         return env
@@ -177,6 +182,20 @@ def _control(reload: threading.Event) -> None:
     os.killpg(os.getpid(), signal.SIGKILL)
 
 
+def _recover_runs(instance: DagsterInstance) -> None:
+    """Only the holder of the private instance lock may retire orphaned runs."""
+    from dagster import DagsterRunStatus, RunsFilter
+
+    active = [
+        DagsterRunStatus.STARTING,
+        DagsterRunStatus.STARTED,
+        DagsterRunStatus.CANCELING,
+    ]
+    for run in instance.get_runs(filters=RunsFilter(statuses=active)):
+        if "croncierge/id" in run.tags:
+            instance.report_run_failed(run, "The embedded feed worker was interrupted.")
+
+
 def _run(
     work: Path, children: list[subprocess.Popen[bytes]], reload: threading.Event
 ) -> None:
@@ -211,6 +230,7 @@ def _run(
         time.sleep(0.1)
     sync_list_repositories_grpc(client)
     with DagsterInstance.get() as instance:
+        _recover_runs(instance)
         started = time.time()
         spawn("dagster._daemon", "run", "-w", str(workspace))
         while True:
