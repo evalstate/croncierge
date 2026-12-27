@@ -30,11 +30,12 @@
           "pings",
           "tasks",
           {
-            "group": "Watch for changes",
+            "group": "Web monitors",
             "pages": [
-              "catalog",
-              "catalog/ai",
-              "catalog/decisions"
+              "web-monitors",
+              "monitors/decision",
+              "monitors/agent",
+              "catalog"
             ]
           }
         ]

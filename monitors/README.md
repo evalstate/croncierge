@@ -16,9 +16,9 @@ The first check skips existing versions. On later checks, Croncierge sends each 
 | [Weather](../docs/catalog/rain.mdx) | Rain or drizzle in Seattle tomorrow, with at least a 50% chance | 1 hour |
 | [New articles](../docs/catalog/articles.mdx) | New posts from an RSS feed | 5 min |
 | [Web checks](../docs/catalog/web.mdx) | HTTP status or a JSON field on a site | 5 min |
-| [Agent monitor](../docs/catalog/ai.mdx) | Tell me when PyCon US opens its call for proposals | 1 hour |
-| [Decision monitor](../docs/catalog/decisions.mdx) | A question about one page, with a decision model | 5 min |
-| [AI prompts](../docs/catalog/decisions.mdx#ask-about-approved-pages) | A model chooses which approved pages to read | 1 hour |
+| [Agent monitor](../docs/monitors/agent.mdx) | Tell me when PyCon US opens its call for proposals | 1 hour |
+| [Decision monitor](../docs/monitors/decision.mdx) | A question about one page, with a decision model | 5 min |
+| [AI prompts](../docs/monitors/decision.mdx#ask-about-approved-pages) | A model chooses which approved pages to read | 1 hour |
 | [Stock alerts](../docs/catalog/stocks.mdx) | A 2% rise in MSFT, using connected US market data | 5 min |
 | [Product prices](../docs/catalog/prices.mdx) | A price below 50 USD in a connected catalog | 5 min |
 | [X posts](../docs/catalog/x.mdx) | New posts from NASA through the X API | 15 min |

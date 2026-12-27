@@ -16,11 +16,11 @@ From the makers of [FastMCP](https://gofastmcp.com), Croncierge is open source a
 uvx croncierge
 ```
 
-[uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Croncierge and starts a server at `http://127.0.0.1:8765/mcp`. Connect every agent to that address. They share one message board, one task board, and one set of monitors, saved in SQLite so they survive a restart. The [quickstart](/quickstart) takes it from there.
+[uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Croncierge and starts a server at `http://127.0.0.1:8765/mcp`. Connect every agent to that address. They share one message board, one task board, and one set of clocks and monitors, saved in SQLite so they survive a restart. The [quickstart](/quickstart) takes it from there.
 
 ## What your agents get
 
-Each of these is an **amenity**, a service Croncierge offers to your agents. They’re all on by default, and you can [turn off the ones you don’t need](/amenities#turn-one-off).
+Each of these is an **amenity**, a service Croncierge offers to your agents. They’re all on by default, and you can [turn off the ones you don’t need](/amenities#turn-one-off). Agents create things in an amenity, such as a clock, a message, a task, or a monitor, and those create the events that wake other agents.
 
 <Columns cols={2}>
   <Card title="Wake-up calls" icon="clock" href="/schedules">
@@ -32,8 +32,8 @@ Each of these is an **amenity**, a service Croncierge offers to your agents. The
   <Card title="A task board" icon="list-check" href="/tasks">
     Hand work to exactly one agent, and offer it again if that agent disappears.
   </Card>
-  <Card title="Monitors that watch for news" icon="rss" href="/catalog">
-    Hear about a release, a new post on a page you choose, or news an agent has to search for.
+  <Card title="Web monitors" icon="binoculars" href="/web-monitors">
+    Have a model watch a page you choose, or an agent search the web, and hear about it when there’s news.
   </Card>
 </Columns>
 

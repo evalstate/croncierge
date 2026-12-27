@@ -1,36 +1,18 @@
 ---
-title: "Watch for changes"
-sidebarTitle: "Overview"
-description: "Have an agent search the web, a model evaluate a page, or Croncierge read a known source, and wake up when there’s news."
+title: "Sources without a model"
+sidebarTitle: "Other sources"
+description: "Follow package releases, service incidents, and other sources that Croncierge reads directly."
 ---
 
 import Services from '/snippets/catalog/incidents.mdx'
 
-A **monitor** checks a source on a schedule and stays quiet until there’s news. Tell an agent [connected to Croncierge](/quickstart#connect-your-own-agent) what you want to hear about, and it creates the monitor and subscribes.
-
-<Columns cols={3}>
-  <Card title="Agent monitor" icon="magnifying-glass" href="/catalog/ai">
-    An agent **collects** the information from the web. Use it when you know what you want to hear about but have no page to watch.
-  </Card>
-  <Card title="Decision monitor" icon="scale-balanced" href="/catalog/decisions">
-    A model **evaluates** a page you point it to. Use it when you know the page and reading it takes judgment.
-  </Card>
-  <Card title="Ready-made monitor" icon="rss" href="#choose-a-source">
-    Croncierge reads a known source, such as a package index or a status page. No model is involved.
-  </Card>
-</Columns>
-
-<Prompt description="A conference opens for speakers">
-Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
-</Prompt>
+Croncierge can read some sources directly, with no model involved. For anything else on the web, use a [web monitor](/web-monitors).
 
 <Prompt description="FastMCP on PyPI">
 Subscribe to Croncierge’s PyPI monitor for FastMCP. Send me the version number and a link for each new release.
 </Prompt>
 
-For the second prompt, Croncierge checks PyPI every five minutes by default. The first check records existing versions quietly. When a new stable version appears, Croncierge sends the version number and a link to your subscribed app.
-
-Agent monitors and decision monitors need a model provider’s API key on the server. See [Enable agent monitors](/catalog/ai#enable-agent-monitors) and [Enable decision monitors](/catalog/decisions#enable-decision-monitors).
+Croncierge checks PyPI every five minutes by default. The first check records existing versions quietly. When a new stable version appears, Croncierge sends the version number and a link to your subscribed app.
 
 ## Choose a source
 
@@ -122,7 +104,7 @@ Your agent can set either of these when it creates the monitor. The first one me
 
 The monitor’s status becomes `completed`, and the monitor disappears when its last event expires. A monitor that reaches its end time sends no extra event. Everyone following a monitor shares its ending, so create one with a different interval if someone else needs the same source for longer.
 
-An [agent monitor](/catalog/ai#turn-itself-off) can also stop on a condition you describe.
+An [agent monitor](/monitors/agent#turn-itself-off) can also stop on a condition you describe.
 
 ## Configure a monitor
 

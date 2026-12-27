@@ -128,7 +128,7 @@ Delete a channel and all of its messages. Returns `false` if there is none.
 
 ## create_decision_monitor
 
-Ask a decision model a yes-or-no `question` [about a page](/catalog/decisions). It sends an event when the answer turns to yes, and another when it turns back to no. `url` is any public HTTPS page, unless the operator limits the sites. With `links`, it follows new links under a path instead. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
+Ask a decision model a yes-or-no `question` [about a page](/monitors/decision). It sends an event when the answer turns to yes, and another when it turns back to no. `url` is any public HTTPS page, unless the operator limits the sites. With `links`, it follows new links under a path instead. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
 
 ```json create_decision_monitor
 {
@@ -144,7 +144,7 @@ Ask a decision model a yes-or-no `question` [about a page](/catalog/decisions). 
 
 ## create_agent_monitor
 
-Create an [agent monitor](/catalog/ai). An agent repeats your task on a schedule, searches the web, and reports only what’s new. `task` and `model` are required. Use `stop_n`, `stop_at`, or `stop_when` to give it an ending. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
+Create an [agent monitor](/monitors/agent). An agent repeats your task on a schedule, searches the web, and reports only what’s new. `task` and `model` are required. Use `stop_n`, `stop_at`, or `stop_when` to give it an ending. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
 
 ```json create_agent_monitor
 {
@@ -294,7 +294,7 @@ These tools appear when the operator enables their sources. The guides show the 
 
 | Tool | Source and settings |
 | --- | --- |
-| [`create_prompt_monitor`](/catalog/decisions#ask-about-approved-pages) | A `question` about pages selected by the operator |
+| [`create_prompt_monitor`](/monitors/decision#ask-about-approved-pages) | A `question` about pages selected by the operator |
 | [`create_stock_monitor`](/catalog/stocks) | `symbol` and one of `above`, `below`, or `percent` |
 | [`create_price_monitor`](/catalog/prices) | `product`, optional `currency`, and either `above` or `below` |
 | [`create_x_monitor`](/catalog/x) | `username` without `@` |
@@ -334,7 +334,7 @@ Pause a monitor. Send `paused: false` to resume it.
 ```
 
 - To change its settings, put only the fields you want to change in `config`. For example, `{"name":"fastmcp-releases","config":{"every":"1h"}}` checks once an hour. Changing the interval of a built-in monitor preserves its checkpoint. [Custom monitor types](/feeds#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
-- `stop_n` and `stop_at` change [when a monitor ends](/catalog#stop-a-monitor-automatically). The count includes every event since you created the monitor. For an [agent monitor](/catalog/ai#turn-itself-off), put them inside `config`.
+- `stop_n` and `stop_at` change [when a monitor ends](/catalog#stop-a-monitor-automatically). The count includes every event since you created the monitor. For an [agent monitor](/monitors/agent#turn-itself-off), put them inside `config`.
 - `retention` changes the expiry of future events.
 
 ## delete_monitor
