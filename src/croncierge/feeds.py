@@ -238,8 +238,10 @@ class _Source(FeedActions, ABC):
     def __post_init__(self) -> None:
         TypeAdapter(Topic).validate_python(self.name)
         if self.publishable is None:
-            topic = isinstance(self, Feed) and not self.polling and self.sources is None
-            object.__setattr__(self, "publishable", topic)
+            channel = (
+                isinstance(self, Feed) and not self.polling and self.sources is None
+            )
+            object.__setattr__(self, "publishable", channel)
         # Validate the effective declaration, including subclass event_models.
         models = self.event_models
         if not models:
@@ -280,7 +282,7 @@ class _Source(FeedActions, ABC):
 
 @dataclass(frozen=True)
 class Feed(_Source):
-    """A topic by default. Supply sources to collect feeds, or implement poll."""
+    """A channel by default. Supply sources to collect feeds, or implement poll."""
 
     every: float = 60
     model: type[BaseModel] = Message
@@ -305,7 +307,7 @@ class Feed(_Source):
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             raise ValueError("Feed timeout must be positive and finite.")
         if not self.polling and self.sources is None and not self.publishable:
-            raise ValueError("A topic needs to accept publications.")
+            raise ValueError("A channel needs to accept publications.")
         if self.sources is not None:
             object.__setattr__(self, "sources", tuple(self.sources))
         if self.polling and self.sources is not None:

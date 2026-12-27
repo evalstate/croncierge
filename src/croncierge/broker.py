@@ -140,7 +140,7 @@ class Broker:
             assert public is not None
             source, seconds = public
             return source.producer(name=definition.name, seconds=seconds)
-        if definition.type in ("topic", "clock", "aggregate"):
+        if definition.type in ("channel", "clock", "aggregate"):
             return None
         factory = self.custom.get(definition.type)
         if factory is None:
@@ -162,7 +162,9 @@ class Broker:
         return source
 
     def accepts_messages(self, kind: str) -> bool:
-        return kind == "topic" or kind in self.custom and self.custom[kind].publishable
+        return (
+            kind == "channel" or kind in self.custom and self.custom[kind].publishable
+        )
 
     def available(self, feed: Definition) -> bool:
         if feed.type == "installed":
@@ -268,7 +270,7 @@ class Broker:
                     for f in feeds
                     if not f.paused
                     and not f.completed_at
-                    and f.type not in {"clock", "topic", "aggregate"}
+                    and f.type not in {"clock", "channel", "aggregate"}
                     and self.available(f)
                 }
                 for name, (old, task) in list(running.items()):

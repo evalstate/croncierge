@@ -62,7 +62,7 @@ class BrokerLog(EventLog):
         # MCP publisher. Clocks and producers commit with their state in Store.
         data = FeedEvent.model_validate(event.data)
         if data.type != MESSAGE_EVENT or data.source is not None:
-            raise ValueError("Only direct topic messages can be published.")
+            raise ValueError("Only direct channel messages can be published.")
         message = Published.model_validate(data.payload)
         await commit(
             self.on_append,

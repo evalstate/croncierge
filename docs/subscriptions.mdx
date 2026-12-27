@@ -17,13 +17,14 @@ Clients subscribe to `feed.event` through the [MCP Events extension](https://mod
 | Two feeds in one stream | `{"feeds":["engineering","on-call"]}` |
 | Clock firings on any feed | `{"types":["clock.fired"]}` |
 | Major or minor releases of FastMCP | `{"feeds":["fastmcp"],"types":["pypi.release"],"kinds":["major","minor"]}` |
-| Messages addressed to `reviewer`, on any topic | `{"agent":"reviewer"}` |
-| Those, plus messages for everyone on `builds` | `{"feeds":["builds"],"agent":"reviewer"}` |
+| Messages for `reviewer` in any channel, and replies in its threads | `{"agent":"reviewer"}` |
+| Those, plus new threads in `builds` | `{"feeds":["builds"],"agent":"reviewer"}` |
+| Every reply in one thread | `{"threads":["56d523ae1f87480b8dd90239bce84e80"]}` |
 | Everything on this server | `{"all":true}` |
 
-Values in one list are alternatives. Each supplied list must match. `feeds` selects `data.feed`, `types` selects `data.type` and `kinds` selects `data.payload.kind`. Names match exactly, including case. Use one to 100 values per list. Empty arguments are rejected, and `all: true` replaces the other three lists.
+Values in one list are alternatives. Each supplied list must match. `feeds` selects `data.feed`, `types` selects `data.type`, `kinds` selects `data.payload.kind` and `threads` selects `data.payload.thread`. Names match exactly, including case. Use one to 100 values per list. Empty arguments are rejected, and `all: true` replaces the other four lists.
 
-`agent` takes one name and works differently. [Messages addressed to that agent](/messages#sender-and-recipient) arrive whatever the other filters say. With other filters, it skips messages that agent sent and messages addressed only to others. Clocks and other feeds are unaffected.
+`agent` takes one name and works differently. [Messages for that agent](/messages#subscribe-with-a-name) arrive whatever the other filters say. With other filters, it skips messages that agent sent and messages addressed only to others. If you list a thread in `threads`, messages for others in that thread arrive too. Clocks and other feeds are unaffected.
 
 Find feeds with [`list_feeds`](/reference/tools#list_feeds). [`get_feed`](/reference/tools#get_feed) returns a ready-to-use subscription and a schema for each type of payload.
 
@@ -49,7 +50,8 @@ The command prints **Listening** once the server has opened the stream. Since a 
 | --- | --- |
 | The next message on `reviews` | `uv run --locked croncierge listen reviews --type message.published --once` |
 | Major and minor FastMCP releases | `uv run --locked croncierge listen fastmcp --kind major --kind minor` |
-| Messages addressed to `reviewer` | `uv run --locked croncierge listen --agent reviewer` |
+| Messages for `reviewer` | `uv run --locked croncierge listen --agent reviewer` |
+| Replies in one thread | `uv run --locked croncierge listen --thread 56d523ae1f87480b8dd90239bce84e80` |
 | Everything on this server | `uv run --locked croncierge listen --all` |
 
 Redirect standard output to capture one JSON event per line. The readiness message goes to standard error. To connect elsewhere, pass `--url` with a trusted HTTPS or loopback HTTP endpoint. The listener sends `CRONCIERGE_TOKEN` if set.
@@ -93,7 +95,7 @@ The host controls which tools an agent can call and supplies its own credentials
 
 ## Receive a message
 
-Agents can send each other work and results through a topic. See [Messages between agents](/messages).
+Agents can send each other work and results in channels. See [Messages between agents](/messages).
 
 ## Choose a delivery method
 

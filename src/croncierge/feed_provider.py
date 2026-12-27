@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 from .definitions import UNSTOPPABLE, ConfigModels, EventCount, Retention
 from .models import Topic
 
-_SHORT = {"topic", "clock", "aggregate"}
+_SHORT = {"channel", "clock", "aggregate"}
 _ALIASES = {"rain": "weather", "incidents": "incident"}
 
 
@@ -48,7 +48,8 @@ class _Options(BaseModel):
         False, description="Keep events until deleted. Omit retention when true."
     )
     retention: Retention | None = Field(
-        None, description="Event lifetime in s, m, h or d. Defaults to 24h."
+        None,
+        description="Event lifetime in s, m, h or d. Defaults to 24h, or 30d for a channel.",
     )
     preview: bool = Field(
         False, description="Validate without saving or starting a feed."
@@ -145,7 +146,7 @@ class FeedProvider(LocalProvider):
                 description = f"Create a feed of type {kind}. {description}".strip()
             if kind in {"pypi", "github", "npm", "incidents", "earthquake"}:
                 description += " The first check records a quiet baseline."
-            if kind not in {"topic", "aggregate"}:
+            if kind not in {"channel", "aggregate"}:
                 description += " Subscribe to feed.event by name before creating the feed to catch immediate events."
             self.add_tool(
                 _CreateFeed(

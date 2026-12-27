@@ -3,19 +3,19 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from croncierge.definitions import Definition, TopicConfig
+from croncierge.definitions import ChannelConfig, Definition
 
 NOW = datetime(2026, 12, 22, 16, 2, tzinfo=UTC)
 
 
 def test_topic_defaults_and_inbox_retention():
-    topic = Definition.create("updates", now=NOW)
-    assert topic.type == "topic"
-    assert topic.name == "updates"
-    assert topic.config == {}
-    assert topic.publishable
-    assert topic.retention == "24h"
-    assert topic.clock is None
+    channel = Definition.create("updates", now=NOW)
+    assert channel.type == "channel"
+    assert channel.name == "updates"
+    assert channel.config == {}
+    assert channel.publishable
+    assert channel.retention == "30d"
+    assert channel.clock is None
 
     inbox = Definition.create("inbox", inbox=True, now=NOW)
     assert inbox.inbox
@@ -29,11 +29,11 @@ def test_rejects_invalid_retention(retention):
 
 
 def test_updates_retention_without_changing_identity():
-    topic = Definition.create("updates", now=NOW)
-    updated = topic.update(retention="1d", now=NOW)
-    assert updated.id == topic.id
+    channel = Definition.create("updates", now=NOW)
+    updated = channel.update(retention="1d", now=NOW)
+    assert updated.id == channel.id
     assert updated.retention == "1d"
-    assert topic.retention == "24h"
+    assert channel.retention == "30d"
 
 
 def test_rejects_inbox_with_retention():
@@ -90,7 +90,7 @@ def test_rejects_pausing_and_snoozing_together():
 @pytest.mark.parametrize(
     ("feed_type", "config"),
     [
-        ("topic", {"when": "in 5m"}),
+        ("channel", {"when": "in 5m"}),
         ("clock", {"when": "in 5m", "typo": True}),
         ("clock", {"when": "in 5m", "note": 42}),
         ("aggregate", {"sources": []}),
@@ -137,7 +137,7 @@ def test_catalog_type_requires_a_schema_in_the_configured_models():
             "releases",
             type="catalog",
             config=config,
-            models={"topic": TopicConfig},
+            models={"channel": ChannelConfig},
             now=NOW,
         )
 

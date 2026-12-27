@@ -23,7 +23,7 @@ On a fresh server with no startup feeds, checks begin when a client creates a fe
 
 To allow [article feeds](/catalog/articles) and [web checks](/catalog/web#allow-a-site), pass `--allow-feed-origin` for each public HTTPS origin you trust clients to check. This option works independently of `--no-catalog`.
 
-On macOS and Linux, Croncierge starts [embedded Dagster](/dagster) for the first active polling feed and stops it when you pause or remove the last one. You can also [use an existing Dagster deployment](/dagster#use-your-own-dagster-deployment). Clocks, topic messages, inboxes, upstream MCP subscriptions, and event delivery run directly in Croncierge.
+On macOS and Linux, Croncierge starts [embedded Dagster](/dagster) for the first active polling feed and stops it when you pause or remove the last one. You can also [use an existing Dagster deployment](/dagster#use-your-own-dagster-deployment). Clocks, channel messages, inboxes, upstream MCP subscriptions, and event delivery run directly in Croncierge.
 
 If a host can see the tools but never responds to an alarm, check that it also supports [MCP Events](/subscriptions) and has opened a matching subscription.
 

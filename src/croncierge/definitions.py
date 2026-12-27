@@ -38,14 +38,14 @@ Settings = TypeVar("Settings", bound=BaseModel)
 Retention = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,8}[smhd]$")]
 EventCount = Annotated[int, Field(ge=1)]
 DEFAULT_RETENTION = "24h"
+# Agents return to a conversation long after other events have gone stale.
+CHANNEL_RETENTION = "30d"
 
 
-class TopicConfig(BaseModel):
-    """Open a channel for agents to message each other with requests, results or news.
-    Any client of this server can send to it with publish, and every subscriber
-    receives message.published. Replies can use the same topic. Agents subscribe
-    with agent="their-name" to get messages addressed to them and skip the rest.
-    Set inbox=true if the receiver may be away."""
+class ChannelConfig(BaseModel):
+    """Open a channel where agents talk to each other. You rarely need this, since post
+    creates a channel the first time it is used. Call it to choose settings, such as
+    inbox=true to keep messages until someone deletes them."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -260,7 +260,7 @@ class FeedType(Generic[Settings]):
 
 ConfigModels = Mapping[str, type[BaseModel]]
 BUILTINS: ConfigModels = {
-    "topic": TopicConfig,
+    "channel": ChannelConfig,
     "clock": ClockConfig,
     "aggregate": AggregateConfig,
     **PUBLIC_TYPES,
@@ -275,7 +275,7 @@ def _settings(models: ConfigModels, kind: str, config: dict[str, Any]) -> BaseMo
 
 
 # Clocks have stop_at in their own settings. The others only pass on messages.
-UNSTOPPABLE = frozenset({"topic", "clock", "aggregate"})
+UNSTOPPABLE = frozenset({"channel", "clock", "aggregate"})
 
 
 def _schedule(name: str, settings: BaseModel, now: datetime) -> Schedule:
@@ -305,7 +305,9 @@ class Definition(BaseModel):
     cadence_field: str | tuple[str, ...] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    publishable: bool = Field(default_factory=lambda data: data.get("type") == "topic")
+    publishable: bool = Field(
+        default_factory=lambda data: data.get("type") == "channel"
+    )
     inbox: bool = False
     retention: Retention | None = DEFAULT_RETENTION
     paused: bool = False
@@ -321,9 +323,11 @@ class Definition(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def saved_clock(cls, data: Any) -> Any:
+    def old_names(cls, data: Any) -> Any:
         if isinstance(data, dict) and data.get("type") == "clock":
             return data | {"config": _renamed(data.get("config"))}
+        if isinstance(data, dict) and data.get("type") == "topic":
+            return data | {"type": "channel"}
         return data
 
     @model_validator(mode="after")
@@ -408,7 +412,7 @@ class Definition(BaseModel):
         cls,
         name: str,
         *,
-        type: str = "topic",
+        type: str = "channel",
         config: dict[str, Any] | None = None,
         inbox: bool = False,
         publishable: bool | None = None,
@@ -429,12 +433,14 @@ class Definition(BaseModel):
             config=settings.model_dump(mode="json"),
             cadence_field=cadence_field,
             inbox=inbox,
-            publishable=type == "topic" if publishable is None else publishable,
+            publishable=type == "channel" if publishable is None else publishable,
             clock=clock,
             stop_n=stop_n,
             stop_at=_end(stop_at, now),
             retention=retention
             if inbox or retention is not None
+            else CHANNEL_RETENTION
+            if type == "channel"
             else DEFAULT_RETENTION,
         )
 

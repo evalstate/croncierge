@@ -98,7 +98,7 @@ async def test_tool_reference_examples_work_through_mcp(tmp_path):
         assert "clock.fired" in details.structured_content["events"]
         changed = await client.call_tool("update_feed", tools["update_feed"])
         assert changed.structured_content["status"] == "paused"
-        await client.call_tool("create_topic", tools["create_topic"])
+        await client.call_tool("create_channel", tools["create_channel"])
         collected = await client.call_tool(
             "create_aggregate", tools["create_aggregate"]
         )
@@ -113,7 +113,7 @@ async def test_tool_reference_examples_work_through_mcp(tmp_path):
 async def test_message_reference_examples_work_through_mcp(tmp_path):
     name = "message.published"
     tools = dict(arguments("reference/tools.mdx"))
-    request = tools["publish"]
+    request = tools["post"]
     documented = EventOccurrence.model_validate(
         dict(arguments("reference/event.mdx"))[name]
     )
@@ -121,10 +121,12 @@ async def test_message_reference_examples_work_through_mcp(tmp_path):
     async with Client(
         create_server(tmp_path / "agenda.db"), extensions=[EventsClientExtension()]
     ) as client:
-        await client.call_tool("create_topic", {"name": request["feed"], "inbox": True})
-        filters = {"feeds": [request["feed"]], "types": [name]}
+        await client.call_tool(
+            "create_channel", {"name": request["channel"], "inbox": True}
+        )
+        filters = {"feeds": [request["channel"]], "types": [name]}
         cursor = (await poll_events_mcp(client, FEED_EVENT, filters)).cursor
-        result = await client.call_tool("publish", request)
+        result = await client.call_tool("post", request)
         [event] = (
             await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
         ).events
@@ -143,17 +145,18 @@ async def test_message_reference_examples_work_through_mcp(tmp_path):
         event.timestamp
     )
     assert event.name == FEED_EVENT
-    assert event.data == documented.data
+    expected = documented.data["payload"] | {"thread": event.event_id}
+    assert event.data == documented.data | {"payload": expected}
 
 
 async def test_inbox_guide_copies_only_future_messages_for_an_offline_receiver(
     tmp_path,
 ):
-    reviews, publish, history, clock, aggregate = arguments("inboxes.mdx")
+    reviews, post, history, clock, aggregate = arguments("inboxes.mdx")
     server = create_server(tmp_path / "inboxes.db")
     async with Client(server) as sender:
         await sender.call_tool(*reviews)
-        before = (await sender.call_tool(*publish)).structured_content
+        before = (await sender.call_tool(*post)).structured_content
         await sender.call_tool(*clock)
         # Keep the live weekday clock from racing the message-only assertions.
         await sender.call_tool(
@@ -171,7 +174,7 @@ async def test_inbox_guide_copies_only_future_messages_for_an_offline_receiver(
             cursor = (await poll_events_mcp(receiver, FEED_EVENT, filters)).cursor
 
         assert not receiver.is_connected()
-        sent = (await sender.call_tool(*publish)).structured_content
+        sent = (await sender.call_tool(*post)).structured_content
         async with Client(server, extensions=[EventsClientExtension()]) as receiver:
             filtered = await poll_events_mcp(
                 receiver, FEED_EVENT, filters, cursor=cursor
@@ -183,7 +186,7 @@ async def test_inbox_guide_copies_only_future_messages_for_an_offline_receiver(
             assert copy["data"] == {
                 **sent["data"],
                 "feed": name,
-                "source": publish[1]["feed"],
+                "source": post[1]["channel"],
             }
             removed = await receiver.call_tool(
                 "delete_event", {"feed": name, "event_id": copy["event_id"]}
@@ -503,7 +506,6 @@ async def test_messages_guide_request_and_reply(private_endpoint):
         AsyncExitStack() as stack,
         asyncio.TaskGroup() as tasks,
     ):
-        await worker.call_tool("create_topic", {"name": "testing"})
         results, _ = await next_push(
             caller,
             FEED_EVENT,
@@ -524,18 +526,23 @@ async def test_messages_guide_request_and_reply(private_endpoint):
         assert not results.done()
 
         tool, answer = reply
-        assert answer["to"] == [job.data["payload"]["from"]]
-        response = await worker.call_tool(tool, {**answer, "in_reply_to": job.event_id})
+        response = await worker.call_tool(tool, {**answer, "message_id": job.event_id})
         report = await results
         assert report.event_id == response.structured_content["event_id"]
         assert report.event_id != job.event_id
         assert [report.data["payload"]["from"]] == request[1]["to"]
+        assert report.data["payload"]["to"] == [job.data["payload"]["from"]]
         assert report.data["payload"]["in_reply_to"] == job.event_id
+        assert report.data["payload"]["thread"] == job.event_id
 
     async with client() as returning:
         history = await returning.call_tool("list_events", {"feed": "testing"})
         assert history.structured_content["events"] == [
-            sent.structured_content,
+            {
+                k: v
+                for k, v in sent.structured_content.items()
+                if k != "channel_created"
+            },
             response.structured_content,
         ]
 
@@ -722,7 +729,7 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
             Client(url) as publisher,
             Client(relay, extensions=[EventsClientExtension()]) as reviewer,
         ):
-            await publisher.call_tool("create_topic", {"name": report["feed"]})
+            await publisher.call_tool("create_channel", {"name": report["channel"]})
             subscription = subscribe_events(
                 reviewer, FEED_EVENT, {"feeds": ["passed-builds"]}, delivery="push"
             )
@@ -741,11 +748,11 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
                 # A skipped event still checkpoints the relay, proving its upstream
                 # stream is active before the documented successful build is sent.
                 while book.position(book.get("passed-builds")) is None:
-                    await publisher.call_tool("publish", failed)
+                    await publisher.call_tool("post", failed)
                     await asyncio.sleep(0.05)
                 assert not incoming.done()
 
-                await publisher.call_tool("publish", report)
+                await publisher.call_tool("post", report)
                 assert (await incoming).data == {
                     "feed": "passed-builds",
                     "type": "review.ready",

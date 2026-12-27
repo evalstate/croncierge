@@ -1,4 +1,4 @@
-"""Publish messages to a topic on a shared Croncierge server."""
+"""Publish messages to a channel on a shared Croncierge server."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .models import Context, Topic
 
 MESSAGE_EVENT = "message.published"
-Text = Annotated[str, Field(min_length=1, max_length=4096, pattern=r"\S")]
+Text = Annotated[str, Field(min_length=1, max_length=16384, pattern=r"\S")]
 Recipients = Annotated[list[Topic], Field(max_length=100)]
 EventId = Annotated[str, Field(min_length=1, max_length=512)]
 

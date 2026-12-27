@@ -24,12 +24,12 @@ def store(tmp_path):
 def test_definitions_events_and_resume_cursor_survive_reopen(tmp_path):
     path = tmp_path / "broker.db"
     first = SQLiteStore(path)
-    topic = first.create(Definition.create("news", now=NOW))
+    channel = first.create(Definition.create("news", now=NOW))
     cursor = first.head()
     published = first.publish("news", "hello", now=NOW)
 
     reopened = SQLiteStore(path)
-    assert reopened.get("news") == topic
+    assert reopened.get("news") == channel
     assert (reopened.history("news", now=NOW)).events[0] == published
     resumed = reopened.read(cursor, count=10, now=NOW)
     assert not resumed.truncated
@@ -160,16 +160,16 @@ def test_delete_event_is_scoped_to_its_inbox(store):
     assert not (store.history("inbox-a", now=NOW)).events
 
 
-def test_delete_event_rejects_non_inbox_feed(store):
+def test_delete_event_removes_a_message_from_a_channel(store):
     store.create(Definition.create("regular", now=NOW))
-    published = store.publish("regular", "keep me", now=NOW)
+    published = store.publish("regular", "take me back", now=NOW)
 
-    with pytest.raises(ValueError):
-        store.delete_event("regular", published.event_id)
-    assert list((store.history("regular", now=NOW)).events) == [published]
+    assert store.delete_event("regular", published.event_id)
+    assert not store.delete_event("regular", published.event_id)
+    assert store.history("regular", now=NOW).events == []
 
 
-def test_publish_to_empty_topic_wraps_message_and_context(store):
+def test_publish_to_empty_channel_wraps_message_and_context(store):
     store.create(Definition.create("news", now=NOW))
 
     event = store.publish("news", "hello", context={"key": 42}, now=NOW)
@@ -177,14 +177,18 @@ def test_publish_to_empty_topic_wraps_message_and_context(store):
     assert event.data.feed == "news"
     assert event.data.type == MESSAGE_EVENT
     assert event.data.source is None
-    assert event.data.payload == {"message": "hello", "context": {"key": 42}}
+    assert event.data.payload == {
+        "thread": event.event_id,
+        "message": "hello",
+        "context": {"key": 42},
+    }
 
 
 @pytest.mark.parametrize(
     ("kind", "config"),
     [("clock", {"when": "in 1m"}), ("aggregate", {"sources": ["source"]})],
 )
-def test_publish_rejects_non_topic_types(store, kind, config):
+def test_publish_rejects_non_channel_types(store, kind, config):
     store.create(Definition.create("source", now=NOW))
     store.create(Definition.create("destination", type=kind, config=config, now=NOW))
 
@@ -193,9 +197,9 @@ def test_publish_rejects_non_topic_types(store, kind, config):
     assert not (store.history("destination", now=NOW)).events
 
 
-def test_publish_rejects_paused_topic(store):
-    topic = store.create(Definition.create("news", now=NOW))
-    store.replace(topic, topic.update(paused=True, now=NOW))
+def test_publish_rejects_paused_channel(store):
+    channel = store.create(Definition.create("news", now=NOW))
+    store.replace(channel, channel.update(paused=True, now=NOW))
 
     with pytest.raises(ValueError):
         store.publish("news", "message", now=NOW)
@@ -624,11 +628,11 @@ async def test_failed_mixed_attachment_rolls_back_feeds_and_does_not_bind_object
 
 
 async def test_invalid_aggregate_attachment_rolls_back_mixed_batch(store):
-    topic = Feed("news")
-    invalid = Feed("aggregate", sources=[topic, "unknown"])
+    channel = Feed("news")
+    invalid = Feed("aggregate", sources=[channel, "unknown"])
 
     with pytest.raises(ValueError, match="unknown"):
-        Croncierge(store=store, feeds=[topic, invalid])
+        Croncierge(store=store, feeds=[channel, invalid])
 
     assert not store.list_feeds()
     with pytest.raises(RuntimeError, match="Attach this feed"):

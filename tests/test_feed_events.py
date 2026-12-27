@@ -162,7 +162,7 @@ async def test_live_push_can_subscribe_before_a_feed_exists(connection):
 @pytest.mark.parametrize(
     ("definition_type", "config", "payload_type"),
     [
-        ("topic", {}, "message.published"),
+        ("channel", {}, "message.published"),
         ("clock", {"when": "in 5m"}, "clock.fired"),
         ("catalog", {"source": "fastmcp"}, "pypi.release"),
         ("catalog", {"source": "github/astral-sh/uv"}, "github.release"),
@@ -222,7 +222,7 @@ async def test_event_discovery_describes_subscription_argument_bounds(connection
     schema = event.input_schema
     assert schema["additionalProperties"] is False
     fields = schema["properties"]
-    assert set(fields) == {"all", "feeds", "types", "kinds", "agent"}
+    assert set(fields) == {"all", "feeds", "types", "kinds", "agent", "threads"}
     assert fields["all"] == {"default": False, "type": "boolean"}
     for name in ("feeds", "types", "kinds"):
         array = next(part for part in fields[name]["anyOf"] if part["type"] == "array")

@@ -36,7 +36,7 @@ One client can create a feed and another can receive its callbacks. Here, a work
 
 <img width="704" src="/images/handoff.svg" alt="A worker subscribes. At 08:00 the caller sets a clock for 09:00 and exits. Croncierge sends the event to the worker at 09:00." />
 
-Croncierge delivers every callback as [`feed.event`](/reference/event), so a single subscription can follow clocks, topics, and external feeds together.
+Croncierge delivers every callback as [`feed.event`](/reference/event), so a single subscription can follow clocks, channels, and external feeds together.
 
 For immediate delivery, the host keeps a [push stream](/subscriptions#choose-a-delivery-method) open or renews a [webhook subscription](/webhooks). The host decides whether to start a new turn and which tools the agent can use.
 
