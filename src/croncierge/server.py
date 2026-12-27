@@ -22,7 +22,14 @@ from ._scheduling import CREATE_HELP, EVENT, INSTRUCTIONS, install_tools
 from .agents import agent_feed_type
 from .broker import Broker
 from .catalog import available_feeds, catalog_id, resolve_source
-from .definitions import DEFAULT_RETENTION, Definition, FeedType, Producer, Retention
+from .definitions import (
+    DEFAULT_RETENTION,
+    Definition,
+    EventCount,
+    FeedType,
+    Producer,
+    Retention,
+)
 from .events import FEED_EVENT, event_schema
 from .feed_provider import FeedProvider
 from .feeds import Clock, Feed, FeedActions, FeedCheck, MCPFeed
@@ -96,6 +103,10 @@ class FeedDetails(FeedSummary, FeedActions):
     now: AwareDatetime
     upcoming: list[AwareDatetime]
     completed_at: AwareDatetime | None
+    stop_n: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    stop_at: AwareDatetime | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     events: dict[str, dict[str, Any]]
     subscription: dict[str, Any]
     preview: bool
@@ -201,6 +212,8 @@ def _details(
         config=feed.config,
         now=now,
         completed_at=feed.completed_at,
+        stop_n=feed.stop_n,
+        stop_at=feed.stop_at,
         upcoming=feed.clock.preview() if feed.clock else [],
         events=_schemas(broker, feed, producer),
         preview=preview,
@@ -476,6 +489,8 @@ class Croncierge(FastMCP):
             examples[exact.key] = exact
         candidates = []
         for feed in await asyncio.to_thread(self._broker.store.list_feeds):
+            if feed.completed_at:
+                continue
             try:
                 public = feed.public_source
             except ValueError:
@@ -540,6 +555,8 @@ class Croncierge(FastMCP):
         config: dict[str, Any] | None = None,
         inbox: bool = False,
         retention: Retention | None = None,
+        stop_n: EventCount | None = None,
+        stop_at: str | None = None,
         preview: bool = False,
     ) -> FeedDetails:
         """Create a named feed directly with a type and config. For public releases
@@ -553,7 +570,8 @@ class Croncierge(FastMCP):
         Recurring clocks accept start and until as times or delays. For an aggregate
         supply config={"sources":["a","b"]} with existing feed names.
         Retention defaults to 24h (s, m, h, d). Set inbox=true instead to keep
-        events until deletion. preview=true validates without saving or starting.
+        events until deletion. A feed that watches a source accepts stop_n
+        and stop_at. The first one met turns it off. preview=true validates without saving or starting.
         All settings are shared. Never include credentials. Subscribe separately
         to feed.event by name before creating a condition feed or short clock.
         If created first, subscribe, check list_events once and deduplicate by event ID."""
@@ -568,6 +586,8 @@ class Croncierge(FastMCP):
             config=config,
             inbox=inbox,
             retention=retention,
+            stop_n=stop_n,
+            stop_at=stop_at,
             now=now,
         )
         result = await self._describe(feed, now, preview=preview)
@@ -586,14 +606,24 @@ class Croncierge(FastMCP):
         paused: bool | None = None,
         snooze_until: str | None = None,
         retention: Retention | None = None,
+        stop_n: EventCount | None = None,
+        stop_at: str | None = None,
     ) -> FeedDetails:
         """Use get_feed for current settings. Pass only changed settings inside
         config, e.g. config={"every":"10m"}.
         Set paused to pause or resume. Snooze a clock to a delay like 'in 1h'
         or an ISO time, then resume its cadence. Changing a clock rule
-        recomputes future times. Retention changes apply to new events only."""
+        recomputes future times. Retention changes apply to new events only.
+        stop_n counts every event since creation. stop_at is a delay such
+        as 'in 30d' or an ISO time with a UTC offset. Clock and agent feeds keep
+        their stop settings in config."""
         return await self._feed(name).update(
-            config=config, paused=paused, snooze_until=snooze_until, retention=retention
+            config=config,
+            paused=paused,
+            snooze_until=snooze_until,
+            retention=retention,
+            stop_n=stop_n,
+            stop_at=stop_at,
         )
 
     async def delete_feed(self, name: Topic) -> bool:

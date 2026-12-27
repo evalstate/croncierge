@@ -85,12 +85,16 @@ def _save(db: Transaction, feed: Definition, *, new: bool = False) -> None:
     deadline = (
         feed.clock.next_at.timestamp() if feed.clock and not feed.paused else None
     )
+    # An end time is absolute, so it also ends a paused feed.
+    if feed.stop_at and not feed.completed_at:
+        deadline = feed.stop_at.timestamp()
     ttl = feed.lifetime.total_seconds() if feed.lifetime else None
     state = "complete" if feed.completed_at else "paused" if feed.paused else "active"
     # Keep the original unique key at the default interval, including for
     # databases created before configurable feeds. ':' is never a source character.
     catalog = None
-    if public := feed.public_source:
+    # A finished feed frees its source for a new one.
+    if not feed.completed_at and (public := feed.public_source):
         source, seconds = public
         catalog = source.key
         if seconds != source.default_seconds:
@@ -141,12 +145,13 @@ def _set_sources(db: Transaction, feed: Definition) -> None:
         raise ValueError("Aggregate feeds cannot form a cycle.")
 
 
-def _append(db: Transaction, item: StoredEvent, *, forwarded: bool = False) -> None:
-    """Record each destination once. Every copy has its own expiry and identity."""
+def _append(db: Transaction, item: StoredEvent, *, forwarded: bool = False) -> bool:
+    """Record each destination once. Every copy has its own expiry and identity.
+    False if the source has already recorded this event."""
     if db.execute(
         "SELECT 1 FROM entries WHERE event_id=?", (item.event_id,)
     ).fetchone():
-        return
+        return False
     data = item.data
     stamp = item.timestamp.timestamp()
     targets = db.execute(
@@ -181,6 +186,7 @@ def _append(db: Transaction, item: StoredEvent, *, forwarded: bool = False) -> N
                 int(forwarded),
             ),
         )
+    return True
 
 
 def _legacy_schedule(db: Transaction, schedule: Schedule) -> Definition:
@@ -226,6 +232,9 @@ _SCHEMA = """
         );
         CREATE TABLE IF NOT EXISTS feed_failures (
             id TEXT PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE, reason TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS feed_counts (
+            id TEXT PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE, sent BIGINT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS declared_clocks (
             name TEXT PRIMARY KEY REFERENCES feeds(name) ON DELETE CASCADE
@@ -407,7 +416,8 @@ class SQLStore(ABC):
             )
 
     def tick(self, now: datetime) -> tuple[int, datetime | None]:
-        """Commit the event and the next deadline in the same transaction."""
+        """Commit the event and the next deadline in the same transaction.
+        Count the clocks that fired and the feeds that reached their end time."""
         count = 0
         with self._transaction(write=True) as db:
             db.execute("DELETE FROM entries WHERE expires<=?", (now.timestamp(),))
@@ -422,6 +432,10 @@ class SQLStore(ABC):
             for name, identity, body in rows:
                 try:
                     feed = _parse(name, identity, body)
+                    if feed.stop_at:
+                        _save(db, feed.model_copy(update={"completed_at": now}))
+                        count += 1
+                        continue
                     following = feed.advance(now)
                     clock = feed.clock
                     if clock is None:
@@ -615,6 +629,7 @@ class SQLStore(ABC):
                 or row[2] != "active"
                 or row[1] != previous
                 or _parse(definition.name, definition.id, row[0]) != definition
+                or (definition.stop_at and definition.stop_at <= now)
             ):
                 return False
             if poll_retry_after is not None:
@@ -643,6 +658,16 @@ class SQLStore(ABC):
             # Different sources may reuse the same upstream item ID after a
             # configuration change. Pause/resume must preserve the namespace.
             namespace = json.dumps(definition.checkpoint_config, sort_keys=True)
+            limit = definition.stop_n
+            sent = 0
+            if items:
+                count = db.execute(
+                    "SELECT sent FROM feed_counts WHERE id=?", (definition.id,)
+                ).fetchone()
+                sent = count[0] if count else 0
+                if limit:
+                    # An edit can lower the limit below what the feed already sent.
+                    limit = max(limit, sent + 1)
             for key, data in items.items():
                 if data.feed != definition.name or data.source is not None or not key:
                     raise ValueError("An upstream feed can only emit its own events.")
@@ -650,7 +675,16 @@ class SQLStore(ABC):
                 event = StoredEvent(
                     event_id=f"{definition.id}:{digest}", timestamp=now, data=data
                 )
-                _append(db, event, forwarded=forwarded)
+                sent += _append(db, event, forwarded=forwarded)
+                if sent == limit:
+                    done = True
+                    break
+            if items:
+                db.execute(
+                    """INSERT INTO feed_counts(id,sent) VALUES(?,?)
+                       ON CONFLICT(id) DO UPDATE SET sent=excluded.sent""",
+                    (definition.id, sent),
+                )
             db.execute(
                 "UPDATE feeds SET position=? WHERE id=?", (position, definition.id)
             )
