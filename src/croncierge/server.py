@@ -19,7 +19,7 @@ from ._location import DagsterDeployment
 from ._producers import WORKER_REQUIRED, declarations
 from ._registrations import Registration
 from ._scheduling import CREATE_HELP, EVENT, INSTRUCTIONS, install_tools
-from .agents import agent_feed_type
+from .ai_feeds import ai_feed_type
 from .broker import Broker
 from .catalog import available_feeds, catalog_id, resolve_source
 from .definitions import DEFAULT_RETENTION, Definition, FeedType, Producer, Retention
@@ -95,6 +95,11 @@ class FeedDetails(FeedSummary, FeedActions):
     preview: bool
     check: FeedCheck | None = Field(
         default=None, exclude_if=lambda value: value is None
+    )
+    error: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Why the server can't load this feed.",
     )
 
 
@@ -176,6 +181,7 @@ def _details(
         events=_schemas(broker, feed, producer),
         preview=preview,
         check=check.model_copy() if check else None,
+        error=broker.load_error(feed),
         subscription={"name": FEED_EVENT, "arguments": {"feeds": [feed.name]}},
     )
 
@@ -300,8 +306,8 @@ class Croncierge(FastMCP):
                     "CRONCIERGE_FEEDS_MODULE": feed_module,
                 }
         # Dagster AI needs Python below 3.14. A feed module can supply its own agent.
-        if catalog and installed_ai() and "agent" not in {t.name for t in feed_types}:
-            feed_types = (*feed_types, agent_feed_type())
+        if catalog and installed_ai() and "ai" not in {t.name for t in feed_types}:
+            feed_types = (*feed_types, ai_feed_type())
         self._broker = Broker(
             self,
             store,

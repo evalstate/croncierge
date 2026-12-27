@@ -106,7 +106,7 @@ class Broker:
         self.checks: dict[tuple[str, int], FeedCheck] = {}
         # A replacement factory can reject saved settings even if its Pydantic
         # model hasn't changed. Check before serving tools, outside write locks.
-        self._unavailable: dict[str, dict[str, Any]] = {}
+        self._unavailable: dict[str, tuple[dict[str, Any], str]] = {}
         if self.custom:
             for saved in store.list_feeds():
                 if saved.type in self.custom:
@@ -120,8 +120,14 @@ class Broker:
                         self._unavailable_source(saved, error)
 
     def _unavailable_source(self, feed: Definition, error: Exception) -> None:
-        self._unavailable[feed.id] = feed.config
-        logger.error("Cannot load feed %s (%s)", feed.name, type(error).__name__)
+        reason = failure(error)
+        self._unavailable[feed.id] = feed.config, reason
+        logger.error("Cannot load feed %s (%s)", feed.name, reason)
+
+    def load_error(self, feed: Definition) -> str | None:
+        """Why this server rejected the feed's current settings."""
+        config, reason = self._unavailable.get(feed.id, (None, None))
+        return reason if config == feed.config else None
 
     def producer(self, definition: Definition) -> Producer | None:
         """Resolve only trusted sources configured on this server."""
@@ -161,9 +167,7 @@ class Broker:
     def available(self, feed: Definition) -> bool:
         if feed.type == "installed":
             return feed.name in self.installed
-        return (
-            feed.type in self.models and self._unavailable.get(feed.id) != feed.config
-        )
+        return feed.type in self.models and self.load_error(feed) is None
 
     def can_publish(self, feed: Definition) -> bool:
         """The current server determines capabilities, including after a restart."""

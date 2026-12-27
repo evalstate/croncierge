@@ -166,7 +166,7 @@ def main() -> None:
     parser.add_argument(
         "--no-catalog",
         action="store_true",
-        help="Disable client-configured catalog feeds and agent feeds. Explicit --feed and --allow-feed-origin still work.",
+        help="Disable client-configured catalog feeds and AI feeds. Explicit --feed and --allow-feed-origin still work.",
     )
     parser.add_argument(
         "--scheduler",
@@ -218,7 +218,7 @@ def main() -> None:
                 parser.error(f"Missing feed environment variable {key}.")
             dagster_env[key] = os.environ[key]
         if installed_ai():
-            # Each AI feed names its own model, so workers need every key.
+            # Each feed names its own model, so workers need every key.
             dagster_env |= {k: os.environ[k] for k in PROVIDER_KEYS if k in os.environ}
     else:
         if args.feed_env:
