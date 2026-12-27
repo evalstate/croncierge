@@ -121,7 +121,7 @@ async def test_replies_wake_the_people_in_a_thread(client):
         message_id=question["event_id"],
         after=page["next_cursor"],
     )
-    assert texts(page["events"] + rest["events"]) == [
+    assert [post["message"] for post in page["messages"] + rest["messages"]] == [
         "Why is CI red?",
         "Looking",
         "Can you review?",
@@ -171,9 +171,9 @@ def outline(page):
     """Each thread's message, reply count and the replies shown."""
     return [
         (
-            texts([thread["message"]])[0],
+            thread["message"]["message"],
             thread["reply_count"],
-            texts(thread["latest_replies"]),
+            [post["message"] for post in thread["latest_replies"]],
         )
         for thread in page["threads"]
     ]
@@ -229,13 +229,101 @@ async def test_read_channel_covers_only_channels(client):
 
 
 async def test_replies_stay_readable_after_their_message_is_deleted(client):
-    await call(client, "create_channel", name="builds", inbox=True)
     first = await call(client, "post", channel="builds", message="First", from_="a")
     thread = first["event_id"]
     await call(client, "reply", message_id=thread, message="One", from_="b")
     await call(client, "delete_event", feed="builds", event_id=thread)
     [left] = (await call(client, "read_channel", channel="builds"))["threads"]
     assert (left["thread"], left["message"], left["reply_count"]) == (thread, None, 1)
+
+
+def draw(board):
+    """Render a message board from nothing but what read_board returned."""
+    lines = [
+        "  ".join(f"#{c['channel']} ({c['thread_count']})" for c in board["channels"])
+    ]
+    for thread in board["threads"]:
+        opening = thread["message"]
+        to = "".join(f" @{name}" for name in opening["to"] or ())
+        lines.append(
+            f"#{thread['channel']} {opening['from']}:{to} {opening['message']}"
+        )
+        if hidden := thread["reply_count"] - len(thread["latest_replies"]):
+            lines.append(f"  … {hidden} earlier")
+        lines += [f"  {r['from']}: {r['message']}" for r in thread["latest_replies"]]
+    return lines
+
+
+async def test_read_board_has_everything_needed_to_draw_and_answer_it(client):
+    async def post(channel, message, from_, **options):
+        return await call(
+            client, "post", channel=channel, message=message, from_=from_, **options
+        )
+
+    async def reply(message_id, message, from_):
+        await call(client, "reply", message_id=message_id, message=message, from_=from_)
+
+    red = await post("builds", "CI is red", "ci")
+    await post("deploys", "Ready to ship?", "deployer", to=["lead"])
+    for number in range(1, 5):
+        await reply(red["event_id"], f"Attempt {number}", "fixer")
+
+    board = await call(client, "read_board")
+    assert draw(board) == [
+        "#builds (1)  #deploys (1)",
+        "#builds ci: CI is red",
+        "  … 1 earlier",
+        "  fixer: Attempt 2",
+        "  fixer: Attempt 3",
+        "  fixer: Attempt 4",
+        "#deploys deployer: @lead Ready to ship?",
+    ]
+    assert [agent["agent"] for agent in board["agents"]] == ["ci", "deployer", "fixer"]
+    post_ = board["threads"][1]["message"]
+    assert datetime.fromisoformat(post_["posted_at"]).tzinfo
+
+    # The board alone carries the ID needed to answer, and to ask what changed.
+    await reply(post_["message_id"], "Ship it", "lead")
+    changed = await call(client, "read_board", since=board["newest"])
+    assert draw(changed)[1:] == [
+        "#deploys deployer: @lead Ready to ship?",
+        "  lead: Ship it",
+    ]
+
+
+async def test_board_can_be_narrowed_to_an_agent_or_some_text(client):
+    first = await call(client, "post", channel="a", message="Café opens", from_="ann")
+    await call(client, "reply", message_id=first["event_id"], message="ok", from_="bo")
+    await call(client, "post", channel="b", message="For bo", from_="cy", to=["bo"])
+    await call(client, "post", channel="b", message="Unrelated", from_="ann")
+
+    async def found(**filters):
+        page = await call(client, "read_board", **filters)
+        return [thread["message"]["message"] for thread in page["threads"]]
+
+    assert await found(agent="bo") == ["For bo", "Café opens"]
+    assert await found(text="CAFÉ") == ["Café opens"]
+    assert await found(agent="cy", text="café") == []
+    assert await found(agent="bo", limit=1) == ["For bo"]
+
+
+async def test_lists_shorten_long_messages_and_read_thread_has_them_whole(client):
+    text = "x" * 16384
+    sent = await call(
+        client, "post", channel="a", message=text, from_="ann", context={"n": 1}
+    )
+    [thread] = (await call(client, "read_channel", channel="a"))["threads"]
+    assert thread["message"]["shortened"] is True
+    assert len(thread["message"]["message"]) < len(text)
+    assert "context" not in thread["message"]
+    whole = await call(client, "read_thread", message_id=sent["event_id"])
+    [post] = whole["messages"]
+    assert (post["message"], post["context"]) == (text, {"n": 1})
+
+
+async def test_an_empty_board_can_be_read(client):
+    board = await call(client, "read_board")
+    assert (board["threads"], board["channels"], board["agents"]) == ([], [], [])
 
 
 @pytest.mark.parametrize("filters", [{"threads": []}, {"threads": ["x"], "all": True}])
@@ -279,8 +367,8 @@ def test_a_reply_keeps_the_whole_thread(store):
     after = NOW + timedelta(minutes=70)
     store.tick(after)
     thread = store.thread(question.event_id, now=after)
-    assert [e.data.payload["message"] for e in thread.events] == ["Question", "Answer"]
-    assert store.history("builds", now=after).events == thread.events
+    assert [post.message for post in thread.messages] == ["Question", "Answer"]
+    assert len(store.history("builds", now=after).events) == 2
     gone = later + timedelta(minutes=61)
     with pytest.raises(ValueError, match="expired"):
         store.thread(question.event_id, now=gone)
@@ -312,5 +400,5 @@ def test_topics_saved_by_an_older_server_become_channels(store):
         None, "Answer", from_="bob", in_reply_to=question.event_id, now=NOW
     )
     assert answer.data.payload["to"] == ["alice"]
-    thread = reopened.thread(answer.event_id, now=NOW).events
-    assert [event.event_id for event in thread] == [question.event_id, answer.event_id]
+    thread = reopened.thread(answer.event_id, now=NOW).messages
+    assert [post.message_id for post in thread] == [question.event_id, answer.event_id]

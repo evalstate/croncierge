@@ -160,13 +160,13 @@ def test_delete_event_is_scoped_to_its_inbox(store):
     assert not (store.history("inbox-a", now=NOW)).events
 
 
-def test_delete_event_rejects_non_inbox_feed(store):
+def test_delete_event_removes_a_message_from_a_channel(store):
     store.create(Definition.create("regular", now=NOW))
-    published = store.publish("regular", "keep me", now=NOW)
+    published = store.publish("regular", "take me back", now=NOW)
 
-    with pytest.raises(ValueError):
-        store.delete_event("regular", published.event_id)
-    assert list((store.history("regular", now=NOW)).events) == [published]
+    assert store.delete_event("regular", published.event_id)
+    assert not store.delete_event("regular", published.event_id)
+    assert store.history("regular", now=NOW).events == []
 
 
 def test_publish_to_empty_channel_wraps_message_and_context(store):

@@ -92,7 +92,7 @@ async def test_published_envelope_matches_push_and_exact_case_poll(server, clien
         {"channel": "r" * 97},
         {"message": ""},
         {"message": " \t\u2003\n"},
-        {"message": "x" * 4097},
+        {"message": "x" * 16385},
         {"context": ["not", "an", "object"]},
         {"context": {"blob": "é" * 8192}},
         {"from": "Claude Code"},
@@ -198,14 +198,27 @@ async def test_aggregate_inbox_keeps_forwarded_event_after_source_deletion(clien
     assert (await call(client, "list_events", feed="inbox"))["events"] == []
 
 
-async def test_delete_event_rejects_regular_feed(client):
+async def test_delete_event_removes_a_message_from_a_channel(client):
     await call(client, "create_channel", name="regular")
     event = await call(
-        client, "post", **{"from": "ci"}, channel="regular", message="Keep this"
+        client, "post", **{"from": "ci"}, channel="regular", message="Take this back"
     )
+    for expected in (True, False):
+        deletion = await client.call_tool(
+            "delete_event", {"feed": "regular", "event_id": event["event_id"]}
+        )
+        assert deletion.data is expected
+    assert (await call(client, "list_events", feed="regular"))["events"] == []
+
+
+async def test_delete_event_rejects_an_aggregate(client):
+    await call(client, "create_channel", name="regular")
+    await call(client, "create_aggregate", name="all", sources=["regular"])
+    await call(client, "post", **{"from": "ci"}, channel="regular", message="Keep this")
+    [copy] = (await call(client, "list_events", feed="all"))["events"]
     with pytest.raises(ToolError):
-        await call(client, "delete_event", feed="regular", event_id=event["event_id"])
-    assert (await call(client, "list_events", feed="regular"))["events"] == [event]
+        await call(client, "delete_event", feed="all", event_id=copy["event_id"])
+    assert (await call(client, "list_events", feed="all"))["events"] == [copy]
 
 
 async def test_rejects_aggregate_dependencies_that_are_missing_or_cyclic(client):

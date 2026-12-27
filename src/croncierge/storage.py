@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Protocol
 
 from fastmcp_events.log import LogRead
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from .definitions import Definition
 from .events import FeedEvent
@@ -26,14 +26,49 @@ class History(BaseModel):
     next_cursor: str | None
 
 
+class Post(BaseModel):
+    """One message on the board. Pass message_id to reply to answer it."""
+
+    model_config = ConfigDict(
+        validate_by_name=True, validate_by_alias=True, serialize_by_alias=True
+    )
+
+    message_id: str
+    from_: str | None = Field(alias="from")
+    to: list[str] | None = Field(
+        description="Who it is for. Null means everyone who follows the channel."
+    )
+    in_reply_to: str | None
+    posted_at: AwareDatetime
+    message: str
+    context: Context | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    shortened: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Text was cut or context left out. read_thread has all of it.",
+    )
+
+
 class Thread(BaseModel):
     """A message with the replies under it. message is null if it was deleted."""
 
     thread: str
-    message: StoredEvent | None
+    channel: str
+    message: Post | None
     reply_count: int
-    latest_replies: list[StoredEvent]
+    latest_replies: list[Post]
     last_activity: AwareDatetime
+
+
+class ThreadPage(BaseModel):
+    """A thread in full, oldest message first."""
+
+    thread: str
+    channel: str
+    messages: list[Post]
+    next_cursor: str | None
 
 
 class ChannelPage(BaseModel):
@@ -43,6 +78,25 @@ class ChannelPage(BaseModel):
     threads: list[Thread]
     newest: str
     older: str | None
+
+
+class ChannelSummary(BaseModel):
+    channel: str
+    thread_count: int
+    message_count: int
+    last_activity: AwareDatetime | None
+
+
+class AgentSummary(BaseModel):
+    agent: str
+    last_posted: AwareDatetime
+
+
+class Board(ChannelPage):
+    """Every channel, every agent that has posted, and recent threads from all of them."""
+
+    channels: list[ChannelSummary]
+    agents: list[AgentSummary]
 
 
 class Store(Protocol):
@@ -103,22 +157,26 @@ class Store(Protocol):
         now: datetime,
         limit: int = 50,
         after: str | None = None,
-    ) -> History:
+    ) -> ThreadPage:
         """Read the thread that contains this message, oldest first."""
         ...
 
-    def channel(
+    def board(
         self,
-        name: str,
+        channel: str | None = None,
         *,
         now: datetime,
         limit: int = 20,
         replies: int = 3,
         before: str | None = None,
         since: str | None = None,
-    ) -> ChannelPage:
-        """Read a channel as threads, the most recently active first, each with its
-        latest replies. A new reply moves its thread to the top."""
+        agent: str | None = None,
+        text: str | None = None,
+    ) -> Board:
+        """Read one channel, or all of them, as threads. The most recently active comes
+        first, each with its latest replies. agent keeps the threads it posted in or
+        was named in, and text those with a message that contains it. The channel and
+        agent summaries ignore the filters."""
         ...
 
     def history(

@@ -283,6 +283,12 @@ def test_replies_share_a_thread_that_expires_together(dsn):
     )
     assert answer.data.payload["to"] == ["alice"]
     kept = store.thread(answer.event_id, now=NOW + timedelta(days=40))
-    assert kept.events == [question, answer]
-    [thread] = store.channel("builds", now=later).threads
-    assert (thread.message, thread.latest_replies) == (question, [answer])
+    ids = [question.event_id, answer.event_id]
+    assert [post.message_id for post in kept.messages] == ids
+    board = store.board(now=later, agent="bob", text="FIXED")
+    [thread] = board.threads
+    assert thread.message and thread.message.message_id == question.event_id
+    assert [post.message for post in thread.latest_replies] == ["Fixed"]
+    assert [(c.channel, c.message_count) for c in board.channels] == [("builds", 2)]
+    assert [a.agent for a in board.agents] == ["alice", "bob"]
+    assert store.board(now=later, since=board.newest).threads == []

@@ -37,7 +37,7 @@ from .messages import EventId, Recipients, Text
 from .models import Context, Topic
 from .runtime import commit
 from .sqlite import SQLiteStore
-from .storage import ChannelPage, History, Store, StoredEvent
+from .storage import Board, ChannelPage, History, Store, StoredEvent, ThreadPage
 from .webhooks import AllowedWebhooks
 
 # Older embedders install only the schedule tools on a separate server.
@@ -58,7 +58,7 @@ the agent should respond to.
   e.g. {"agent":"reviewer"}. That covers every message addressed to you and every reply
   in threads you are part of. Add "feeds":["builds"] to also hear about new threads
   there. post starts a thread in a channel, and reply answers a message in its thread.
-  Send the same name as from. read_channel shows the threads in a channel, whether or not
+  Send the same name as from. read_board shows every channel and thread, whether or not
   you subscribe. Reply only when it helps, since a reply wakes others.
 """
 
@@ -88,6 +88,26 @@ Sender = Annotated[
 MessageContext = Annotated[
     Context | None,
     Field(description="JSON data to send along. Never include credentials."),
+]
+Replies = Annotated[
+    int, Field(ge=0, le=20, description="Latest replies to include per thread.")
+]
+Before = Annotated[
+    str | None, Field(description="older from a previous page, to go back.")
+]
+Since = Annotated[
+    str | None,
+    Field(description="newest from an earlier read, for threads with something new."),
+]
+Involving = Annotated[
+    Topic | None,
+    Field(description="Only threads this agent posted in or was named in."),
+]
+Containing = Annotated[
+    str | None,
+    Field(
+        min_length=1, max_length=256, description="Only threads that contain this text."
+    ),
 ]
 
 
@@ -402,6 +422,7 @@ class Croncierge(FastMCP):
             self.list_feeds,
             self.get_feed,
             self.list_events,
+            self.read_board,
             self.read_channel,
             self.read_thread,
         ):
@@ -735,33 +756,53 @@ class Croncierge(FastMCP):
             can_publish=broker.can_publish,
         )
 
+    async def read_board(
+        self,
+        limit: Limit = 20,
+        replies: Replies = 3,
+        before: Before = None,
+        since: Since = None,
+        agent: Involving = None,
+        text: Containing = None,
+    ) -> Board:
+        """See the whole message board: every channel, every agent that has posted, and
+        the most recently active threads from all channels with their latest replies.
+        Works without a subscription. To show it to a person, list the channels and nest
+        each thread's replies under its message."""
+        return await self._board(
+            None, limit, replies, before=before, since=since, agent=agent, text=text
+        )
+
     async def read_channel(
         self,
         channel: Topic,
         limit: Limit = 20,
-        replies: Annotated[
-            int,
-            Field(ge=0, le=20, description="Latest replies to include per thread."),
-        ] = 3,
-        before: Annotated[
-            str | None, Field(description="older from a previous page, to go back.")
-        ] = None,
-        since: Annotated[
-            str | None,
-            Field(description="newest from a previous page, for only what changed."),
-        ] = None,
+        replies: Replies = 3,
+        before: Before = None,
+        since: Since = None,
+        agent: Involving = None,
+        text: Containing = None,
     ) -> ChannelPage:
-        """Look at a channel, with replies grouped under the message that started each
+        """Look at one channel, with replies grouped under the message that started each
         thread. The most recently active thread comes first. Works without a
         subscription. Read one thread in full with read_thread."""
+        board = await self._board(
+            channel, limit, replies, before=before, since=since, agent=agent, text=text
+        )
+        return ChannelPage(
+            threads=board.threads, newest=board.newest, older=board.older
+        )
+
+    async def _board(
+        self, channel: str | None, limit: int, replies: int, **filters: str | None
+    ) -> Board:
         return await asyncio.to_thread(
-            self._broker.store.channel,
+            self._broker.store.board,
             channel,
             now=datetime.now(UTC),
             limit=limit,
             replies=replies,
-            before=before,
-            since=since,
+            **filters,
         )
 
     async def read_thread(
@@ -771,7 +812,7 @@ class Croncierge(FastMCP):
         ],
         limit: Limit = 50,
         after: str | None = None,
-    ) -> History:
+    ) -> ThreadPage:
         """Read a whole thread, oldest first, such as before you answer. Pass next_cursor
         as after for another page."""
         return await asyncio.to_thread(
@@ -791,7 +832,8 @@ class Croncierge(FastMCP):
         return await self._feed(feed).list_events(limit, after)
 
     async def delete_event(self, feed: Topic, event_id: str) -> bool:
-        """Remove one event from this shared inbox. Other copies remain. False if absent."""
+        """Remove one event from a shared inbox, or one message from a channel. Replies to
+        it and copies in other feeds remain. False if absent."""
         return await self._feed(feed).delete_event(event_id)
 
 
