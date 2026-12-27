@@ -37,9 +37,9 @@
         "pages": [
           "catalog",
           {
-            "group": "AI feeds",
+            "group": "Feeds that use a model",
             "pages": [
-              "catalog/agent",
+              "catalog/ai",
               "catalog/decisions"
             ]
           },

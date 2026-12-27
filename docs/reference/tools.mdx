@@ -86,6 +86,21 @@ Collect future events from 1–64 distinct feeds. Create the `review` clock and 
 }
 ```
 
+## create_ai_feed
+
+Create an [AI feed](/catalog/ai). An agent repeats your task on a schedule, searches the web, and reports only what’s new. `task` and `model` are required. Use `stop_n`, `stop_at`, or `stop_when` to give it an ending. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
+
+```json create_ai_feed
+{
+  "name": "pycon-cfp",
+  "task": "Tell me when PyCon US opens its next call for proposals.",
+  "model": "anthropic:claude-sonnet-5-6",
+  "every": "1d",
+  "stop_n": 1,
+  "preview": true
+}
+```
+
 ## External feeds
 
 The six examples below use `preview: true`. Omit it to start checking the source. Set `every` to a whole number of minutes, hours, or days from `1m` through `365d`. For [catalog sources](/catalog#change-the-interval), each distinct interval can have one feed per source.
@@ -177,7 +192,6 @@ These tools appear when the operator enables their sources. The guides show the 
 | [`create_uptime_feed`](/catalog/web#check-an-http-status) | Endpoint `url`, optional `expect` |
 | [`create_json_feed`](/catalog/web#compare-a-json-field) | `url`, field `path`, and target value `equals` |
 | [`create_statuspage_feed`](/catalog/web#add-a-statuspage-site) | Statuspage origin in `url` |
-| [`create_agent_feed`](/catalog/agent) | A `task` in plain English and a `model`, optional `web`, `stop_n`, `stop_at`, and `stop_when` |
 | [`create_decision_feed`](/catalog/decisions#follow-an-answer) | Approved page `url`, a yes-or-no `question` with a decision `model`, and optional `links` to follow new links under a path |
 | [`create_prompt_feed`](/catalog/decisions#ask-about-approved-pages) | A `question` about pages selected by the operator |
 | [`create_stock_feed`](/catalog/stocks) | `symbol` and one of `above`, `below`, or `percent` |
@@ -198,6 +212,8 @@ Inspect a single feed, including the [payload schemas](/reference/event) and the
 
 For an active polling feed, `check.status` is `pending` until the first result, `ok` after success, or `retrying` after failure. `check.error` gives a short reason for the last failure. `check.last_success_at` is null until a check succeeds. A successful check can produce zero events.
 
+If `status` is `unavailable` because the server rejected the feed’s saved settings, `error` gives the reason.
+
 Once Croncierge registers the feed with [Dagster](/dagster), `check.job` and `check.trigger` identify the job and its schedule or sensor. `check.location` reports the scheduler’s progress separately. A location can be `ready` while the first check is still `pending`.
 
 ## update_feed
@@ -210,7 +226,7 @@ Pause a feed. Send `paused: false` to resume it.
 
 - To change feed settings, put only the fields you want to change in `config`. For example, `{"name":"review","config":{"when":"in 5m"}}` moves the reminder to five minutes from now. Changing a clock’s timing rule recalculates its deadlines. Replacing an aggregate’s `sources` affects future arrivals. Changing the interval of a built-in feed preserves its checkpoint. [Custom feed types](/feeds#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
 - `snooze_until` delays the next clock firing to a future time or delay and resumes a paused clock. It must fall at or after the next deadline and within any end time.
-- `stop_n` and `stop_at` change [when a feed ends](/catalog#stop-a-feed-automatically). The count includes every event since you created the feed. For a clock or an [agent feed](/catalog/agent#turn-itself-off), put them inside `config`.
+- `stop_n` and `stop_at` change [when a feed ends](/catalog#stop-a-feed-automatically). The count includes every event since you created the feed. For a clock or an [AI feed](/catalog/ai#turn-itself-off), put them inside `config`.
 - `retention` changes the expiry of future entries on a regular feed. Inbox mode is fixed at creation.
 
 ## delete_feed

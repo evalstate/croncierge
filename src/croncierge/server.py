@@ -19,7 +19,7 @@ from ._location import DagsterDeployment
 from ._producers import WORKER_REQUIRED, declarations
 from ._registrations import Registration
 from ._scheduling import CREATE_HELP, EVENT, INSTRUCTIONS, install_tools
-from .agents import agent_feed_type
+from .ai_feeds import ai_feed_type
 from .broker import Broker
 from .catalog import available_feeds, catalog_id, resolve_source
 from .definitions import (
@@ -113,6 +113,11 @@ class FeedDetails(FeedSummary, FeedActions):
     preview: bool
     check: FeedCheck | None = Field(
         default=None, exclude_if=lambda value: value is None
+    )
+    error: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Why the server can't load this feed.",
     )
 
 
@@ -219,6 +224,7 @@ def _details(
         events=_schemas(broker, feed, producer),
         preview=preview,
         check=check.model_copy() if check else None,
+        error=broker.load_error(feed),
         subscription={"name": FEED_EVENT, "arguments": {"feeds": [feed.name]}},
     )
 
@@ -342,9 +348,9 @@ class Croncierge(FastMCP):
                     **(dagster_env or {}),
                     "CRONCIERGE_FEEDS_MODULE": feed_module,
                 }
-        # The ai extra opts in. A feed module can supply its own agent type.
-        if catalog and installed_ai() and "agent" not in {t.name for t in feed_types}:
-            feed_types = (*feed_types, agent_feed_type())
+        # Dagster AI needs Python below 3.14. A feed module can supply its own agent.
+        if catalog and installed_ai() and "ai" not in {t.name for t in feed_types}:
+            feed_types = (*feed_types, ai_feed_type())
         self._broker = Broker(
             self,
             store,
@@ -616,7 +622,7 @@ class Croncierge(FastMCP):
         or an ISO time, then resume its cadence. Changing a clock rule
         recomputes future times. Retention changes apply to new events only.
         stop_n counts every event since creation. stop_at is a delay such
-        as 'in 30d' or an ISO time with a UTC offset. Clock and agent feeds keep
+        as 'in 30d' or an ISO time with a UTC offset. Clock and AI feeds keep
         their stop settings in config."""
         return await self._feed(name).update(
             config=config,

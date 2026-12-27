@@ -585,6 +585,7 @@ dependencies = [
     { name = "cronsim" },
     { name = "cryptography" },
     { name = "dagster" },
+    { name = "dagster-ai", extra = ["typesafe"], marker = "python_full_version < '3.14'" },
     { name = "fastmcp", extra = ["events"] },
     { name = "httpx2" },
     { name = "packaging" },
@@ -595,9 +596,6 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-ai = [
-    { name = "dagster-ai", extra = ["typesafe"], marker = "python_full_version < '3.14'" },
-]
 postgres = [
     { name = "psycopg", extra = ["binary"] },
 ]
@@ -622,7 +620,7 @@ requires-dist = [
     { name = "cronsim", specifier = ">=2.9,<3" },
     { name = "cryptography", specifier = ">=46" },
     { name = "dagster", specifier = ">=1.13.33,<1.14" },
-    { name = "dagster-ai", extras = ["typesafe"], marker = "python_full_version < '3.14' and extra == 'ai'", specifier = ">=0.1.0,<0.2" },
+    { name = "dagster-ai", extras = ["typesafe"], marker = "python_full_version < '3.14'", specifier = ">=0.1.0,<0.2" },
     { name = "fastmcp", extras = ["events"], specifier = "==4.2.11" },
     { name = "httpx2", specifier = ">=2.18,<3" },
     { name = "packaging", specifier = ">=24.2" },
@@ -632,7 +630,7 @@ requires-dist = [
     { name = "tzdata", specifier = ">=2025.2" },
     { name = "watchfiles", specifier = ">=1.0,<2" },
 ]
-provides-extras = ["ai", "postgres"]
+provides-extras = ["postgres"]
 
 [package.metadata.requires-dev]
 browser = [{ name = "playwright", specifier = ">=1.66.1" }]

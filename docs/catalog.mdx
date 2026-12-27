@@ -32,8 +32,8 @@ A default server can follow releases, incidents, earthquakes, and weather. For o
 | [Weather](/catalog/rain) | A US location and a minimum chance of rain or drizzle today or tomorrow |
 | [New articles](/catalog/articles) | An RSS, Atom, or sitemap URL on an approved site |
 | [Web checks](/catalog/web) | An approved site and an HTTP status, JSON field, or Statuspage incident to follow |
-| [Agent feed](/catalog/agent) | A task in plain English and a model configured on the server |
-| [Decision feed](/catalog/decisions) | A yes-or-no question about approved pages and a model configured on the server |
+| [AI feed](/catalog/ai) | A task in plain English and a model. The server needs that model’s API key. |
+| [Decision feed](/catalog/decisions) | A yes-or-no question about approved pages and a model. The server needs that model’s API key. |
 | [Stock alerts](/catalog/stocks) | A ticker and target price or percentage move. The server needs US market data. |
 | [Product prices](/catalog/prices) | A product ID from a connected catalog and a price threshold |
 | [X posts](/catalog/x) | A public username and a server with X API access |
@@ -108,7 +108,7 @@ Your agent can set either of these when it creates the feed. The first one met t
 
 The feed’s status becomes `completed`, and the feed disappears when its last event expires. A feed that reaches its end time sends no extra event. Everyone following a feed shares its ending, so create one with a different interval if someone else needs the same source for longer.
 
-An [agent feed](/catalog/agent#turn-itself-off) can also stop on a condition you describe.
+An [AI feed](/catalog/ai#turn-itself-off) can also stop on a condition you describe.
 
 ## Configure a feed
 

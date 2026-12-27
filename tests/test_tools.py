@@ -9,6 +9,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, list_events
 
 from croncierge import FEED_EVENT, create_server
+from croncierge._ai import installed
 
 
 @pytest.fixture
@@ -35,7 +36,9 @@ async def listing(client, **filters):
 
 async def test_standalone_tool_surface(client):
     tools = {tool.name: tool for tool in await client.list_tools()}
-    assert set(tools) == {
+    # Dagster AI needs Python below 3.14.
+    agent = {"create_ai_feed"} if installed() else set()
+    assert set(tools) == agent | {
         "list_feeds",
         "get_feed",
         "create_clock",

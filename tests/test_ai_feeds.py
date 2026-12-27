@@ -15,13 +15,14 @@ from fastmcp import Client
 from croncierge import Feed, FeedError, SQLiteStore, cli, create_server
 from croncierge._ai import PROVIDER_KEYS
 from croncierge._producers import check
-from croncierge.agents import AgentConfig, agent_feed_type
+from croncierge.ai_feeds import AIConfig, ai_feed_type
+from croncierge.definitions import Definition
 
 TASK = "Tell me about storms near Seattle."
 
 
 def agent(**settings):
-    return AgentConfig(**{"model": "local"} | settings)
+    return AIConfig(**{"model": "local"} | settings)
 
 
 def test_agent_configuration():
@@ -30,7 +31,7 @@ def test_agent_configuration():
         with pytest.raises(ValueError):
             agent(**{"task": TASK} | bad)
     with pytest.raises(ValueError, match="model"):
-        AgentConfig.model_validate({"task": TASK})
+        AIConfig.model_validate({"task": TASK})
 
 
 @pytest.fixture
@@ -86,7 +87,7 @@ def local(monkeypatch):
 
     def bind(*, max_turns=20, min_every="15m", **settings):
         ai = Local(**{"generator": "local", "allow_external": True} | settings)
-        return agent_feed_type(ai, max_turns=max_turns, min_every=min_every)
+        return ai_feed_type(ai, max_turns=max_turns, min_every=min_every)
 
     return bind, turns, replies
 
@@ -145,22 +146,20 @@ async def test_stop_after_counts_findings(local):
     feed = bind().build(agent(task=TASK, stop_n=3))
     replies.extend([report("One", "Two"), report("Three", "Four")])
     first = await feed.read(None)
-    assert not first.done and {e.name for e in first.events.values()} == {
-        "agent.reported"
-    }
+    assert not first.done and {e.name for e in first.events.values()} == {"ai.reported"}
     last = await feed.read(first.cursor)
     assert [turn[1]["remaining"] for turn in turns] == [3, 1]
     assert last.done and list(last.events) == ["3"]
     event = last.events["3"]
     assert (event.name, event.payload.title, event.payload.reason) == (
-        "agent.finished",
+        "ai.finished",
         "Three",
         "count",
     )
     # Once is a count of one, and wakes the agent once.
     replies.append(report("Open"))
     once = await bind().build(agent(task=TASK, stop_n=1)).read(None)
-    assert once.done and [e.name for e in once.events.values()] == ["agent.finished"]
+    assert once.done and [e.name for e in once.events.values()] == ["ai.finished"]
 
 
 async def test_stop_when_needs_the_agent_to_say_so(local):
@@ -182,7 +181,7 @@ async def test_stop_when_needs_the_agent_to_say_so(local):
 async def test_until_ends_without_asking_the_model(local):
     bind, turns, replies = local
     config = agent(task=TASK, stop_at="in 1h")
-    assert AgentConfig.model_validate(config.model_dump()) == config
+    assert AIConfig.model_validate(config.model_dump()) == config
     replies.append(report())
     assert not (await bind().build(config).read(None)).done
     past = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
@@ -202,7 +201,7 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
     replies.append(report("Open") if not worker else report())
     async with asyncio.timeout(10), Client(server) as client:
         await client.call_tool(
-            "create_agent_feed", {"name": "cfp", "task": TASK, "stop_n": 1}
+            "create_ai_feed", {"name": "cfp", "task": TASK, "stop_n": 1}
         )
         while True:
             detail = await server.get_feed("cfp")
@@ -211,17 +210,13 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
             ):
                 break
             await asyncio.sleep(0.01)
-        # Changing how it ends keeps the agent's memory.
-        if worker:
-            position = server._broker.store.position(server._broker.store.get("cfp"))
-            await client.call_tool(
-                "update_feed", {"name": "cfp", "config": {"stop_at": "in 30d"}}
-            )
-            assert position == server._broker.store.position(
-                server._broker.store.get("cfp")
-            )
     store = SQLiteStore(path)
     if worker:
+        # Changing how it ends keeps the agent's memory. The server is closed, so
+        # its own check can't take the reply meant for the worker.
+        position = store.position(store.get("cfp"))
+        await server.update_feed("cfp", config={"stop_at": "in 30d"})
+        assert position == store.position(store.get("cfp"))
         feed = store.get("cfp")
         store.schedule_polls([(feed, 3600)])
         replies.append(report("Open"))
@@ -230,7 +225,7 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
     feed = store.get("cfp")
     assert feed.completed_at and not store.due_polls(9e9, limit=5)
     [event] = store.history("cfp", now=datetime.now(UTC)).events
-    assert event.data.type == "agent.finished"
+    assert event.data.type == "ai.finished"
     # It leaves with its last event, like a completed clock.
     store.tick(datetime.now(UTC) + timedelta(days=2))
     assert store.list_feeds() == []
@@ -306,15 +301,15 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
     replies.append(report("Storm watch"))
     async with asyncio.timeout(10), Client(server) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
-        assert "shortest interval is 15m" in tools["create_agent_feed"].description
+        assert "shortest interval is 15m" in tools["create_ai_feed"].description
         with pytest.raises(Exception, match="at most every 15m"):
             await client.call_tool(
-                "create_agent_feed", {"name": "fast", "task": TASK, "every": "1m"}
+                "create_ai_feed", {"name": "fast", "task": TASK, "every": "1m"}
             )
-        await client.call_tool("create_agent_feed", {"name": "storms", "task": TASK})
+        await client.call_tool("create_ai_feed", {"name": "storms", "task": TASK})
         while not (events := (await server.list_events("storms")).events):
             await asyncio.sleep(0.01)
-        assert events[0].data.type == "agent.reported"
+        assert events[0].data.type == "ai.reported"
         assert events[0].data.payload["title"] == "Storm watch"
 
     # The same check in a Dagster worker, starting from the saved memory.
@@ -351,7 +346,7 @@ def test_operator_policy(local):
     with pytest.raises(ValueError, match="at most 2 turns"):
         bind(max_turns=2).build(agent(task=TASK))
     # Without a client, any provider the server has a key for works.
-    kind = agent_feed_type()
+    kind = ai_feed_type()
     source = kind.build(agent(task=TASK, model="openai:gpt-4o"))
     assert isinstance(source, Feed) and source.timeout > 40
     with pytest.raises(ValueError, match="provider:model"):
@@ -360,38 +355,50 @@ def test_operator_policy(local):
 
 async def test_agent_guide_example(tmp_path, local):
     bind, _, _ = local
-    page = Path(__file__).resolve().parents[1] / "docs/catalog/agent.mdx"
+    page = Path(__file__).resolve().parents[1] / "docs/catalog/ai.mdx"
     [body] = re.findall(
-        r"```json create_agent_feed\n(.*?)```", page.read_text(), re.DOTALL
+        r"```json create_ai_feed\n(.*?)```", page.read_text(), re.DOTALL
     )
     server = create_server(
         tmp_path / "guide.db", feed_types=[bind()], scheduler="local"
     )
     async with Client(server) as client:
         result = await client.call_tool(
-            "create_agent_feed", json.loads(body) | {"preview": True}
+            "create_ai_feed", json.loads(body) | {"preview": True}
         )
     assert set(result.structured_content["events"]) == {
-        "agent.reported",
-        "agent.finished",
+        "ai.reported",
+        "ai.finished",
     }
 
 
-async def test_ai_extra_offers_agent_feeds(tmp_path, local, monkeypatch):
+async def test_dagster_ai_offers_ai_feeds(tmp_path, local, monkeypatch):
     async def tools(name, **settings):
         server = create_server(tmp_path / name, scheduler="local", **settings)
         async with Client(server) as client:
             return {tool.name: tool for tool in await client.list_tools()}
 
     offered = await tools("on.db")
-    assert "model" in offered["create_agent_feed"].input_schema["required"]
-    assert "create_agent_feed" not in await tools("off.db", catalog=False)
+    assert "model" in offered["create_ai_feed"].input_schema["required"]
+    assert "create_ai_feed" not in await tools("off.db", catalog=False)
     monkeypatch.setattr("croncierge.server.installed_ai", lambda: False)
-    assert "create_agent_feed" not in await tools("plain.db")
+    assert "create_ai_feed" not in await tools("plain.db")
+
+
+async def test_saved_question_feed_explains_the_replacement(tmp_path, local, caplog):
+    path = tmp_path / "old.db"
+    config = {"url": "https://example.com/", "question": "Is it open?", "every": "5m"}
+    SQLiteStore(path).create(Definition(name="old", type="ai", config=config))
+    async with Client(create_server(path, scheduler="local")) as client:
+        result = await client.call_tool("get_feed", {"name": "old"})
+        assert result.structured_content["status"] == "unavailable"
+        assert "create_decision_feed" in result.structured_content["error"]
+        assert "create_decision_feed" in caplog.text
+        assert await client.call_tool("delete_feed", {"name": "old"})
 
 
 @pytest.mark.parametrize("extra", [False, True])
-def test_cli_passes_provider_keys_only_with_the_ai_extra(monkeypatch, extra):
+def test_cli_passes_provider_keys_only_with_dagster_ai(monkeypatch, extra):
     seen = {}
 
     class Fake:
