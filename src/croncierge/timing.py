@@ -9,7 +9,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from cronsim import CronSim, CronSimError
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-_DURATION = re.compile(r"(in|every)\s+([1-9][0-9]{0,8})\s*([smhd])", re.IGNORECASE)
+_DURATION = re.compile(
+    r"(in|every)\s+([1-9][0-9]{0,8})\s*"
+    r"(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?)",
+    re.IGNORECASE,
+)
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
 
@@ -22,7 +26,7 @@ def zone(name: str) -> ZoneInfo:
 
 def _duration(match: re.Match[str]) -> timedelta:
     _, count, unit = match.groups()
-    seconds = int(count) * _UNITS[unit.lower()]
+    seconds = int(count) * _UNITS[unit[0].lower()]
     if seconds > 366 * 24 * 3600:
         raise ValueError("Durations over 366 days require an absolute time or cron.")
     return timedelta(seconds=seconds)

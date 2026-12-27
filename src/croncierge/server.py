@@ -43,6 +43,12 @@ __all__ = [
     "install_tools",
 ]
 
+_CHOOSE = """Croncierge wakes agents up. Everything it can wait for is a feed. Choose the
+tool by what the agent is waiting for.
+- A time: create_clock. Put what to do next in note.
+- Another agent: create_topic opens a channel and publish sends a message to it.
+"""
+
 _FEED_INSTRUCTIONS = """A feed sends events when a clock fires, a client publishes a
 message, or a source changes. All clients here share the same feeds and inboxes.
 Use list_feeds to find feeds and get_feed for the exact subscription arguments.
@@ -96,6 +102,29 @@ class FeedDetails(FeedSummary, FeedActions):
     check: FeedCheck | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+
+
+def _watching(types: set[str]) -> str:
+    """Name only the tools this server offers."""
+    lines = []
+    exact = types - {"topic", "clock", "aggregate", "catalog", "agent", "decision"}
+    if exact:
+        lines.append(
+            "- A change in a source: the create_*_feed tool named after that source."
+        )
+    if "pypi" in types:
+        lines.append(
+            '  For example, create_pypi_feed with {"name":"fastmcp-pypi",'
+            '"package":"fastmcp","every":"10m"}.'
+        )
+    if "decision" in types:
+        lines.append("- An answer on a page you can name: create_decision_feed.")
+    if "agent" in types:
+        lines.append(
+            "- Anything else on the web: create_agent_feed searches on a schedule. "
+            "Prefer the tools above when one fits, since each check runs a model."
+        )
+    return "\n".join([*lines, "\n"])
 
 
 def _summary(broker: Broker, feed: Definition) -> FeedSummary:
@@ -312,15 +341,7 @@ class Croncierge(FastMCP):
             dagster_env=dagster_env,
             inline_types=inline_types,
         )
-        instructions = (
-            "Use the creation tool for the desired feed and pass its settings directly. "
-            "For scheduled callbacks use create_clock. "
-        )
-        if catalog:
-            instructions += (
-                'For example, call create_pypi_feed with {"name":"fastmcp-pypi",'
-                '"package":"fastmcp","every":"10m"}. '
-            )
+        instructions = _CHOOSE + _watching(set(self._broker.models))
         instructions += _FEED_INSTRUCTIONS
         super().__init__(
             "Croncierge",
@@ -581,17 +602,33 @@ class Croncierge(FastMCP):
         return await self._feed(name).delete()
 
     async def publish(
-        self, feed: Topic, message: Text, context: Context | None = None
+        self,
+        feed: Annotated[Topic, Field(description="Name of the topic to send to.")],
+        message: Annotated[
+            Text,
+            Field(
+                description="What to tell the receiver. It sees only this and context."
+            ),
+        ],
+        context: Annotated[
+            Context | None,
+            Field(
+                description="JSON data to send along, such as a request_id and the "
+                "topic to reply to. Never include credentials."
+            ),
+        ] = None,
     ) -> StoredEvent:
-        """Send one message to an active feed with publishable=true. Each call creates a new event.
-        The result confirms storage. It does not confirm receipt by a client."""
+        """Send a message to the agents subscribed to a topic. Find topics with list_feeds
+        (publishable=true) or make one with create_topic. The result confirms storage.
+        It does not confirm that anyone read the message. Each call sends a new one."""
         return await self._feed(feed).publish(message, context)
 
     async def list_events(
         self, feed: Topic, limit: Limit = 50, after: str | None = None
     ) -> History:
-        """Read retained events oldest first. Pass next_cursor as after for another
-        page. Reading does not delete events or change a live subscription."""
+        """Catch up on what a feed has already sent, oldest first. Works without a
+        subscription. Pass next_cursor as after for another page. Reading does not
+        delete events or change a live subscription."""
         return await self._feed(feed).list_events(limit, after)
 
     async def delete_event(self, feed: Topic, event_id: str) -> bool:
