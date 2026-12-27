@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  &nbsp;&nbsp;<a href="#getting-started"><b>Getting&nbsp;started</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="docs/use-cases.mdx">Use&nbsp;cases</a>&nbsp;&nbsp;
+  &nbsp;&nbsp;<a href="#getting-started"><b>Getting&nbsp;started</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#mcp-events">MCP&nbsp;Events</a>&nbsp;&nbsp;
   &nbsp;&nbsp;<a href="feeds/">Feed&nbsp;catalog</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://croncierge.mintlify.site">Documentation</a>&nbsp;&nbsp;
 </p>
 
@@ -63,7 +63,7 @@ Use **Add feed** to [watch a public source](docs/inspect.mdx#add-a-feed) from th
 
 Each callback comes from a **feed**, a named source of events. An agent creates a feed with an [MCP tool](docs/reference/tools.mdx) such as `create_clock` or `create_pypi_feed`. Its host [subscribes](docs/subscriptions.mdx) to receive the callbacks.
 
-All callbacks arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover a mix of clocks, messages, and external feeds. To [add a source to the library](CONTRIBUTING.md#contribute-a-feed), start with a [Python feed](docs/feeds.mdx#write-a-feed). A single file can define what changed and which settings an agent can choose.
+All callbacks arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover a mix of clocks, messages, and external feeds. To add your own feed to the library, see the [contributing guide](CONTRIBUTING.md#contribute-a-feed).
 
 Automatic wake-ups require a host that supports MCP Events. Clients with tools alone can read the last 24 hours of events by default. An [inbox](docs/inboxes.mdx) keeps its entries until someone deletes them.
 
