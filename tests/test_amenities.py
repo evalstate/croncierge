@@ -272,13 +272,19 @@ async def test_a_failing_timer_is_undone_and_leaves_others_running(store, caplog
     assert caplog.text.count("Timer notes.remind failed") == 1
 
 
-async def test_records_expire(store):
+async def test_records_expire(store, monkeypatch):
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return super().now(tz) + timedelta(minutes=2)
+
     async with connect(store, notebook()) as client:
         await call(
-            client, "save_note", book="w", key="a", text="x", from_="ann", keep=0.2
+            client, "save_note", book="w", key="a", text="x", from_="ann", keep=60
         )
         assert len(await call(client, "notes_in", book="w")) == 1
-        await until(lambda: call(client, "notes_in", book="w"), [])
+        monkeypatch.setattr("croncierge.amenities.datetime", Later)
+        assert await call(client, "notes_in", book="w") == []
 
 
 async def test_turned_off_it_disappears_and_its_data_waits(store):
