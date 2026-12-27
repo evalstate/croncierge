@@ -72,6 +72,21 @@ Collect future events from 1–64 distinct feeds. Create the `review` clock and 
 }
 ```
 
+## create_agent_feed
+
+Give an [agent](/catalog/agent) a task to repeat on a schedule. It searches the web and reports only what’s new. `task` and `model` are required. Use `stop_n`, `stop_at`, or `stop_when` to give it an ending. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
+
+```json create_agent_feed
+{
+  "name": "pycon-cfp",
+  "task": "Tell me when PyCon US opens its next call for proposals.",
+  "model": "anthropic:claude-sonnet-5-6",
+  "every": "1d",
+  "stop_n": 1,
+  "preview": true
+}
+```
+
 ## External feeds
 
 The six examples below use `preview: true`. Omit it to start checking the source. Set `every` to a whole number of minutes, hours, or days from `1m` through `365d`. For [catalog sources](/catalog#change-the-interval), each distinct interval can have one feed per source.
@@ -163,7 +178,6 @@ These tools appear when the operator enables their sources. The guides show the 
 | [`create_uptime_feed`](/catalog/web#check-an-http-status) | Endpoint `url`, optional `expect` |
 | [`create_json_feed`](/catalog/web#compare-a-json-field) | `url`, field `path`, and target value `equals` |
 | [`create_statuspage_feed`](/catalog/web#add-a-statuspage-site) | Statuspage origin in `url` |
-| [`create_agent_feed`](/catalog/agent) | A `task` in plain English and a `model`, optional `web`, `stop_n`, `stop_at`, and `stop_when` |
 | [`create_decision_feed`](/catalog/decisions#follow-an-answer) | Approved page `url`, a yes-or-no `question`, and a decision `model` |
 | [`create_prompt_feed`](/catalog/decisions#ask-about-approved-pages) | A `question` about pages selected by the operator |
 | [`create_stock_feed`](/catalog/stocks) | `symbol` and one of `above`, `below`, or `percent` |

@@ -377,7 +377,7 @@ async def test_agent_guide_example(tmp_path, local):
     }
 
 
-async def test_ai_extra_offers_agent_feeds(tmp_path, local, monkeypatch):
+async def test_dagster_ai_offers_agent_feeds(tmp_path, local, monkeypatch):
     async def tools(name, **settings):
         server = create_server(tmp_path / name, scheduler="local", **settings)
         async with Client(server) as client:
@@ -391,7 +391,7 @@ async def test_ai_extra_offers_agent_feeds(tmp_path, local, monkeypatch):
 
 
 @pytest.mark.parametrize("extra", [False, True])
-def test_cli_passes_provider_keys_only_with_the_ai_extra(monkeypatch, extra):
+def test_cli_passes_provider_keys_only_with_dagster_ai(monkeypatch, extra):
     seen = {}
 
     class Fake:
