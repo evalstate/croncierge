@@ -17,7 +17,7 @@ const ICONS = {
 };
 
 // The groups in the sidebar, and what one name in each is called.
-const ORDER = ["messages", "tasks", "pings", "clocks"];
+const ORDER = ["messages", "tasks", "clocks"];
 const ONE = { messages: "Channel", tasks: "Board", clocks: "Clock", "web-monitors": "Monitor" };
 // What a subscription to each one calls its list of names.
 const NAMES = { messages: "channels", tasks: "boards", pings: "pings", clocks: "clocks", "web-monitors": "monitors" };

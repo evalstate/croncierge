@@ -1,7 +1,7 @@
-"""Pings reach whoever is listening, and are soon gone."""
+"""Pings reach whoever is listening, and are never saved."""
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
 from fastmcp import Client
@@ -15,13 +15,14 @@ from fastmcp_events import (
     subscribe_webhook,
     verify_webhook,
 )
+from pydantic import BaseModel
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from support import build_server, serve
 from test_amenities import dsn, store  # noqa: F401
 
-from croncierge import AllowedWebhooks, Croncierge, Pings, amenities
+from croncierge import AllowedWebhooks, Amenity, Clocks, Croncierge, Pings
 
 
 def connect(server):
@@ -42,7 +43,7 @@ async def ping_until(client, name, listening):
 
 
 async def test_a_ping_reaches_every_stream_that_lists_its_name(store):  # noqa: F811
-    server = Croncierge(store=store(), amenities=[Pings()], scheduler="local")
+    server = Croncierge(store=store(), amenities=[Pings(), Clocks()], scheduler="local")
     received = {"fixer": [], "either": [], "other": [], "every": []}
 
     async def listen(who, arguments):
@@ -94,31 +95,29 @@ async def test_a_client_that_polls_gets_pings_but_is_not_counted(tmp_path):
         assert [event.event_id for event in found.events] == [sent["event_id"]]
 
 
-async def test_a_ping_is_gone_after_five_minutes(tmp_path, monkeypatch):
-    server = build_server(tmp_path / "pings.db", scheduler="local")
+async def test_a_ping_is_not_saved(store):  # noqa: F811
+    opened = store()
+    server = Croncierge(store=opened, amenities=[Pings(), Clocks()], scheduler="local")
     async with connect(server) as client:
-        start = await poll_events_mcp(client, "pings", {"all": True})
-        now = datetime.now(UTC)
+        await ping(client, "fixer")
+        assert opened.list_feeds() == []
+        assert opened.recent(now=datetime.now(UTC), limit=10) == []
+        with pytest.raises(ToolError, match="Nothing in pings is saved"):
+            await client.call_tool("list_events", {"amenity": "pings", "name": "fixer"})
 
-        class Earlier(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return now - timedelta(minutes=age)
 
-        monkeypatch.setattr(amenities, "datetime", Earlier)
-        age = 4
-        recent = await ping(client, "fixer", "recent")
-        age = 5
-        await ping(client, "fixer", "old")
-        found = await poll_events_mcp(
-            client, "pings", {"all": True}, cursor=start.cursor
-        )
-        assert [event.event_id for event in found.events] == [recent["event_id"]]
-        history = await client.call_tool(
-            "list_events", {"amenity": "pings", "name": "fixer"}
-        )
-        [kept] = history.structured_content["events"]
-        assert kept["event_id"] == recent["event_id"]
+async def test_an_amenity_saves_all_of_its_events_or_none(tmp_path):
+    class Note(BaseModel):
+        text: str
+
+    kept, live = Amenity("kept"), Amenity("live", retention=None)
+    for amenity in (kept, live):
+        amenity.event(f"{amenity.name}.note")(Note)
+    Croncierge(tmp_path / "a.db", amenities=[kept, live], scheduler="local")
+    with pytest.raises(ValueError, match=r"Use tx\.emit"):
+        await kept.send("a", Note(text="hi"))
+    with pytest.raises(ValueError, match="Use send"), live.transaction() as tx:
+        tx.emit("a", Note(text="hi"))
 
 
 async def test_a_webhook_counts_as_listening(tmp_path):

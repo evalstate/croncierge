@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastmcp_events.extension import Event
-from fastmcp_events.log import EventLog, LogRead
+from fastmcp_events.log import EventLog, InMemoryEventLog, LogRead
 
 from .events import CLOCK_FIRED
 from .messages import MESSAGE_EVENT
@@ -31,6 +31,9 @@ class BrokerLog(EventLog):
     def __init__(self, store: Store):
         self.store = store
         self._changed = asyncio.Event()
+        # Amenities that save no events. FastMCP decides how long to hold theirs.
+        self.unsaved: set[str] = set()
+        self._memory = InMemoryEventLog()
 
     def notify(self) -> None:
         """Call on the server event loop after a successful write transaction."""
@@ -38,9 +41,13 @@ class BrokerLog(EventLog):
         changed.set()
 
     async def head(self, name: str) -> str:
+        if name in self.unsaved:
+            return await self._memory.head(name)
         return await asyncio.to_thread(self.store.head)
 
     async def read(self, name: str, cursor: str, *, count: int) -> LogRead:
+        if name in self.unsaved:
+            return await self._memory.read(name, cursor, count=count)
         page = await asyncio.to_thread(
             self.store.read, cursor, count=count, now=datetime.now(UTC)
         )
@@ -52,6 +59,8 @@ class BrokerLog(EventLog):
         return replace(page, entries=entries)
 
     async def wait(self, name: str, cursor: str | None, timeout: float) -> bool:
+        if name in self.unsaved:
+            return await self._memory.wait(name, cursor, timeout)
         # Snapshot before reading the head. A commit between the SELECT and
         # wait() sets this same event, even if nobody was waiting at the time.
         changed = self._changed
@@ -65,7 +74,9 @@ class BrokerLog(EventLog):
         return True
 
     async def append(self, name: str, event: Event) -> None:
-        raise ValueError("Send events from an amenity's transaction.")
+        if name not in self.unsaved:
+            raise ValueError("Send events from an amenity's transaction.")
+        await self._memory.append(name, event)
 
 
 def _without_group(data: dict[str, Any]) -> dict[str, Any]:

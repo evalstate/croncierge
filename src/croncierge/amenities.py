@@ -220,11 +220,9 @@ class Transaction:
         Any name works. Choose a unique event_id when the event or a record has to
         contain it."""
         db, amenity = self._writable(), self._amenity
-        kind = amenity._names.get(type(event))
-        if kind is None:
-            raise ValueError(
-                f"Declare {type(event).__name__} with @{amenity.name}.event first."
-            )
+        if amenity.retention is None:
+            raise ValueError(f"{amenity.name} saves no events. Use send instead.")
+        data = amenity._wrap(name, event)
         definition = self._saved(name)
         if definition is None:
             definition = Definition(
@@ -239,7 +237,7 @@ class Transaction:
         item = StoredEvent(
             event_id=event_id or uuid4().hex,
             timestamp=self.now,
-            data=Event.wrap(name, NamedEvent(kind, event)),
+            data=data,
         )
         if not _append(db, item, _key(db, definition)):
             raise ValueError(f"An event with the ID {item.event_id!r} already exists.")
@@ -301,7 +299,7 @@ class Amenity(LocalProvider):
         name: str,
         *,
         instructions: str = "",
-        retention: str = DEFAULT_RETENTION,
+        retention: str | None = DEFAULT_RETENTION,
         follow: str = "names",
     ) -> None:
         """
@@ -309,7 +307,8 @@ class Amenity(LocalProvider):
             name: Identifies saved data. Changing it leaves the data behind. Agents
                 subscribe to this name.
             instructions: Tells agents when to use this, in the server's instructions.
-            retention: How long to keep events, such as 24h or 30d.
+            retention: How long to keep events, such as 24h or 30d. None saves none of
+                them. Send those with send, and they go to whoever is listening.
             follow: What a subscription calls the list of names to hear about, such as
                 boards.
         """
@@ -317,7 +316,8 @@ class Amenity(LocalProvider):
         self.name = TypeAdapter(Topic).validate_python(name)
         self.instructions = instructions
         # Reject a bad retention period here, before an agent sends an event.
-        Definition(name="check", type=name, config={}, retention=retention)
+        if retention is not None:
+            Definition(name="check", type=name, config={}, retention=retention)
         self.retention = retention
         if not follow.isidentifier() or follow in ("agent", "types", "all"):
             raise ValueError("Use a plain word for follow, such as boards.")
@@ -370,9 +370,34 @@ class Amenity(LocalProvider):
             arguments = {"agent": agent, **arguments}
         return {"name": self.name, "arguments": arguments}
 
+    def _wrap(self, name: str, event: BaseModel) -> Event:
+        kind = self._names.get(type(event))
+        if kind is None:
+            raise ValueError(
+                f"Declare {type(event).__name__} with @{self.name}.event first."
+            )
+        return Event.wrap(name, NamedEvent(kind, event))
+
+    async def send(self, name: str, event: BaseModel) -> StoredEvent:
+        """Send an event without saving it, from an amenity whose retention is None.
+        FastMCP holds it in this process just long enough to deliver it."""
+        if self.retention is not None:
+            raise ValueError(f"{self.name} saves its events. Use tx.emit instead.")
+        broker, model = self._broker, self._model
+        if broker is None or model is None:
+            raise RuntimeError(f"Add {self.name!r} to a Croncierge server first.")
+        data = self._wrap(name, event)
+        sent = StoredEvent(event_id=uuid4().hex, timestamp=datetime.now(UTC), data=data)
+        await broker.events.emit(
+            model.model_validate(data.model_dump()),
+            event_id=sent.event_id,
+            timestamp=sent.timestamp,
+        )
+        return sent
+
     async def listening(self, event: StoredEvent) -> int:
         """Count the open streams and webhooks that want this event. Call it with what
-        emit returned, after the transaction. It leaves out clients that poll and streams
+        send returned, or what emit returned once the transaction is over. It leaves out clients that poll and streams
         to other server processes, and it doesn't say that anyone received the event."""
         broker, model = self._broker, self._model
         if broker is None or model is None:
@@ -464,7 +489,9 @@ class Amenity(LocalProvider):
         ):
             raise ValueError(f"Duplicate or reserved amenity name: {self.name}")
         self._model = broker.events.offer(self)
-        if isinstance(broker.store, SQLStore):
+        if self.retention is None:
+            broker.log.unsaved.add(self.name)
+        elif isinstance(broker.store, SQLStore):
             broker.store.group_feeds(self._feed_type)
         self._broker = broker
         broker.amenities[self.name] = self
