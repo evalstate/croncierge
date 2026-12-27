@@ -124,7 +124,7 @@ class FeedDetails(FeedSummary, FeedActions):
 def _watching(types: set[str]) -> str:
     """Name only the tools this server offers."""
     lines = []
-    exact = types - {"topic", "clock", "aggregate", "catalog", "agent", "decision"}
+    exact = types - {"topic", "clock", "aggregate", "catalog", "ai", "decision"}
     if exact:
         lines.append(
             "- A change in a source: the create_*_feed tool named after that source."
@@ -135,10 +135,12 @@ def _watching(types: set[str]) -> str:
             '"package":"fastmcp","every":"10m"}.'
         )
     if "decision" in types:
-        lines.append("- News on a page you can name: create_decision_feed.")
-    if "agent" in types:
         lines.append(
-            "- News you would have to search for: create_agent_feed searches on a schedule. "
+            "- News on a page you can name: create_decision_feed evaluates the page."
+        )
+    if "ai" in types:
+        lines.append(
+            "- News you would have to search for: create_ai_feed sends an agent to collect it. "
             "Prefer the tools above when one fits, since each check runs a model."
         )
     return "\n".join([*lines, "\n"])
