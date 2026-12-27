@@ -5,6 +5,7 @@ import re
 import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
+from support import build_server
 
 from croncierge import Croncierge, Tasks
 
@@ -17,7 +18,7 @@ APPS = {
 
 @pytest.fixture
 async def client(tmp_path):
-    server = Croncierge(tmp_path / "apps.db", catalog=False, scheduler="local")
+    server = build_server(tmp_path / "apps.db", off=["web-monitors"], scheduler="local")
     async with Client(server) as client:
         yield client
 
@@ -61,7 +62,7 @@ async def test_apps_leave_with_their_amenity(tmp_path):
 
 async def test_a_mounted_server_still_serves_the_page(tmp_path):
     outer = FastMCP("outer")
-    outer.mount(Croncierge(tmp_path / "in.db", catalog=False))
+    outer.mount(build_server(tmp_path / "in.db", off=["web-monitors"]))
     async with Client(outer) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
         uri = tools["show_board"].meta["ui"]["resourceUri"]

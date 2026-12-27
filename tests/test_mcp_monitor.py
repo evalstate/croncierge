@@ -16,28 +16,26 @@ from fastmcp_events import (
     poll_events_mcp,
     subscribe_events,
 )
-from support import serve
+from support import build_server, serve
 
 from croncierge import (
-    FEED_EVENT,
     MESSAGE_EVENT,
-    MCPFeed,
+    MCPMonitor,
     Message,
     SQLiteStore,
-    create_server,
 )
 
 FORWARDED = "io.croncierge/forwarded"
 SOURCE = "review-relay"
 INCOMING = {"topic": "incoming"}
-OUTGOING = {"feeds": [SOURCE]}
+OUTGOING = {"monitors": [SOURCE]}
 
 
 def client(url):
     return Client(url, extensions=[EventsClientExtension()])
 
 
-class ReviewRelay(MCPFeed):
+class ReviewRelay(MCPMonitor):
     def transform(self, event: EventOccurrence) -> Message | None:
         assert event.data["context"]["branch"] != "must-not-forward"
         if event.data["context"].get("ready") is not True:
@@ -151,7 +149,7 @@ async def test_mcp_feed_projects_upstream_push_to_two_local_clients(tmp_path):
     path = tmp_path / "downstream.db"
     async with asyncio.timeout(12), upstream.online():
         await upstream.emit("historical-private-id", branch="old")
-        downstream = create_server(path, feeds=[upstream.relay()])
+        downstream = build_server(path, items=[upstream.relay()])
         async with (
             serve(downstream.http_app()) as (origin, _),
             client(origin + "/mcp") as first,
@@ -161,8 +159,8 @@ async def test_mcp_feed_projects_upstream_push_to_two_local_clients(tmp_path):
         ):
             requested, _ = await upstream.active.get()
             assert requested is None
-            left, cursor = await listen(first, FEED_EVENT, OUTGOING, stack, tasks)
-            right, _ = await listen(second, FEED_EVENT, OUTGOING, stack, tasks)
+            left, cursor = await listen(first, "web-monitors", OUTGOING, stack, tasks)
+            right, _ = await listen(second, "web-monitors", OUTGOING, stack, tasks)
 
             await upstream.emit("omitted-private-id", ready=False)
             await upstream.emit(
@@ -177,7 +175,7 @@ async def test_mcp_feed_projects_upstream_push_to_two_local_clients(tmp_path):
                 first_event.data
                 == second_event.data
                 == {
-                    "feed": SOURCE,
+                    "name": SOURCE,
                     "type": SOURCE,
                     "payload": {
                         "topic": "reviews",
@@ -190,21 +188,19 @@ async def test_mcp_feed_projects_upstream_push_to_two_local_clients(tmp_path):
             assert first_event.meta[FORWARDED] is True
             assert "private" not in first_event.meta
             [polled] = (
-                await poll_events_mcp(first, FEED_EVENT, OUTGOING, cursor=cursor)
+                await poll_events_mcp(first, "web-monitors", OUTGOING, cursor=cursor)
             ).events
             assert polled.event_id == first_event.event_id
             assert upstream.connections == 1
             assert upstream.methods.count("events/stream") == 1
             assert "events/poll" not in upstream.methods
 
-            alarm, _ = await listen(
-                first, FEED_EVENT, {"types": ["clock.fired"]}, stack, tasks
-            )
+            alarm, _ = await listen(first, "clocks", {"all": True}, stack, tasks)
             await second.call_tool(
                 "create_clock",
                 {"name": "review-clock", "when": "in 1s"},
             )
-            assert (await alarm).data["feed"] == "review-clock"
+            assert (await alarm).data["name"] == "review-clock"
 
 
 async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
@@ -217,7 +213,7 @@ async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
     async with asyncio.timeout(12), upstream.online():
         async with (
             serve(
-                create_server(store=first_store, feeds=[upstream.relay()]).http_app()
+                build_server(store=first_store, items=[upstream.relay()]).http_app()
             ) as (origin, _),
             client(origin + "/mcp") as host,
             AsyncExitStack() as stack,
@@ -229,7 +225,7 @@ async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
             after_skip = await wait_checkpoint(first_store)
             assert after_skip != active
             incoming, downstream_cursor = await listen(
-                host, FEED_EVENT, OUTGOING, stack, tasks
+                host, "web-monitors", OUTGOING, stack, tasks
             )
             await upstream.emit("committed-private-id", branch="already-seen")
             original = await incoming
@@ -241,7 +237,7 @@ async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
         await upstream.emit("offline-private-id", branch="during-downtime")
         await upstream.emit("offline-private-id-two", branch="also-during-downtime")
         reopened = SQLiteStore(path)
-        restarted = create_server(store=reopened, feeds=[upstream.relay()])
+        restarted = build_server(store=reopened, items=[upstream.relay()])
         async with (
             serve(restarted.http_app()) as (origin, _),
             client(origin + "/mcp") as host,
@@ -253,7 +249,7 @@ async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
             resumed = checkpoint(reopened)
             assert resumed != committed
             replay = await poll_events_mcp(
-                host, FEED_EVENT, OUTGOING, cursor=downstream_cursor
+                host, "web-monitors", OUTGOING, cursor=downstream_cursor
             )
             assert not replay.truncated
             assert [
@@ -268,7 +264,9 @@ async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
             await upstream.emit("committed-private-id", branch="already-seen")
             await wait_checkpoint(reopened, old=resumed)
             assert not (
-                await poll_events_mcp(host, FEED_EVENT, OUTGOING, cursor=replay.cursor)
+                await poll_events_mcp(
+                    host, "web-monitors", OUTGOING, cursor=replay.cursor
+                )
             ).events
             assert upstream.connections == 2
             assert upstream.methods.count("events/stream") == 2
@@ -277,7 +275,7 @@ async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
 
 @pytest.mark.parametrize(
     ("raises", "diagnostic"),
-    [(False, "Invalid event in feed"), (True, "transform failed (RuntimeError)")],
+    [(False, "Invalid event in monitor"), (True, "transform failed (RuntimeError)")],
 )
 async def test_bad_relay_transform_does_not_emit_or_advance_checkpoint(
     tmp_path, caplog, raises, diagnostic
@@ -301,7 +299,7 @@ async def test_bad_relay_transform_does_not_emit_or_advance_checkpoint(
                 SOURCE, client=upstream.connect, event=MESSAGE_EVENT, arguments=INCOMING
             )
             async with (
-                serve(create_server(store=store, feeds=[relay]).http_app()) as (
+                serve(build_server(store=store, items=[relay]).http_app()) as (
                     origin,
                     _,
                 ),
@@ -309,7 +307,7 @@ async def test_bad_relay_transform_does_not_emit_or_advance_checkpoint(
             ):
                 await upstream.active.get()
                 subscribe_cursor = (
-                    await poll_events_mcp(host, FEED_EVENT, OUTGOING)
+                    await poll_events_mcp(host, "web-monitors", OUTGOING)
                 ).cursor
                 await upstream.emit("ignored", ready=False)
                 committed = await wait_checkpoint(store)
@@ -319,7 +317,7 @@ async def test_bad_relay_transform_does_not_emit_or_advance_checkpoint(
                 assert resumed == checkpoint(store) == committed
                 assert not (
                     await poll_events_mcp(
-                        host, FEED_EVENT, OUTGOING, cursor=subscribe_cursor
+                        host, "web-monitors", OUTGOING, cursor=subscribe_cursor
                     )
                 ).events
     assert diagnostic in caplog.text
@@ -330,6 +328,6 @@ def test_mcp_feed_rejects_async_transform_at_construction():
     async def transform(self, event: EventOccurrence) -> Message | None:
         return None
 
-    invalid = type("AsyncRelay", (MCPFeed,), {"transform": transform})
+    invalid = type("AsyncRelay", (MCPMonitor,), {"transform": transform})
     with pytest.raises(TypeError, match="transform must be synchronous"):
         invalid(SOURCE, client=lambda: client(FastMCP("Unused")), event=MESSAGE_EVENT)

@@ -14,9 +14,9 @@ from fastmcp_events import (
     subscribe_events,
 )
 from mcp.shared.exceptions import MCPError
-from support import serve
+from support import build_server, serve
 
-from croncierge import FEED_EVENT, AllowedWebhooks, create_server
+from croncierge import AllowedWebhooks, create_server
 
 
 def test_only_approved_webhook_origins(tmp_path):
@@ -43,22 +43,19 @@ async def test_transport_filters_and_live_start(tmp_path):
         asyncio.timeout(10),
     ):
         wildcard = {"all": True}
-        cursor = (await poll_events_mcp(client, FEED_EVENT, wildcard)).cursor
-        await client.call_tool("create_channel", {"name": "red"})
-        red = await client.call_tool(
-            "post", {"from": "ci", "channel": "red", "message": "Ready"}
-        )
+        cursor = (await poll_events_mcp(client, "clocks", wildcard)).cursor
+        await client.call_tool("create_clock", {"name": "red", "when": "in 1h"})
         created = await client.call_tool(
             "create_clock",
             {"name": "green", "when": "in 1s"},
         )
         stream = subscribe_events(
-            client, FEED_EVENT, {"feeds": ["green"]}, delivery="push", cursor=cursor
+            client, "clocks", {"clocks": ["green"]}, delivery="push", cursor=cursor
         )
         async with aclosing(aiter(stream)) as events:
             received = await anext(events)
         assert received.data == {
-            "feed": "green",
+            "name": "green",
             "type": "clock.fired",
             "payload": {
                 "clock": "green",
@@ -67,33 +64,16 @@ async def test_transport_filters_and_live_start(tmp_path):
                 "context": {},
             },
         }
-        assert not (await poll_events_mcp(client, FEED_EVENT, wildcard)).events
+        assert not (await poll_events_mcp(client, "clocks", wildcard)).events
         all_events = (
-            await poll_events_mcp(client, FEED_EVENT, wildcard, cursor=cursor)
+            await poll_events_mcp(client, "clocks", wildcard, cursor=cursor)
         ).events
-        assert [event.event_id for event in all_events] == [
-            red.structured_content["event_id"],
-            received.event_id,
-        ]
-        clocks = (
-            await poll_events_mcp(
-                client, FEED_EVENT, {"types": ["clock.fired"]}, cursor=cursor
+        assert all_events == [received]
+        for names in (["red"], ["blue"]):
+            page = await poll_events_mcp(
+                client, "clocks", {"clocks": names}, cursor=cursor
             )
-        ).events
-        assert clocks == [received]
-        assert not (
-            await poll_events_mcp(
-                client,
-                FEED_EVENT,
-                {"feeds": ["red"], "types": ["clock.fired"]},
-                cursor=cursor,
-            )
-        ).events
-        assert not (
-            await poll_events_mcp(
-                client, FEED_EVENT, {"feeds": ["blue"]}, cursor=cursor
-            )
-        ).events
+            assert not page.events
 
 
 async def test_successful_creation_matches_saved_clock_at_calendar_limit(tmp_path):
@@ -103,7 +83,7 @@ async def test_successful_creation_matches_saved_clock_at_calendar_limit(tmp_pat
             {"name": "archive", "when": "every 366d", "start": "9998-12-31T12:00Z"},
         )
         assert result.structured_content["upcoming"] == ["9998-12-31T12:00:00Z"]
-        saved = await client.call_tool("get_feed", {"name": "archive"})
+        saved = await client.call_tool("get_clock", {"name": "archive"})
         assert (
             saved.structured_content["upcoming"]
             == result.structured_content["upcoming"]
@@ -123,25 +103,27 @@ async def test_clock_delivery_uses_committed_log_without_emit(tmp_path, monkeypa
         Client(server, extensions=[EventsClientExtension()]) as client,
         asyncio.timeout(10),
     ):
-        filters = {"types": ["clock.fired"]}
-        start = await poll_events_mcp(client, FEED_EVENT, filters)
+        filters = {"all": True}
+        start = await poll_events_mcp(client, "clocks", filters)
         for name in ("first", "second"):
             await client.call_tool(
                 "create_clock",
                 {"name": name, "when": "in 1s"},
             )
         stream = subscribe_events(
-            client, FEED_EVENT, filters, delivery="push", cursor=start.cursor
+            client, "clocks", filters, delivery="push", cursor=start.cursor
         )
         async with aclosing(aiter(stream)) as events:
             received = [await anext(events), await anext(events)]
-        assert [event.data["feed"] for event in received] == ["first", "second"]
+        assert [event.data["name"] for event in received] == ["first", "second"]
         assert attempted == []
         for event in received:
-            name = event.data["feed"]
-            saved = await client.call_tool("get_feed", {"name": name})
+            name = event.data["name"]
+            saved = await client.call_tool("get_clock", {"name": name})
             assert saved.structured_content["status"] == "completed"
-            history = await client.call_tool("list_events", {"feed": name})
+            history = await client.call_tool(
+                "list_events", {"amenity": "clocks", "name": name}
+            )
             assert [
                 item["event_id"] for item in history.structured_content["events"]
             ] == [event.event_id]
@@ -154,7 +136,7 @@ async def test_authenticated_worker_composes_on_http_after_caller_disconnects(tm
             "worker-token": {"client_id": "worker", "sub": "owner"},
         }
     )
-    broker = create_server(tmp_path / "broker.db", auth=tokens, catalog=False)
+    broker = build_server(tmp_path / "broker.db", auth=tokens, off=["web-monitors"])
     reports = FastMCP("Reports")
 
     @reports.tool
@@ -175,7 +157,7 @@ async def test_authenticated_worker_composes_on_http_after_caller_disconnects(tm
             endpoint, auth="worker-token", extensions=[EventsClientExtension()]
         ) as worker:
             subscription = subscribe_events(
-                worker, FEED_EVENT, {"feeds": ["review"]}, delivery="push"
+                worker, "clocks", {"clocks": ["review"]}, delivery="push"
             )
             async with (
                 aclosing(aiter(subscription)) as stream,

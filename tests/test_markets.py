@@ -10,16 +10,17 @@ import httpx2
 import pytest
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
+from support import build_server
 
-from croncierge import FEED_EVENT, Feed, create_server, markets
+from croncierge import Monitor, markets
 from croncierge.markets import (
     PriceConfig,
     ProductPrice,
     StockConfig,
     StockQuote,
     alpaca_iex,
-    price_feed_type,
-    stock_feed_type,
+    price_monitor_type,
+    stock_monitor_type,
 )
 
 START = datetime(2026, 7, 7, 15, tzinfo=UTC)
@@ -36,7 +37,7 @@ def quote(price, at=START, opening=None):
 
 def build(factory, **settings):
     result = factory.build(factory.config_model(**settings))
-    assert isinstance(result, Feed)
+    assert isinstance(result, Monitor)
     return result
 
 
@@ -77,7 +78,7 @@ async def test_product_crossings_preserve_state_and_currency():
         price = prices.popleft()
         return ProductPrice(price=price, currency="EUR" if price == 55 else "USD")
 
-    source = build(price_feed_type(lookup), product="item-1", below=50)
+    source = build(price_monitor_type(lookup), product="item-1", below=50)
     first = await source.read(None)
     assert first.events["1"].price == 40
     with pytest.raises(ValueError, match="currency"):
@@ -114,7 +115,7 @@ async def test_stock_absolute_crossing_ignores_old_samples(monkeypatch):
         assert symbol == "ABC"
         return samples.popleft()
 
-    source = build(stock_feed_type(reader), symbol="ABC", above=100)
+    source = build(stock_monitor_type(reader), symbol="ABC", above=100)
     first = await source.read(None)
     assert not first.events
     for _ in range(3):
@@ -140,7 +141,7 @@ async def test_daily_threshold_stays_quiet_after_flaps_and_reopens_next_day(
         return quote(price, now, bar)
 
     def reopen():
-        return build(stock_feed_type(reader), symbol="ABC", percent=percent)
+        return build(stock_monitor_type(reader), symbol="ABC", percent=percent)
 
     feed = reopen()
     assert await feed.read(None) is None
@@ -193,7 +194,7 @@ async def test_alpaca_iex_mock(monkeypatch, caplog):
     observed = await reader("ABC")
     assert observed.price == 104.25 and observed.open_price == 100
     assert observed.timestamp.microsecond == 123456
-    feed = build(stock_feed_type(reader), symbol="ABC", percent=2)
+    feed = build(stock_monitor_type(reader), symbol="ABC", percent=2)
     with pytest.raises(ValueError, match="reader failed") as error:
         await feed.read(None)
     assert "private-fixture" not in repr(feed) + caplog.text + str(error.value)
@@ -211,35 +212,33 @@ async def test_mcp_daily_percent_across_restarts(tmp_path, monkeypatch):
 
     def connect():
         return Client(
-            create_server(
-                path, feed_types=[stock_feed_type(reader)], scheduler="local"
-            ),
+            build_server(path, types=[stock_monitor_type(reader)], scheduler="local"),
             extensions=[EventsClientExtension()],
         )
 
     async def wait_checked(host):
         while True:
             detail = (
-                await host.call_tool("get_feed", {"name": "watch"})
+                await host.call_tool("get_monitor", {"name": "watch"})
             ).structured_content
             if detail.get("check") and detail["check"]["status"] == "ok":
                 return
             await asyncio.sleep(0.01)
 
-    filters = {"feeds": ["watch"]}
+    filters = {"monitors": ["watch"]}
     async with asyncio.timeout(5):
         async with connect() as caller:
             await caller.call_tool(
-                "create_stock_feed",
+                "create_stock_monitor",
                 {"name": "watch", "symbol": "ABC", "percent": 2},
             )
             await wait_checked(caller)
-            cursor = (await poll_events_mcp(caller, FEED_EVENT, filters)).cursor
+            cursor = (await poll_events_mcp(caller, "web-monitors", filters)).cursor
         now += timedelta(minutes=1)
         price = 102
         async with connect() as worker:
             sub = subscribe_events(
-                worker, FEED_EVENT, filters, cursor=cursor, delivery="push"
+                worker, "web-monitors", filters, cursor=cursor, delivery="push"
             )
             async with aclosing(aiter(sub)) as stream:
                 event = await anext(stream)
@@ -251,7 +250,7 @@ async def test_mcp_daily_percent_across_restarts(tmp_path, monkeypatch):
             async with connect() as worker:
                 await wait_checked(worker)
                 replay = await poll_events_mcp(
-                    worker, FEED_EVENT, filters, cursor=cursor
+                    worker, "web-monitors", filters, cursor=cursor
                 )
                 assert [item.event_id for item in replay.events] == [event.event_id]
 
@@ -260,16 +259,17 @@ async def test_price_is_opt_in_and_redacts_reader_failures(tmp_path):
     async def reader(product):
         raise RuntimeError("secret-provider-credential")
 
-    price = price_feed_type(reader)
-    server = create_server(
-        tmp_path / "market.db", feed_types=[price], scheduler="local"
-    )
+    price = price_monitor_type(reader)
+    server = build_server(tmp_path / "market.db", types=[price], scheduler="local")
     async with Client(server) as client:
         available = {tool.name for tool in await client.list_tools()}
-        assert "create_price_feed" in available and "create_stock_feed" not in available
+        assert (
+            "create_price_monitor" in available
+            and "create_stock_monitor" not in available
+        )
         settings = {"product": "sku-001", "above": 10}
         preview = await client.call_tool(
-            "create_price_feed",
+            "create_price_monitor",
             {"name": "alert", "preview": True, **settings},
         )
         assert set(preview.structured_content["events"]) == {"price.above"}
@@ -287,7 +287,7 @@ async def test_initial_daily_match_stays_silent_after_same_day_rearm(monkeypatch
     async def reader(symbol):
         return quote(samples.popleft(), now)
 
-    source = build(stock_feed_type(reader), symbol="ABC", percent=-5)
+    source = build(stock_monitor_type(reader), symbol="ABC", percent=-5)
     first = await source.read(None)
     assert first.events["2026-07-07"].price == 95
     for _ in range(3):
@@ -301,7 +301,7 @@ async def test_initial_absolute_stock_match(monkeypatch):
     async def reader(symbol):
         return quote(99)
 
-    feed = build(stock_feed_type(reader), symbol="ABC", below=100)
+    feed = build(stock_monitor_type(reader), symbol="ABC", below=100)
     first = await feed.read(None)
     assert feed.named_event(first.events["1"]).name == "stock.below"
     assert await feed.read(first.cursor) is None

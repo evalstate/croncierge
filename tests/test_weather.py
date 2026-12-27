@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import httpx2
 import pytest
 from fastmcp import Client
+from support import build_server
 
 from croncierge import Croncierge, SQLiteStore, weather
 
@@ -110,19 +111,22 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
         "client",
         lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(reply)),
     )
-    sensor = dagster.feed_sensor(path)
+    sensor = dagster.monitor_sensor(path)
 
     def make_due():
         with store._transaction(write=True) as db:
             db.execute("UPDATE feed_polls SET checked=0,retry_after=0")
 
     async with Client(server), asyncio.timeout(8):
-        await server.create_feed("umbrella", type="rain", config=SEATTLE)
+        await server.create_monitor("umbrella", type="rain", config=SEATTLE)
         await wait_due(store, "umbrella")
         assert await tick(sensor) == "1 due, 1 successful."
         feed = store.get("umbrella")
         baseline = store.position(feed)
-        assert baseline and not (await server.list_events("umbrella")).events
+        assert (
+            baseline
+            and not (await server.list_events("web-monitors", "umbrella")).events
+        )
         make_due()
         assert await tick(sensor) == "1 due, 0 successful."
         assert store.position(feed) == baseline
@@ -130,23 +134,25 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
             period.shortForecast = "Rain Showers"
         make_due()
         assert await tick(sensor) == "1 due, 1 successful."
-        [event] = (await server.list_events("umbrella")).events
+        [event] = (await server.list_events("web-monitors", "umbrella")).events
         assert event.data.type == "rain.forecast"
         assert event.data.payload["date"] == store.position(feed)
-        await server.update_feed("umbrella", config={"every": "2h"})
+        await server.update_monitor("umbrella", config={"every": "2h"})
         await wait_due(store, "umbrella", datetime.now(UTC).timestamp() + 7300)
     restarted = Croncierge(path, scheduler="dagster")
     async with Client(restarted):
         make_due()
         await wait_due(store, "umbrella")
         assert await tick(sensor) == "1 due, 1 successful."
-        assert (await restarted.list_events("umbrella")).events == [event]
+        assert (await restarted.list_events("web-monitors", "umbrella")).events == [
+            event
+        ]
 
 
 async def test_rain_discovery_and_operator_disable(tmp_path):
     path = tmp_path / "feeds.db"
     server = Croncierge(path)
-    details = await server.create_feed("park", type="rain", config=SEATTLE)
+    details = await server.create_monitor("park", type="rain", config=SEATTLE)
     assert details.config == {
         **SEATTLE,
         "threshold": 50,
@@ -162,9 +168,9 @@ async def test_rain_discovery_and_operator_disable(tmp_path):
         {"url": "https://example.com"},
     ):
         with pytest.raises(ValueError):
-            await server.update_feed("park", config=patch)
-    disabled = Croncierge(path, catalog=False)
-    assert "rain" not in {kind.type for kind in await disabled.list_feed_types()}
-    assert (await disabled.get_feed("park")).status == "unavailable"
+            await server.update_monitor("park", config=patch)
+    disabled = build_server(path, off=["web-monitors"])
+    assert "rain" not in disabled._broker.models
+    assert (await disabled.get_monitor("park")).status == "unavailable"
     with pytest.raises(ValueError, match="reserved"):
-        Croncierge(path, catalog=False, feed_types=[weather.rain])
+        build_server(path, types=[weather.rain])

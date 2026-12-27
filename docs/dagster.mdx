@@ -1,42 +1,42 @@
 ---
-title: "Check feeds with Dagster"
+title: "Check monitors with Dagster"
 sidebarTitle: "Dagster"
-description: "See when Croncierge starts Dagster for a polling feed, verify a check over MCP, or run checks in your own Dagster deployment with shared storage."
-keywords: ["Dagster", "polling feeds", "Dagster+", "PostgreSQL"]
+description: "See when Croncierge starts Dagster for a polling monitor, verify a check over MCP, or run checks in your own Dagster deployment with shared storage."
+keywords: ["Dagster", "polling monitors", "Dagster+", "PostgreSQL"]
 ---
 
 When you follow FastMCP on PyPI, [Dagster](https://docs.dagster.io/) checks the package for new versions even while your agent is offline. Croncierge saves each new release and delivers it to subscribers over [MCP Events](/subscriptions).
 
-By default, Croncierge starts a private Dagster instance with no web UI when you add the first polling feed. Pausing or removing the last polling feed stops it. This embedded mode requires SQLite and a POSIX system such as macOS or Linux.
+By default, Croncierge starts a private Dagster instance with no web UI when you add the first polling monitor. Pausing or removing the last polling monitor stops it. This embedded mode requires SQLite and a POSIX system such as macOS or Linux.
 
-Croncierge handles clocks, channels, inboxes, [MCP relays](/feeds#forward-an-mcp-event), and delivery directly. You can set a one-time alarm or a recurring cron schedule without starting Dagster.
+Croncierge handles clocks, channels, [MCP relays](/feeds#forward-an-mcp-event), and delivery directly. You can set a one-time alarm or a recurring cron schedule without starting Dagster.
 
 ## Try it locally
 
-Start Croncierge with one [PyPI feed](/catalog/pypi). This example uses a separate SQLite database.
+Start Croncierge with one [PyPI monitor](/catalog/pypi). This example uses a separate SQLite database.
 
 ```bash
-uvx croncierge --db .croncierge/feeds.db --feed pypi/fastmcp
+uvx croncierge --db .croncierge/monitors.db --monitor pypi/fastmcp
 ```
 
-In another terminal, ask for the feed’s latest check.
+In another terminal, ask for the monitor’s latest check.
 
 ```bash
 uvx fastmcp call \
   http://127.0.0.1:8765/mcp \
-  get_feed name=pypi/fastmcp --json
+  get_monitor name=pypi/fastmcp --json
 ```
 
 Look under `structured_content.check`. If the first check is still `pending`, repeat the command after a short wait. When `status` is `ok` and `last_success_at` has a timestamp, Croncierge has read PyPI. The first check records existing versions silently. To hear about the next release, run `uvx croncierge listen pypi/fastmcp`.
 
 ## When checks run
 
-Each polling feed gets one Dagster job shared by all its subscribers. The [`get_feed` result](/reference/tools#get_feed) includes the job name in `check.job` and the schedule or sensor name in `check.trigger`.
+Each polling monitor gets one Dagster job shared by all its subscribers. The [`get_monitor` result](/reference/tools#get_monitor) includes the job name in `check.job` and the schedule or sensor name in `check.trigger`.
 
-- **Regular clock times.** Dagster uses UTC schedules for whole minutes that divide evenly into an hour and whole hours that divide evenly into a day. For example, a five-minute feed runs at 12:00, 12:05, 12:10, and so on. A shared sensor requests an initial check so even a daily feed can start before midnight.
-- **Elapsed intervals.** Other intervals get a dedicated sensor. A three-day feed waits three days from the last check, even across a month boundary.
+- **Regular clock times.** Dagster uses UTC schedules for whole minutes that divide evenly into an hour and whole hours that divide evenly into a day. For example, a five-minute monitor runs at 12:00, 12:05, 12:10, and so on. A shared sensor requests an initial check so even a daily monitor can start before midnight.
+- **Elapsed intervals.** Other intervals get a dedicated sensor. A three-day monitor waits three days from the last check, even across a month boundary.
 
-Worker startup, a busy queue, or a source’s rate limit can delay a check. A failed read leaves the previous checkpoint intact. If the server is down, embedded checks stop. On restart, a feed can recover changes only as far back as its source still reports them.
+Worker startup, a busy queue, or a source’s rate limit can delay a check. A failed read leaves the previous checkpoint intact. If the server is down, embedded checks stop. On restart, a monitor can recover changes only as far back as its source still reports them.
 
 If `check.location` stays at `retrying`, look at the server logs and Dagster configuration. If the location is `ready` but `check.status` is `retrying`, check the worker’s access to the source. A successful read with no new events still updates `last_success_at`.
 
@@ -50,7 +50,7 @@ On one machine you can share a local SQLite file. Stop the embedded example if i
 
 ```bash
 uvx croncierge \
-  --db "$PWD/.croncierge/feeds.db" --feed pypi/fastmcp \
+  --db "$PWD/.croncierge/monitors.db" --monitor pypi/fastmcp \
   --scheduler dagster \
   --dagster-url http://127.0.0.1:3000/graphql \
   --dagster-location croncierge
@@ -68,12 +68,12 @@ load_from:
 From another terminal in the same checkout, start Dagster with the absolute database path. The code location and run workers need write access to the file and its directory.
 
 ```bash
-CRONCIERGE_DB="$PWD/.croncierge/feeds.db" \
+CRONCIERGE_DB="$PWD/.croncierge/monitors.db" \
   uv run --locked --with dagster-webserver==1.13.35 \
   dagster dev -w workspace.yaml
 ```
 
-Open the Dagster UI at `http://127.0.0.1:3000` and find the job returned by [`get_feed`](#try-it-locally). Add, edit, or pause a feed in Croncierge. The broker reloads the location as needed and checks that its jobs, schedules, and sensors match the active feeds. Keep unrelated jobs in a separate location.
+Open the Dagster UI at `http://127.0.0.1:3000` and find the job returned by [`get_monitor`](#try-it-locally). Add, edit, or pause a monitor in Croncierge. The broker reloads the location as needed and checks that its jobs, schedules, and sensors match the active monitors. Keep unrelated jobs in a separate location.
 
 Use the full HTTPS GraphQL URL for a remote deployment. HTTP works only on loopback. If your endpoint requires a bearer token, set `CRONCIERGE_DAGSTER_TOKEN` on the broker.
 
@@ -85,7 +85,7 @@ Set `DAGSTER_GRAPHQL_URL` to your deployment’s full GraphQL endpoint. Start th
 
 ```bash
 uvx 'croncierge[postgres]' \
-  --postgres --feed pypi/fastmcp \
+  --postgres --monitor pypi/fastmcp \
   --scheduler dagster \
   --dagster-url "$DAGSTER_GRAPHQL_URL" \
   --dagster-location croncierge
@@ -95,24 +95,24 @@ Keep a single Croncierge server for this database. If you use [webhooks](/webhoo
 
 ### Dagster+ preview
 
-Dagster+ manages [versioned component state](https://docs.dagster.io/guides/build/components/state-backed-components/configuring-versioned-state-storage) for you. Croncierge uses it to publish the list of active polling feeds. Use one feed library per deployment because every library writes to the same state key, `croncierge-feeds`. Feed settings, checkpoints, and events stay in [shared PostgreSQL](#share-postgresql-across-machines).
+Dagster+ manages [versioned component state](https://docs.dagster.io/guides/build/components/state-backed-components/configuring-versioned-state-storage) for you. Croncierge uses it to publish the list of active polling monitors. Use one monitor library per deployment because every library writes to the same state key, `croncierge-feeds`. Monitor settings, checkpoints, and events stay in [shared PostgreSQL](#share-postgresql-across-machines).
 
-1. Build your code location and worker environments from the same Croncierge revision as the broker, with the `postgres` extra. Set `CRONCIERGE_POSTGRES_DSN` in all three environments. Include any [custom feeds](#connect-data-sources) and configure their credentials on the workers.
-2. Deploy the [example `dg` project](https://github.com/jlowin/croncierge/tree/main/examples/dagster_plus) as a dedicated code location named `croncierge`. Include `dg.toml` and the whole `croncierge_location` package. Its `croncierge_location.definitions` module loads `croncierge.dagster.FeedLibrary` from `defs/feeds/defs.yaml`. Confirm that `croncierge_refresh` appears in Dagster+.
+1. Build your code location and worker environments from the same Croncierge revision as the broker, with the `postgres` extra. Set `CRONCIERGE_POSTGRES_DSN` in all three environments. Include any [custom monitors](#connect-data-sources) and configure their credentials on the workers.
+2. Deploy the [example `dg` project](https://github.com/jlowin/croncierge/tree/main/examples/dagster_plus) as a dedicated code location named `croncierge`. Include `dg.toml` and the whole `croncierge_location` package. Its `croncierge_location.definitions` module loads `croncierge.dagster.MonitorLibrary` from `defs/feeds/defs.yaml`. Confirm that `croncierge_refresh` appears in Dagster+.
 3. On the broker, set `DAGSTER_GRAPHQL_URL` to the deployment’s full HTTPS GraphQL endpoint. Supply `CRONCIERGE_DAGSTER_TOKEN` through your secret manager. The token needs permission to inspect the location, launch and inspect runs, and refresh definitions.
 
 ```bash
 uvx 'croncierge[postgres]' \
-  --postgres --feed pypi/fastmcp --scheduler dagster-plus \
+  --postgres --monitor pypi/fastmcp --scheduler dagster-plus \
   --dagster-url "$DAGSTER_GRAPHQL_URL" --dagster-location croncierge
 ```
 
-When definitions change, Croncierge runs `croncierge_refresh`, waits for the new version, requests `refreshDefsState`, and verifies the loaded jobs and triggers. Use [`get_feed`](#try-it-locally) to confirm a successful check, then find the next scheduled run in Dagster+.
+When definitions change, Croncierge runs `croncierge_refresh`, waits for the new version, requests `refreshDefsState`, and verifies the loaded jobs and triggers. Use [`get_monitor`](#try-it-locally) to confirm a successful check, then find the next scheduled run in Dagster+.
 
 The [component tests](https://github.com/jlowin/croncierge/blob/main/tests/test_state.py) exercise versioned state locally. Our local dry run used a Dagster OSS location reload in place of `refreshDefsState`. We haven’t verified permissions or propagation of new definitions on a live Dagster+ deployment.
 
 ## Connect data sources
 
-For a [custom Python feed](/feeds#write-a-feed), install the same trusted module and dependencies wherever checks run. Supply `--feed-module` on the broker and set `CRONCIERGE_FEEDS_MODULE` to the same import name on external workers. Configure credentials and access to any files there too. For [web checks](/catalog/web#check-approved-websites-with-dagster), match the broker’s approved origins. For [agent monitors](/monitors/agent#enable-agent-monitors), use Python 3.11 to 3.13 and set each provider’s key.
+For a [custom Python monitor](/feeds#write-a-monitor), install the same trusted module and dependencies wherever checks run. Supply `--monitor-module` on the broker and set `CRONCIERGE_MONITORS_MODULE` to the same import name on external workers. Configure credentials and access to any files there too. For a server that [limits the sites](/catalog/web#limit-the-sites-with-your-own-dagster), set the same limit on the workers. For [agent monitors](/monitors/agent#enable-agent-monitors), use Python 3.11 to 3.13 and set each provider’s key.
 
-With embedded Dagster, Croncierge passes the module and approved origins to workers for you. Use `--feed-env` once per additional variable a worker needs, as in the [stock alert example](/catalog/stocks#connect-a-market-data-source).
+With embedded Dagster, Croncierge passes the module and any limits to workers for you. Use `--monitor-env` once per additional variable a worker needs, as in the [stock alert example](/catalog/stocks#connect-a-market-data-source).

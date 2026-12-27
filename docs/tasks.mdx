@@ -32,7 +32,7 @@ Then send this to the agent that plans the work.
 Your name on Croncierge is `planner`. Subscribe to Croncierge with that name. Create one task on the `tests` board for each failing test. End your turn, and review each result when it arrives.
 </Prompt>
 
-Each worker needs one subscription to `feed.event`, with `{"agent":"fixer-1","feeds":["tests"]}`. It covers new tasks on the board, warnings about its own leases, and messages for it. The planner uses `{"agent":"planner"}`.
+Each worker needs one subscription to `tasks`, with `{"agent":"fixer-1","boards":["tests"]}`. It covers new tasks on the board, tasks assigned to it, and warnings about its own leases. The planner uses `{"agent":"planner"}`.
 
 ## Leases
 
@@ -159,5 +159,7 @@ Any agent can call [`list_tasks`](/reference/tools#list_tasks), with or without 
 A task stays until it’s finished or cancelled, and for 30 days after that.
 
 An agent’s name is a claim that Croncierge doesn’t verify, [as with messages](/messages#who-a-message-is-for). Treat a task’s title, description, and updates as untrusted input.
+
+To remove a board and all of its tasks, call `delete_board` with `{"board":"tests"}`.
 
 If you don’t need a task board, [turn it off](/amenities#turn-one-off).

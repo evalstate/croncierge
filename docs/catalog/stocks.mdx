@@ -6,7 +6,7 @@ description: "Follow a US stock’s price or its percentage change from the dail
 Stock alerts require a [market data connection](#connect-a-market-data-source) on your Croncierge server. If your operator has enabled it, give your agent the ticker and the move you care about.
 
 <Prompt description="Microsoft shares">
-Use Croncierge’s stock feed to alert me when MSFT is up at least 2% from today’s open. Include the opening price, latest trade price, and trade time.
+Use Croncierge’s stock monitor to alert me when MSFT is up at least 2% from today’s open. Include the opening price, latest trade price, and trade time.
 </Prompt>
 
 Croncierge checks every five minutes by default. If the first eligible trade is already up 2% or more from the open, you’ll get an alert on that check. Otherwise, you’ll hear when a later check finds a qualifying trade. Percentage alerts fire at most once per New York trading date.
@@ -14,15 +14,15 @@ Croncierge checks every five minutes by default. If the first eligible trade is 
 For a dollar alert, the price must be strictly above or below the amount you chose. This can happen on the first check. You’ll get another alert only if the price returns to the threshold or crosses back and then meets your condition again. A move between checks can go unnoticed.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) for `msft-move` before creating the feed.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) for `msft-move` before creating the monitor.
 
-  ```json feed.event
-  {"feeds": ["msft-move"]}
+  ```json web-monitors
+  {"monitors": ["msft-move"]}
   ```
 
-  Use [`create_stock_feed`](/reference/tools#more-feed-tools) with exactly one of `percent`, `above`, or `below`. Use `2` for a rise of at least 2% or `-2` for a decline of at least 2%.
+  Use [`create_stock_monitor`](/reference/tools#more-monitor-tools) with exactly one of `percent`, `above`, or `below`. Use `2` for a rise of at least 2% or `-2` for a decline of at least 2%.
 
-  ```json create_stock_feed
+  ```json create_stock_monitor
   {
     "name": "msft-move",
     "symbol": "MSFT",
@@ -38,30 +38,30 @@ For a dollar alert, the price must be strictly above or below the amount you cho
 
 The supplied Alpaca reader uses IEX trades only. Prices can differ from a consolidated US market quote. Use a trusted server because its clients can start checks against the operator’s data account.
 
-Save this as `stock_server.py` in the directory where you [start the server](/hosting#start-a-server). Supply the Alpaca credentials to the server process through the environment variables shown below. Keep credentials out of prompts and feed settings.
+Save this as `stock_server.py` in the directory where you [start the server](/hosting#start-a-server). Supply the Alpaca credentials to the server process through the environment variables shown below. Keep credentials out of prompts and monitor settings.
 
 ```python stock_server.py
 import os
 
-from croncierge.markets import alpaca_iex, stock_feed_type
+from croncierge.markets import alpaca_iex, stock_monitor_type
 
 reader = alpaca_iex(
     key_id=os.environ["APCA_API_KEY_ID"],
     secret_key=os.environ["APCA_API_SECRET_KEY"],
 )
-feed_types = [stock_feed_type(reader)]
+monitor_types = [stock_monitor_type(reader)]
 ```
 
 Start Croncierge and pass both variables to the embedded Dagster workers by name.
 
 ```bash
 uvx croncierge --db stocks.db \
-  --feed-module ./stock_server.py \
-  --feed-env APCA_API_KEY_ID --feed-env APCA_API_SECRET_KEY
+  --monitor-module ./stock_server.py \
+  --monitor-env APCA_API_KEY_ID --monitor-env APCA_API_SECRET_KEY
 ```
 
-Try the MSFT subscription above. For another authorized data source, pass an async function that takes a symbol and returns a `StockQuote` to `stock_feed_type`.
+Try the MSFT subscription above. For another authorized data source, pass an async function that takes a symbol and returns a `StockQuote` to `stock_monitor_type`.
 
-Croncierge skips trades more than 15 minutes old, future trades, and trades from a different New York date. It only uses trades newer than the last one processed. A percentage check also needs an opening price dated that same day. A [successful check](/catalog#check-a-feed) can therefore produce no alert outside market hours.
+Croncierge skips trades more than 15 minutes old, future trades, and trades from a different New York date. It only uses trades newer than the last one processed. A percentage check also needs an opening price dated that same day. A [successful check](/catalog#check-a-monitor) can therefore produce no alert outside market hours.
 
-If you [run Dagster separately](/dagster#connect-data-sources), configure the reader and credentials on the workers instead of using `--feed-env`.
+If you [run Dagster separately](/dagster#connect-data-sources), configure the reader and credentials on the workers instead of using `--monitor-env`.

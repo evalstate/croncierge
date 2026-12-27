@@ -1,7 +1,8 @@
-"""Expose the server's installed feed settings as individual MCP creation tools."""
+"""Give agents a tool to create each type of clock, channel and monitor."""
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Awaitable, Callable
 from hashlib import sha256
@@ -9,14 +10,13 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 from fastmcp.tools import Tool, ToolResult
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 from .definitions import UNSTOPPABLE, ConfigModels, EventCount, Retention
 from .models import Topic
 
-_SHORT = {"channel", "clock", "aggregate"}
-_MONITORS = {"decision", "agent"}
+_SHORT = {"channel", "clock"}
 _ALIASES = {"rain": "weather", "incidents": "incident"}
 
 
@@ -24,48 +24,43 @@ def creation_tool_name(kind: str) -> str:
     """Return a stable, portable tool name independent of other registrations."""
     if kind in _SHORT:
         return f"create_{kind}"
-    if kind in _MONITORS:
-        return f"create_{kind}_monitor"
     stem = _ALIASES.get(kind, kind)
     if (
         kind in _ALIASES.values()
         or stem.startswith("_custom_")
-        or not re.fullmatch(r"[A-Za-z0-9_]{1,52}", stem)
+        or not re.fullmatch(r"[A-Za-z0-9_]{1,49}", stem)
     ):
         # Reserve this prefix so even a custom name spelling the mangled form
         # cannot shadow another type. Stay within common 64-character limits.
-        slug = re.sub(r"[^a-zA-Z0-9_]", "_", kind)[:27]
+        slug = re.sub(r"[^a-zA-Z0-9_]", "_", kind)[:24]
         stem = f"_custom_{slug}_{sha256(kind.encode()).hexdigest()[:16]}"
-    return f"create_{stem}_feed"
+    return f"create_{stem}_monitor"
 
 
 class _Options(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     name: Topic = Field(
-        description="A name you choose for this feed. Subscribe and read history with it. "
+        description="A name you choose. Subscribe and read history with it. "
         "Use letters, digits, _, ., / and -."
-    )
-    inbox: bool = Field(
-        False, description="Keep events until deleted. Omit retention when true."
     )
     retention: Retention | None = Field(
         None,
         description="Event lifetime in s, m, h or d. Defaults to 24h, or 30d for a channel.",
     )
     preview: bool = Field(
-        False, description="Validate without saving or starting a feed."
+        False, description="Validate without saving or starting anything."
     )
 
 
 class _StopOptions(_Options):
     stop_n: EventCount | None = Field(
         None,
-        description="Turn the feed off after this many events. Use 1 to hear about something once.",
+        description="Turn it off after this many events. Use 1 to hear about something once.",
     )
     stop_at: str | None = Field(
         None,
-        description="Turn the feed off at this time, as a delay such as 'in 30d' or an ISO time with a UTC offset.",
+        description="Turn it off at this time, as a delay such as 'in 30d' or an ISO time with a UTC offset.",
     )
 
 
@@ -80,7 +75,7 @@ def _parameters(
     if fields is None or options_model.model_fields.keys() & fields.keys():
         # Keep the entire settings object typed when its keys would collide.
         nested = create_model(
-            "FeedRequest", __base__=options_model, config=(model, ...)
+            "CreateRequest", __base__=options_model, config=(model, ...)
         )
         return nested.model_json_schema(), True
     options = options_model.model_json_schema()
@@ -94,8 +89,8 @@ def _parameters(
     return settings, False
 
 
-class CreateFeed(Tool):
-    """Only the operator supplies the constructor and feed kind."""
+class CreationTool(Tool):
+    """Only the operator supplies the constructor and the type."""
 
     create: Callable[..., Awaitable[Any]] = Field(exclude=True)
     kind: str = Field(exclude=True)
@@ -116,7 +111,7 @@ class CreateFeed(Tool):
         if self.nested:
             config = params.pop("config", None)
             if not isinstance(config, dict):
-                raise ValueError("Supply feed settings in config.")
+                raise ValueError("Supply the settings in config.")
             options = self.options.model_validate(params)
         else:
             options = self.options.model_validate(
@@ -126,13 +121,23 @@ class CreateFeed(Tool):
         result = await self.create(
             type=self.kind, config=config, **options.model_dump()
         )
-        return self.convert_result(result)
+        reply = self.convert_result(result)
+        if (subscription := result.subscription) and not result.preview:
+            arguments = subscription["arguments"]
+            text = (
+                f"Created. To be woken by it, subscribe to {subscription['name']} "
+                f"with {json.dumps(arguments)}."
+            )
+            if "agent" in arguments:
+                text += " Use your own name as agent."
+            reply.content = [TextContent(type="text", text=text), *reply.content]
+        return reply
 
 
 def creation_tools(
     create: Callable[..., Awaitable[Any]], models: ConfigModels
-) -> list[CreateFeed]:
-    """Build one creation tool for each type of feed."""
+) -> list[CreationTool]:
+    """Build one creation tool for each type."""
     receipt = Tool.from_function(create)
     tools = []
     for kind, model in models.items():
@@ -145,13 +150,13 @@ def creation_tools(
         name = creation_tool_name(kind)
         description = (model.__doc__ or "").strip()
         if not description or name.startswith("create__custom_"):
-            description = f"Create a feed of type {kind}. {description}".strip()
+            description = f"Create a monitor of type {kind}. {description}".strip()
         if kind in {"pypi", "github", "npm", "incidents", "earthquake"}:
             description += " The first check records a quiet baseline."
-        if kind not in {"channel", "aggregate"}:
-            description += " Subscribe to feed.event by name before creating the feed to catch immediate events."
+        if kind != "channel":
+            description += " The result has the subscription to make. Make it first, with the name you chose, to catch an event that comes at once."
         tools.append(
-            CreateFeed(
+            CreationTool(
                 name=name,
                 description=description,
                 parameters=parameters,

@@ -4,10 +4,11 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from support import build_server
 
-from croncierge import Clock, Croncierge, Feed
+from croncierge import Channel, Clock, public_monitor
 from croncierge.definitions import Definition
-from croncierge.events import CLOCK_FIRED, ClockFired, FeedEvent
+from croncierge.events import CLOCK_FIRED, ClockFired, Event
 from croncierge.messages import MESSAGE_EVENT
 from croncierge.models import Schedule
 from croncierge.sqlite import SQLiteStore
@@ -120,25 +121,6 @@ def test_completed_regular_clock_is_deleted_when_event_expires(store):
         store.get("alarm")
 
 
-def test_completed_inbox_clock_survives_until_explicit_feed_deletion(store):
-    store.create(
-        Definition.create(
-            "alarm", type="clock", config={"when": "in 1m"}, inbox=True, now=NOW
-        )
-    )
-    due = NOW + timedelta(minutes=1)
-    later = due + timedelta(days=2)
-    store.tick(due)
-    store.tick(later)
-
-    assert store.get("alarm").completed_at == due
-    assert len(store.history("alarm", now=later).events) == 1
-    assert store.delete("alarm")
-    assert not store.delete("alarm")
-    with pytest.raises(ValueError):
-        store.get("alarm")
-
-
 def test_tick_includes_next_event_cleanup_in_deadline(store):
     store.create(Definition.create("short", retention="10s", now=NOW))
     store.create(Definition.create("long", retention="1m", now=NOW))
@@ -152,15 +134,15 @@ def test_tick_includes_next_event_cleanup_in_deadline(store):
     assert list((store.history("long", now=short_expiry)).events) == [kept]
 
 
-def test_delete_event_is_scoped_to_its_inbox(store):
-    for name in ("inbox-a", "inbox-b"):
-        store.create(Definition.create(name, inbox=True, now=NOW))
-    published = store.publish("inbox-a", "private to a", now=NOW)
+def test_delete_event_is_scoped_to_its_channel(store):
+    for name in ("reviews-a", "reviews-b"):
+        store.create(Definition.create(name, now=NOW))
+    published = store.publish("reviews-a", "private to a", now=NOW)
 
-    assert not store.delete_event("inbox-b", published.event_id)
-    assert list((store.history("inbox-a", now=NOW)).events) == [published]
-    assert store.delete_event("inbox-a", published.event_id)
-    assert not (store.history("inbox-a", now=NOW)).events
+    assert not store.delete_event("reviews-b", published.event_id)
+    assert list((store.history("reviews-a", now=NOW)).events) == [published]
+    assert store.delete_event("reviews-a", published.event_id)
+    assert not (store.history("reviews-a", now=NOW)).events
 
 
 def test_delete_event_removes_a_message_from_a_channel(store):
@@ -177,9 +159,8 @@ def test_publish_to_empty_channel_wraps_message_and_context(store):
 
     event = store.publish("news", "hello", context={"key": 42}, now=NOW)
 
-    assert event.data.feed == "news"
+    assert event.data.name == "news"
     assert event.data.type == MESSAGE_EVENT
-    assert event.data.source is None
     assert event.data.payload == {
         "thread": event.event_id,
         "message": "hello",
@@ -187,13 +168,9 @@ def test_publish_to_empty_channel_wraps_message_and_context(store):
     }
 
 
-@pytest.mark.parametrize(
-    ("kind", "config"),
-    [("clock", {"when": "in 1m"}), ("aggregate", {"sources": ["source"]})],
-)
-def test_publish_rejects_non_channel_types(store, kind, config):
-    store.create(Definition.create("source", now=NOW))
-    store.create(Definition.create("destination", type=kind, config=config, now=NOW))
+def test_publish_rejects_a_clock(store):
+    config = {"when": "in 1m"}
+    store.create(Definition.create("destination", type="clock", config=config, now=NOW))
 
     with pytest.raises(ValueError):
         store.publish("destination", "message", now=NOW)
@@ -207,102 +184,6 @@ def test_publish_rejects_paused_channel(store):
     with pytest.raises(ValueError):
         store.publish("news", "message", now=NOW)
     assert not (store.history("news", now=NOW)).events
-
-
-def test_aggregate_create_requires_existing_sources(store):
-    aggregate = Definition.create(
-        "combined", type="aggregate", config={"sources": ["missing"]}, now=NOW
-    )
-
-    with pytest.raises(ValueError):
-        store.create(aggregate)
-    with pytest.raises(ValueError):
-        store.get("combined")
-
-
-@pytest.mark.parametrize("bad_source", ["missing", "downstream"])
-def test_aggregate_update_rejects_unknown_sources_and_indirect_cycles(
-    store, bad_source
-):
-    store.create(Definition.create("origin", now=NOW))
-    upstream = store.create(
-        Definition.create(
-            "upstream", type="aggregate", config={"sources": ["origin"]}, now=NOW
-        )
-    )
-    store.create(
-        Definition.create(
-            "downstream", type="aggregate", config={"sources": ["upstream"]}, now=NOW
-        )
-    )
-    updated = upstream.update(config={"sources": [bad_source]}, now=NOW)
-
-    with pytest.raises(ValueError):
-        store.replace(upstream, updated)
-    assert store.get("upstream") == upstream
-
-
-def test_aggregate_diamond_delivers_once_with_original_source(store):
-    store.create(Definition.create("origin", now=NOW))
-    for name, sources in (
-        ("left", ["origin"]),
-        ("right", ["origin"]),
-        ("combined", ["left", "right"]),
-    ):
-        store.create(
-            Definition.create(
-                name, type="aggregate", config={"sources": sources}, now=NOW
-            )
-        )
-
-    published = store.publish("origin", "new message", now=NOW)
-
-    [forwarded] = (store.history("combined", now=NOW)).events
-    assert forwarded.data.feed == "combined"
-    assert forwarded.data.source == "origin"
-    assert forwarded.data.payload == published.data.payload
-
-
-def test_aggregate_creation_does_not_backfill_source_history(store):
-    store.create(Definition.create("origin", now=NOW))
-    store.publish("origin", "before aggregation", now=NOW)
-    store.create(
-        Definition.create(
-            "combined", type="aggregate", config={"sources": ["origin"]}, now=NOW
-        )
-    )
-    store.publish("origin", "after aggregation", now=NOW)
-
-    page = store.history("combined", now=NOW)
-    assert [event.data.payload["message"] for event in page.events] == [
-        "after aggregation"
-    ]
-
-
-@pytest.mark.parametrize("discard", ["expire", "delete"])
-def test_aggregate_inbox_retains_its_copy_after_source_event_is_gone(store, discard):
-    store.create(Definition.create("origin", retention="1s", now=NOW))
-    store.create(
-        Definition.create(
-            "inbox",
-            type="aggregate",
-            config={"sources": ["origin"]},
-            inbox=True,
-            now=NOW,
-        )
-    )
-    published = store.publish("origin", "keep this in inbox", now=NOW)
-    later = NOW + timedelta(seconds=2)
-
-    if discard == "expire":
-        store.tick(later)
-        assert not (store.history("origin", now=later)).events
-    else:
-        assert store.delete("origin")
-
-    [copy] = (store.history("inbox", now=later)).events
-    assert copy.data.source == "origin"
-    assert copy.data.payload == published.data.payload
 
 
 def test_history_pages_in_order_without_repeating_items(store):
@@ -374,8 +255,8 @@ def producer(store):
 def test_record_rolls_back_events_and_position_if_batch_targets_wrong_feed(
     store, producer
 ):
-    valid = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
-    wrong = FeedEvent(feed="another", type="released", payload={"version": "2"})
+    valid = Event(name=producer.name, type="released", payload={"version": "1"})
+    wrong = Event(name="another", type="released", payload={"version": "2"})
 
     with pytest.raises(ValueError):
         store.record(
@@ -391,8 +272,8 @@ def test_record_rolls_back_events_and_position_if_batch_targets_wrong_feed(
 
 
 def test_record_deduplicates_upstream_keys_while_advancing_position(store, producer):
-    event = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
-    newer = FeedEvent(feed=producer.name, type="released", payload={"version": "2"})
+    event = Event(name=producer.name, type="released", payload={"version": "1"})
+    newer = Event(name=producer.name, type="released", payload={"version": "2"})
     assert store.record(
         producer, {"1": event}, previous=None, position="batch-1", now=NOW
     )
@@ -414,7 +295,7 @@ def test_record_deduplicates_upstream_keys_while_advancing_position(store, produ
 
 def test_record_with_stale_position_creates_no_events(store, producer):
     assert store.record(producer, {}, previous=None, position="batch-1", now=NOW)
-    event = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
+    event = Event(name=producer.name, type="released", payload={"version": "1"})
 
     assert not store.record(
         producer, {"1": event}, previous=None, position="late-batch", now=NOW
@@ -432,7 +313,7 @@ def test_record_from_producer_that_is_no_longer_active_is_rejected(
         store.replace(producer, producer.update(paused=True, now=NOW))
     else:
         assert store.delete(producer.name)
-    event = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
+    event = Event(name=producer.name, type="released", payload={"version": "1"})
     cursor = store.head()
 
     assert not store.record(
@@ -472,17 +353,16 @@ def test_tick_quarantines_malformed_clock_and_still_fires_valid_clock(tmp_path):
     store = SQLiteStore(path)
     for name in ("corrupt", "valid"):
         store.create(
-            Definition.create(
-                name, type="clock", config={"when": "in 1m"}, inbox=True, now=NOW
-            )
+            Definition.create(name, type="clock", config={"when": "in 1m"}, now=NOW)
         )
     # Introduce disk corruption at the storage boundary, outside valid model inputs.
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("UPDATE feeds SET body=? WHERE name=?", ("invalid JSON", "corrupt"))
     due = NOW + timedelta(minutes=1)
 
-    assert store.tick(due) == (1, None)
-    assert store.tick(due) == (0, None)
+    expiry = due + timedelta(days=1)
+    assert store.tick(due) == (1, expiry)
+    assert store.tick(due) == (0, expiry)
     assert [feed.name for feed in store.list_feeds()] == ["valid"]
     assert len(store.history("valid", now=due).events) == 1
     with pytest.raises(ValueError):
@@ -492,66 +372,24 @@ def test_tick_quarantines_malformed_clock_and_still_fires_valid_clock(tmp_path):
 def test_log_head_survives_deleting_the_last_event_and_reopening(tmp_path):
     path = tmp_path / "broker.db"
     store = SQLiteStore(path)
-    store.create(Definition.create("inbox", inbox=True, now=NOW))
-    past = store.publish("inbox", "will be deleted", now=NOW)
+    store.create(Definition.create("reviews", now=NOW))
+    past = store.publish("reviews", "will be deleted", now=NOW)
     cursor = store.head()
-    assert store.delete_event("inbox", past.event_id)
+    assert store.delete_event("reviews", past.event_id)
 
     reopened = SQLiteStore(path)
     assert reopened.head() == cursor
-    current = reopened.publish("inbox", "after reopen", now=NOW)
+    current = reopened.publish("reviews", "after reopen", now=NOW)
     page = reopened.read(cursor, count=1, now=NOW)
     assert not page.truncated
     assert [event.event_id for _, event in page.entries] == [current.event_id]
-
-
-def test_aggregate_pause_skips_events_without_backfilling_after_resume(store):
-    store.create(Definition.create("origin", now=NOW))
-    active = store.create(
-        Definition.create(
-            "combined", type="aggregate", config={"sources": ["origin"]}, now=NOW
-        )
-    )
-    store.publish("origin", "before pause", now=NOW)
-    paused = store.replace(active, active.update(paused=True, now=NOW))
-
-    store.publish("origin", "during pause", now=NOW)
-    store.replace(paused, paused.update(paused=False, now=NOW))
-    store.publish("origin", "after resume", now=NOW)
-
-    assert [
-        event.data.payload["message"]
-        for event in store.history("combined", now=NOW).events
-    ] == ["before pause", "after resume"]
-
-
-def test_aggregate_reconfiguration_changes_future_routing_only(store):
-    for name in ("first", "second"):
-        store.create(Definition.create(name, now=NOW))
-    previous = store.create(
-        Definition.create(
-            "combined", type="aggregate", config={"sources": ["first"]}, now=NOW
-        )
-    )
-    store.publish("first", "original input", now=NOW)
-    store.publish("second", "older input on future source", now=NOW)
-
-    store.replace(previous, previous.update(config={"sources": ["second"]}, now=NOW))
-    store.publish("first", "old source after update", now=NOW)
-    store.publish("second", "new source after update", now=NOW)
-
-    events = store.history("combined", now=NOW).events
-    assert [(event.data.source, event.data.payload["message"]) for event in events] == [
-        ("first", "original input"),
-        ("second", "new source after update"),
-    ]
 
 
 def test_poll_started_before_pause_and_resume_is_stale(store, producer):
     previous = store.position(producer)
     paused = store.replace(producer, producer.update(paused=True, now=NOW))
     resumed = store.replace(paused, paused.update(paused=False, now=NOW))
-    event = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
+    event = Event(name=producer.name, type="released", payload={"version": "1"})
 
     assert resumed.config == producer.config
     assert store.position(resumed) == previous
@@ -562,37 +400,10 @@ def test_poll_started_before_pause_and_resume_is_stale(store, producer):
     assert not store.history(resumed.name, now=NOW).events
 
 
-def test_replayed_expired_upstream_event_does_not_duplicate_retained_inbox_copy(
-    store, producer
-):
-    brief = store.replace(producer, producer.update(retention="1s", now=NOW))
-    store.create(
-        Definition.create(
-            "inbox",
-            type="aggregate",
-            config={"sources": [brief.name]},
-            inbox=True,
-            now=NOW,
-        )
-    )
-    event = FeedEvent(feed=brief.name, type="released", payload={"version": "1"})
-    assert store.record(brief, {"1": event}, previous=None, position="batch-1", now=NOW)
-    [original_copy] = store.history("inbox", now=NOW).events
-    later = NOW + timedelta(seconds=2)
-    store.tick(later)
-    assert not store.history(brief.name, now=later).events
-
-    assert store.record(
-        brief, {"1": event}, previous="batch-1", position="batch-2", now=later
-    )
-    assert store.position(brief) == "batch-2"
-    assert store.history("inbox", now=later).events == [original_copy]
-
-
 def test_changed_catalog_source_resets_position_and_can_reuse_upstream_key(
     store, producer
 ):
-    old_event = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
+    old_event = Event(name=producer.name, type="released", payload={"version": "1"})
     assert store.record(
         producer, {"shared-key": old_event}, previous=None, position="old", now=NOW
     )
@@ -600,7 +411,7 @@ def test_changed_catalog_source_resets_position_and_can_reuse_upstream_key(
         producer,
         producer.update(config={"source": "earthquakes/4.5"}, now=NOW),
     )
-    new_event = FeedEvent(feed=producer.name, type="earthquake", payload={"id": "2"})
+    new_event = Event(name=producer.name, type="earthquake", payload={"id": "2"})
 
     assert store.position(switched) is None
     assert store.record(
@@ -616,37 +427,29 @@ def test_changed_catalog_source_resets_position_and_can_reuse_upstream_key(
 async def test_failed_mixed_attachment_rolls_back_feeds_and_does_not_bind_objects(
     store,
 ):
-    existing = store.create(Definition.create("existing", now=NOW))
-    fresh = Feed("fresh")
+    existing = store.create(
+        Definition.create(
+            "pypi/pydantic", type="pypi", config={"package": "httpx"}, now=NOW
+        )
+    )
+    fresh = Channel("fresh")
     clock = Clock("new-clock", when="in 1h")
-    incompatible = Feed(existing.name, inbox=True)
+    incompatible = public_monitor(existing.name)
 
-    with pytest.raises(ValueError, match="conflicts with a saved feed"):
-        Croncierge(store=store, feeds=[fresh, clock, incompatible])
+    with pytest.raises(ValueError, match="conflicts with something saved"):
+        build_server(store=store, items=[fresh, clock, incompatible])
 
     assert store.list_feeds() == [existing]
     for declaration in (fresh, clock, incompatible):
-        with pytest.raises(RuntimeError, match="Attach this feed"):
+        with pytest.raises(RuntimeError, match="Add this to a Croncierge server"):
             await declaration.get()
 
 
-async def test_invalid_aggregate_attachment_rolls_back_mixed_batch(store):
-    channel = Feed("news")
-    invalid = Feed("aggregate", sources=[channel, "unknown"])
-
-    with pytest.raises(ValueError, match="unknown"):
-        Croncierge(store=store, feeds=[channel, invalid])
-
-    assert not store.list_feeds()
-    with pytest.raises(RuntimeError, match="Attach this feed"):
-        await invalid.get()
-
-
 def test_duplicate_declaration_names_leave_saved_config_unmodified(store):
-    saved = store.create(Definition.create("news", inbox=True, now=NOW))
+    saved = store.create(Definition.create("news", now=NOW))
 
-    with pytest.raises(ValueError, match="Duplicate feed name"):
-        Croncierge(store=store, feeds=[Feed("news", inbox=True), Feed("news")])
+    with pytest.raises(ValueError, match="Two channels are named 'news'"):
+        build_server(store=store, items=[Channel("news"), Channel("news")])
 
     assert store.list_feeds() == [saved]
 
@@ -655,7 +458,7 @@ async def test_paused_clock_retains_identity_and_deadline_on_reattachment(tmp_pa
     path = tmp_path / "broker.db"
     store = SQLiteStore(path)
     initial = Clock("alarm", when="in 1h")
-    Croncierge(store=store, feeds=[initial])
+    build_server(store=store, items=[initial])
     await initial.pause()
     paused = store.get("alarm")
     clock = paused.clock
@@ -663,43 +466,18 @@ async def test_paused_clock_retains_identity_and_deadline_on_reattachment(tmp_pa
 
     reopened = SQLiteStore(path)
     reattached = Clock("alarm", when="in 3h")
-    Croncierge(store=reopened, feeds=[reattached])
+    build_server(store=reopened, items=[reattached])
     assert reopened.get("alarm") == paused
     assert (await reattached.get()).status == "paused"
     assert reopened.tick(clock.next_at) == (0, None)
     assert not reopened.history("alarm", now=clock.next_at).events
 
 
-async def test_reattached_aggregate_retains_user_updated_routing(tmp_path):
-    path = tmp_path / "broker.db"
-
-    def declarations():
-        left, right = Feed("left"), Feed("right")
-        combined = Feed("combined", sources=[left], inbox=True)
-        # Attachment accepts declaration order independent of route order.
-        return combined, left, right
-
-    combined, left, right = declarations()
-    Croncierge(path, feeds=[combined, left, right])
-    await left.publish("before routing change")
-    await combined.update(config={"sources": ["right"]})
-
-    combined, left, right = declarations()
-    Croncierge(path, feeds=[combined, left, right])
-    await left.publish("wrong destination")
-    await right.publish("after reattachment")
-
-    page = await combined.list_events()
-    assert [
-        (event.data.source, event.data.payload["message"]) for event in page.events
-    ] == [("left", "before routing change"), ("right", "after reattachment")]
-
-
 async def test_declared_one_shot_does_not_rearm_after_its_history_expires(tmp_path):
     path = tmp_path / "broker.db"
     store = SQLiteStore(path)
     original = Clock("alarm", when="in 1m", retention="10s")
-    Croncierge(store=store, feeds=[original])
+    build_server(store=store, items=[original])
     due = (await original.get()).next_at
     assert due is not None
     assert store.tick(due)[0] == 1
@@ -711,7 +489,7 @@ async def test_declared_one_shot_does_not_rearm_after_its_history_expires(tmp_pa
 
     reopened = SQLiteStore(path)
     redeclared = Clock("alarm", when="in 1m", retention="10s")
-    server = Croncierge(store=reopened, feeds=[redeclared])
+    server = build_server(store=reopened, items=[redeclared])
     details = await redeclared.get()
     assert details.status == "completed"
     assert details.completed_at == due
@@ -720,36 +498,6 @@ async def test_declared_one_shot_does_not_rearm_after_its_history_expires(tmp_pa
     assert reopened.tick(after_expiry + timedelta(minutes=2))[0] == 0
 
     assert await redeclared.delete()
-    recreated = server.add_feed(Clock("alarm", when="in 1m", retention="10s"))
+    recreated = server.add_clock(Clock("alarm", when="in 1m", retention="10s"))
     assert (await recreated.get()).status == "active"
     assert reopened.get("alarm").id != completed_id
-
-
-@pytest.mark.parametrize("handle_kind", ["attached", "retrieved"])
-async def test_aggregate_rejects_stale_source_handles(store, handle_kind):
-    original = Feed("source")
-    server = Croncierge(store=store, feeds=[original])
-    stale = original if handle_kind == "attached" else await server.get_feed("source")
-    assert await original.delete()
-    await server.create_feed("source")
-
-    with pytest.raises(ValueError, match="replaced"):
-        server.add_feed(Feed("combined", sources=[stale], inbox=True))
-
-    assert [feed.name for feed in store.list_feeds()] == ["source"]
-
-
-async def test_aggregate_string_reference_can_target_current_feed_with_reused_name(
-    store,
-):
-    original = Feed("source")
-    server = Croncierge(store=store, feeds=[original])
-    assert await original.delete()
-    replacement = await server.create_feed("source")
-    aggregate = server.add_feed(Feed("combined", sources=["source"], inbox=True))
-
-    await replacement.publish("from the replacement")
-
-    [event] = (await aggregate.list_events()).events
-    assert event.data.source == "source"
-    assert event.data.payload["message"] == "from the replacement"

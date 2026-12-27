@@ -1,4 +1,4 @@
-"""Checks of public HTTPS pages that need no model, on origins an operator approves."""
+"""Checks of public HTTPS pages that need no model."""
 
 from __future__ import annotations
 
@@ -15,10 +15,10 @@ from fastmcp.server.auth import ssrf
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import _articles, _snapshots
-from ._http import PublicFeed
+from ._http import PublicMonitor
 from .catalog import Interval, interval_seconds
-from .definitions import FeedType
-from .feeds import Batch, Feed, FeedError, FeedUpdate, NamedEvent
+from .definitions import MonitorType
+from .monitors import Batch, Monitor, MonitorError, NamedEvent, SourceUpdate
 
 # Deliberately narrow public URLs. No IP literals, ports, query strings,
 # fragments, path parameters, userinfo or ambiguous authority separators.
@@ -49,7 +49,7 @@ class _WebConfig(BaseModel):
     )
     url: str = Field(
         max_length=2048,
-        description="Public HTTPS URL on an approved origin. No credentials, query or fragment.",
+        description="Public HTTPS URL. No credentials, query or fragment.",
         examples=["https://status.example.com/health"],
     )
     every: Interval = "5m"
@@ -88,7 +88,7 @@ class ArticlesConfig(_WebConfig):
 
     url: str = Field(
         max_length=2048,
-        description="Public feed on an approved HTTPS origin. Article origins must also be approved.",
+        description="Public HTTPS address of the RSS, Atom or sitemap file.",
         examples=["https://blog.github.com/feed/"],
     )
     path_prefix: str = Field(
@@ -100,9 +100,9 @@ class ArticlesConfig(_WebConfig):
 
 
 @dataclass(frozen=True)
-class _Articles(PublicFeed):
+class _Articles(PublicMonitor):
     config: ArticlesConfig = field(kw_only=True)
-    allowed: frozenset[str] = field(kw_only=True)
+    allowed: frozenset[str] | None = field(kw_only=True)
 
     def _accept(self, url: str) -> bool:
         if len(url) > 2048:
@@ -114,7 +114,7 @@ class _Articles(PublicFeed):
         path = url[len(origin) :] or "/"
         return (
             _safe_path(path)
-            and origin in self.allowed
+            and (self.allowed is None or origin in self.allowed)
             and path.startswith(self.config.path_prefix)
         )
 
@@ -126,7 +126,7 @@ class _Articles(PublicFeed):
 
 
 class StatuspageConfig(_WebConfig):
-    """Watch Statuspage incidents on an approved HTTPS origin.
+    """Watch the incidents of a public Statuspage site.
     The first check records a quiet baseline.
     """
 
@@ -180,7 +180,7 @@ async def _fetch(
                 if status_only:
                     return response.status_code, "", b""
                 if response.is_redirect:
-                    raise FeedError("This address redirects. Use the final one.")
+                    raise MonitorError("This address redirects. Use the final one.")
                 response.raise_for_status()
                 if response.status_code != 200:
                     raise ValueError("Expected a complete 200 response.")
@@ -192,7 +192,7 @@ async def _fetch(
                 body = bytearray()
                 async for chunk in response.aiter_raw():
                     if len(body) + len(chunk) > limit:
-                        raise FeedError(
+                        raise MonitorError(
                             f"The page is larger than {limit // 1024:,} KiB."
                         )
                     body.extend(chunk)
@@ -219,7 +219,7 @@ def _matches(config: JSONConfig, body: bytes) -> bool:
 
 
 @dataclass(frozen=True)
-class _Statuspage(PublicFeed):
+class _Statuspage(PublicMonitor):
     origin: str = field(kw_only=True)
 
     async def poll(self, cursor: str | None) -> Batch | None:
@@ -235,7 +235,7 @@ class _Statuspage(PublicFeed):
 
 
 @dataclass(frozen=True)
-class _WebFeed(PublicFeed):
+class _SiteCheck(PublicMonitor):
     config: UptimeConfig | JSONConfig = field(kw_only=True)
 
     async def poll(self, cursor: str | None) -> Batch | None:
@@ -286,15 +286,17 @@ def origins_of(sites: Iterable[str]) -> frozenset[str]:
     return allowed
 
 
-def web_feed_types(*, origins: Iterable[str]) -> tuple[FeedType[Any], ...]:
-    """Allow GETs to exact public HTTPS origins."""
-    allowed = origins_of(origins)
+def site_check_types(
+    sites: Iterable[str] | None = None,
+) -> tuple[MonitorType[Any], ...]:
+    """Checks of any public HTTPS page, or only of these origins."""
+    allowed = None if sites is None else origins_of(sites)
 
     def build(
         config: UptimeConfig | JSONConfig | StatuspageConfig | ArticlesConfig,
-    ) -> Feed:
-        if _origin(config.url) not in allowed:
-            raise ValueError("This origin has not been approved by the operator.")
+    ) -> Monitor:
+        if allowed is not None and _origin(config.url) not in allowed:
+            raise ValueError("This server doesn't allow checks of that site.")
         if isinstance(config, ArticlesConfig):
             return _Articles(
                 "articles",
@@ -308,7 +310,7 @@ def web_feed_types(*, origins: Iterable[str]) -> tuple[FeedType[Any], ...]:
                 "statuspage",
                 every=interval_seconds(config.every),
                 origin=config.url,
-                events={"status.incident": FeedUpdate},
+                events={"status.incident": SourceUpdate},
             )
         if isinstance(config, UptimeConfig):
             name = "uptime"
@@ -316,7 +318,7 @@ def web_feed_types(*, origins: Iterable[str]) -> tuple[FeedType[Any], ...]:
         else:
             name = "json"
             events = {"json.matched": ConditionChange, "json.cleared": ConditionChange}
-        return _WebFeed(
+        return _SiteCheck(
             name,
             every=interval_seconds(config.every),
             events=events,
@@ -324,8 +326,8 @@ def web_feed_types(*, origins: Iterable[str]) -> tuple[FeedType[Any], ...]:
         )
 
     return (
-        FeedType("uptime", UptimeConfig, build, cadence_field="every"),
-        FeedType("json", JSONConfig, build, cadence_field="every"),
-        FeedType("articles", ArticlesConfig, build, cadence_field="every"),
-        FeedType("statuspage", StatuspageConfig, build, cadence_field="every"),
+        MonitorType("uptime", UptimeConfig, build, cadence_field="every"),
+        MonitorType("json", JSONConfig, build, cadence_field="every"),
+        MonitorType("articles", ArticlesConfig, build, cadence_field="every"),
+        MonitorType("statuspage", StatuspageConfig, build, cadence_field="every"),
     )

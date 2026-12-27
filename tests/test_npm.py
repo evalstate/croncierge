@@ -3,8 +3,8 @@
 import httpx2
 import pytest
 
-from croncierge import Croncierge, get_feed, npm
-from croncierge.feeds import Feed
+from croncierge import Croncierge, npm, public_monitor
+from croncierge.monitors import Monitor
 
 
 def registry(package, *versions):
@@ -52,14 +52,14 @@ async def test_scoped_registry_source_uses_public_origin_and_tracks_stable_chang
         lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(reply)),
     )
     server = Croncierge(tmp_path / "db", scheduler="local")
-    details = await server.create_feed("news", type="npm", config={"package": package})
+    details = await server.create_monitor(
+        "news", type="npm", config={"package": package}
+    )
     assert details.config == {"package": package, "every": "10m"}
     assert set(details.events) == {"npm.release"}
-    [entry] = await server.list_catalog("npm/@scope/news")
-    assert entry.feed == "news" and entry.every_seconds == 600
     broker = server._broker
     source = broker.producer(broker.store.get("news"))
-    assert isinstance(source, Feed) and source.every == 600
+    assert isinstance(source, Monitor) and source.every == 600
     initial = await source.read(None)
     assert initial and not initial.events
     updates = await source.read(initial.cursor)
@@ -80,18 +80,18 @@ async def test_scoped_registry_source_uses_public_origin_and_tracks_stable_chang
 
 async def test_scoped_duplicates_across_config_forms(tmp_path):
     server = Croncierge(tmp_path / "db")
-    await server.create_feed(
+    await server.create_monitor(
         "fast", type="npm", config={"package": "@scope/news", "every": "1h"}
     )
     with pytest.raises(ValueError, match="@scope/news.*fast"):
-        await server.create_feed(
+        await server.create_monitor(
             "copy", type="catalog", config={"source": "npm/@scope/news", "every": "60m"}
         )
-    await server.create_feed(
+    await server.create_monitor(
         "slow", type="catalog", config={"source": "npm/@scope/news", "every": "3d"}
     )
-    assert len(await server.list_catalog("npm/@scope/news")) == 2
-    assert get_feed("npm/typescript", every="5m").every == 300
+    assert len(await server.list_monitors()) == 2
+    assert public_monitor("npm/typescript", every="5m").every == 300
 
 
 @pytest.mark.parametrize(
@@ -113,4 +113,4 @@ async def test_scoped_duplicates_across_config_forms(tmp_path):
 )
 def test_reject_malformed_package_names(name):
     with pytest.raises(ValueError):
-        get_feed(f"npm/{name}")
+        public_monitor(f"npm/{name}")

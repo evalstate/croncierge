@@ -17,7 +17,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from support import serve
 
-from croncierge import FEED_EVENT, AllowedWebhooks, create_server
+from croncierge import AllowedWebhooks, create_server
 from croncierge.webhooks import encrypted_store
 
 
@@ -67,16 +67,16 @@ async def test_signed_lease_survives_renewal_restart_and_retry(tmp_path, overdue
                 target = origin + "/receive"
                 lease = await subscribe_webhook(
                     host,
-                    FEED_EVENT,
-                    {"feeds": ["test"]},
+                    "clocks",
+                    {"clocks": ["test"]},
                     url=target,
                     secret=secret,
                     ttl_ms=1500,
                 )
                 renewed = await subscribe_webhook(
                     host,
-                    FEED_EVENT,
-                    {"feeds": ["test"]},
+                    "clocks",
+                    {"clocks": ["test"]},
                     url=target,
                     secret=secret,
                     ttl_ms=40000,
@@ -96,7 +96,7 @@ async def test_signed_lease_survives_renewal_restart_and_retry(tmp_path, overdue
                 shown = await caller.call_tool("show_activity", {})
                 [hook] = shown.structured_content["subscriptions"]
                 assert (hook["delivery"], hook["client"]) == ("webhook", "127.0.0.1")
-                assert hook["arguments"] == {"feeds": ["test"]}
+                assert hook["arguments"] == {"clocks": ["test"]}
         for path in (tmp_path / "leases").rglob("*"):
             if path.is_file():
                 assert secret.encode() not in path.read_bytes()
@@ -109,7 +109,7 @@ async def test_signed_lease_survives_renewal_restart_and_retry(tmp_path, overdue
         assert len(received) == 2
         assert received[0][0] == received[1][0]
         assert received[0][1]["eventId"] == received[1][1]["eventId"]
-        assert received[1][1]["data"]["feed"] == "test"
+        assert received[1][1]["data"]["name"] == "test"
         assert received[1][1]["data"]["type"] == "clock.fired"
 
 

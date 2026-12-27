@@ -17,10 +17,11 @@ from ._ai import PROVIDER_KEYS
 from ._ai import installed as installed_ai
 from ._builtin import AMENITIES
 from ._location import DagsterDeployment
-from .catalog import available_feeds, get_feed, resolve_source
+from .catalog import public_monitor, public_sources, resolve_source
 from .postgres import PostgresStore
 from .server import Croncierge
 from .store import AlreadyRunning
+from .web_monitors import WebMonitors
 from .webhooks import AllowedWebhooks, encrypted_store
 
 MINT = "mint@4.3.204"
@@ -101,16 +102,14 @@ def _run(server: Croncierge, args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="croncierge",
-        description="Run Croncierge at http://127.0.0.1:8765/mcp for callbacks, messages and public feeds.",
-        epilog="Connect your agent to the running server. In a second terminal, try 'croncierge listen reviews' to see events from the reviews feed.",
+        description="Run Croncierge at http://127.0.0.1:8765/mcp for clocks, messages, tasks and web monitors.",
+        epilog="Connect your agent to the running server. In a second terminal, try 'croncierge listen messages reviews --agent me' to see messages in the reviews channel.",
         allow_abbrev=False,
     )
     commands = parser.add_subparsers(
         dest="command", title="commands", metavar="[command]"
     )
-    commands.add_parser(
-        "feeds", help="Browse public source examples and fixed IDs offline"
-    )
+    commands.add_parser("sources", help="Browse public sources to watch, offline")
     listen = commands.add_parser(
         "listen",
         help="Subscribe to a running server and print events",
@@ -118,7 +117,14 @@ def main() -> None:
         allow_abbrev=False,
     )
     listen.add_argument(
-        "feeds", nargs="*", metavar="FEED", help="One or more feed names"
+        "amenity",
+        help="messages, tasks, clocks, web-monitors, or one that the server added",
+    )
+    listen.add_argument(
+        "names",
+        nargs="*",
+        metavar="NAME",
+        help="Channels, boards, clocks or monitors to listen to",
     )
     listen.add_argument(
         "--type",
@@ -130,14 +136,23 @@ def main() -> None:
     )
     listen.add_argument(
         "--agent",
-        help="Agent name. Prints messages addressed to it, in any channel.",
+        help="Your name, which messages and tasks require. Also prints what is addressed to it.",
+    )
+    listen.add_argument(
+        "--label",
+        action="append",
+        help="Only open tasks with this label. Repeat to add more.",
     )
     listen.add_argument(
         "--thread",
         action="append",
-        help="Thread ID, from any message in it. Repeat to add more.",
+        help="Everything in this thread, by the ID of its first message. Repeat to add more.",
     )
-    listen.add_argument("--all", action="store_true", help="Subscribe to every feed")
+    listen.add_argument(
+        "--all",
+        action="store_true",
+        help="Listen to every channel, board, clock or monitor of the amenity",
+    )
     listen.add_argument("--once", action="store_true", help="Exit after one event")
     listen.add_argument(
         "--url",
@@ -184,28 +199,28 @@ def main() -> None:
         help="Persistent directory for encrypted webhook leases. Required with --postgres and --webhook-origin.",
     )
     parser.add_argument(
-        "--feed-module",
-        help="Trusted Python module or .py file exporting feed_types or feeds.",
+        "--monitor-module",
+        help="Trusted Python module or .py file exporting monitors or monitor_types.",
     )
     parser.add_argument(
-        "--feed-env",
+        "--monitor-env",
         action="append",
         default=[],
         metavar="KEY",
-        help="Forward one named environment variable to embedded feed workers. Repeat for more.",
+        help="Forward one named environment variable to the processes that run checks. Repeat for more.",
     )
     parser.add_argument(
-        "--feed",
+        "--monitor",
         action="append",
         default=[],
         metavar="ID",
-        help="Enable pypi/<package>, npm/<package>, github/<owner>/<repo> or a fixed ID. Repeat to enable more.",
+        help="Start watching pypi/<package>, npm/<package>, github/<owner>/<repo> or another ID from croncierge sources. Repeat for more.",
     )
     parser.add_argument(
-        "--allow-feed-origin",
+        "--site",
         action="append",
         metavar="HTTPS_ORIGIN",
-        help="Allow uptime, JSON, article and Statuspage checks on this exact public HTTPS origin. Repeat to allow more.",
+        help="Only let monitors read pages on this exact public HTTPS origin. Repeat to allow more. By default they can read any public page.",
     )
     parser.add_argument(
         "--disable",
@@ -213,11 +228,6 @@ def main() -> None:
         default=[],
         choices=sorted(AMENITIES),
         help="Turn off a built-in amenity, with its tools and events. Its saved data stays. Repeat for more.",
-    )
-    parser.add_argument(
-        "--no-catalog",
-        action="store_true",
-        help="Turn off checks of public sources, such as package releases. Explicit --feed and --allow-feed-origin still work.",
     )
     parser.add_argument(
         "--scheduler",
@@ -237,12 +247,12 @@ def main() -> None:
     if args.command == "listen":
         _listen.run(listen, args)
         return
-    if args.command == "feeds":
+    if args.command == "sources":
         print(
             "Use pypi/<package>, npm/<package> or github/<owner>/<repo> for public releases."
         )
         print("Examples and fixed sources (default intervals):")
-        for info in available_feeds():
+        for info in public_sources():
             print(f"{info.id:<37} {info.every_seconds / 60:>2g}m  {info.description}")
         return
     if args.command == "dev":
@@ -255,7 +265,7 @@ def main() -> None:
             parser.error(
                 "For an external deployment, set --scheduler dagster or dagster-plus."
             )
-        for key in args.feed_env:
+        for key in args.monitor_env:
             if not key.isidentifier() or key in {
                 "CRONCIERGE_TOKEN",
                 "CRONCIERGE_WEBHOOK_KEY",
@@ -263,17 +273,19 @@ def main() -> None:
                 "CRONCIERGE_POSTGRES_DSN",
             }:
                 parser.error(
-                    "Use --feed-env with the name of a feed-specific variable."
+                    "Use --monitor-env with the name of a variable that a monitor needs."
                 )
             if key not in os.environ:
-                parser.error(f"Missing feed environment variable {key}.")
+                parser.error(f"Missing environment variable {key}.")
             dagster_env[key] = os.environ[key]
         if installed_ai():
-            # Each feed names its own model, so workers need every key.
+            # Each monitor names its own model, so workers need every key.
             dagster_env |= {k: os.environ[k] for k in PROVIDER_KEYS if k in os.environ}
     else:
-        if args.feed_env:
-            parser.error("Configure feed credentials on the external Dagster workers.")
+        if args.monitor_env:
+            parser.error(
+                "Configure credentials for monitors on the external Dagster workers."
+            )
         if not (args.dagster_url and args.dagster_location):
             parser.error(
                 "Set --dagster-url and --dagster-location for an external deployment."
@@ -335,30 +347,33 @@ def main() -> None:
             args.webhook_origin, store=encrypted_store(directory, key)
         )
     try:
-        feeds = [get_feed(name) for name in args.feed]
-        if len({resolve_source(feed.name).key for feed in feeds}) != len(feeds):
-            parser.error("Pass each --feed ID only once.")
+        monitors = [public_monitor(name) for name in args.monitor]
+        if len({resolve_source(each.name).key for each in monitors}) != len(monitors):
+            parser.error("Pass each --monitor ID only once.")
     except ValueError as exc:
-        parser.error(f"argument --feed: invalid choice. {exc}")
+        parser.error(f"argument --monitor: invalid choice. {exc}")
+    limits = monitors or args.monitor_module or args.site
+    if limits and "web-monitors" in args.disable:
+        parser.error("--monitor, --monitor-module and --site need web monitors on.")
     try:
         server = Croncierge(
             None if dsn else args.db,
             store=PostgresStore(dsn) if dsn else None,
             auth=auth,
             webhooks=hooks,
-            feeds=feeds,
-            feed_origins=args.allow_feed_origin or (),
-            feed_module=args.feed_module,
             amenities=[
-                build() for name, build in AMENITIES.items() if name not in args.disable
+                WebMonitors(monitors, module=args.monitor_module, sites=args.site)
+                if name == "web-monitors"
+                else build()
+                for name, build in AMENITIES.items()
+                if name not in args.disable
             ],
-            catalog=not args.no_catalog,
             scheduler=scheduler,
             dagster_env=dagster_env or None,
         )
     except ImportError:
         parser.error(
-            "Install the feed module and its dependencies before starting Croncierge."
+            "Install the monitor module and its dependencies before starting Croncierge."
         )
     except AlreadyRunning as exc:
         sys.exit(str(exc))

@@ -14,12 +14,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ._ai import bind, with_default
-from ._http import PublicFeed
+from ._http import PublicMonitor
 from .catalog import Interval, interval_seconds
 from .decision_monitors import _text
-from .definitions import FeedType
-from .feeds import Batch, NamedEvent
-from .web_feeds import _fetch, _origin
+from .definitions import MonitorType
+from .monitors import Batch, NamedEvent
+from .site_checks import _fetch, _origin
 
 
 class PromptConfig(BaseModel):
@@ -58,7 +58,7 @@ class _Position(BaseModel):
 
 
 @dataclass(frozen=True)
-class _Prompt(PublicFeed):
+class _Prompt(PublicMonitor):
     question: str = field(kw_only=True)
     pages: Mapping[str, str] = field(kw_only=True)
     ai: Any = field(kw_only=True, repr=False)
@@ -123,7 +123,9 @@ class _Prompt(PublicFeed):
         return Batch(pos.model_dump_json(), {str(pos.sequence): event})
 
 
-def prompt_feed_type(ai: Any, *, pages: Mapping[str, str]) -> FeedType[PromptConfig]:
+def prompt_monitor_type(
+    ai: Any, *, pages: Mapping[str, str]
+) -> MonitorType[PromptConfig]:
     """Bind a Dagster AI client and one to eight exact public pages.
 
     Its generator is the default model. Limit the choice with allowed_models.
@@ -143,7 +145,7 @@ def prompt_feed_type(ai: Any, *, pages: Mapping[str, str]) -> FeedType[PromptCon
         not {"context", "tools", "max_turns", "agent_retries"}
         <= signature(ai.prompt).parameters.keys()
     ):
-        raise ValueError("Install dagster-ai 0.1.0 or later for prompt feeds.")
+        raise ValueError("Install dagster-ai 0.1.0 or later for prompt monitors.")
     if not 0 < ai.timeout <= 30 or not 0 < ai.output_tokens <= 4096:
         raise ValueError("Use timeout <= 30 seconds and output_tokens <= 4096.")
 
@@ -170,4 +172,4 @@ def prompt_feed_type(ai: Any, *, pages: Mapping[str, str]) -> FeedType[PromptCon
     config_model = with_default(
         PromptConfig, ai.generator, f"Approved page IDs are {', '.join(approved)}."
     )
-    return FeedType("prompt", config_model, build, cadence_field="every")
+    return MonitorType("prompt", config_model, build, cadence_field="every")

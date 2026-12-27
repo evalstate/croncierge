@@ -1,36 +1,31 @@
 """The amenities every server offers unless the operator turns them off."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from .activity import Activity
 from .amenities import Amenity
-from .definitions import PUBLIC_TYPES
 from .events import CLOCK_FIRED, ClockFired
 from .message_board import Messages
+from .monitors import Clock
 from .task_board import Tasks
-from .weather import rain
 from .web_monitors import WebMonitors
 
 
 class Clocks(Amenity):
-    """Callbacks at a time. Each clock is a feed, and the store fires it."""
+    """Wake agents up at a time, once or on a schedule."""
 
     _creates = frozenset({"clock"})
     _keeps_records = False
 
-    def __init__(self) -> None:
-        super().__init__("clocks")
+    def __init__(self, clocks: Sequence[Clock] = ()) -> None:
+        """
+        Args:
+            clocks: Clocks to start with the server. Agents can create more.
+        """
+        super().__init__("clocks", follow="clocks")
+        # The store fires clocks, so there is no timer here.
+        self._declared = tuple(clocks)
         self.event(CLOCK_FIRED)(ClockFired)
-
-
-class Sources(Amenity):
-    """Checks of public sources that need no model, such as package releases."""
-
-    _creates = frozenset({*PUBLIC_TYPES, rain.name})
-    _keeps_records = False
-
-    def __init__(self) -> None:
-        super().__init__("sources")
 
 
 AMENITIES: dict[str, Callable[[], Amenity]] = {

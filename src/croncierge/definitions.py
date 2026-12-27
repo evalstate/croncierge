@@ -1,4 +1,4 @@
-"""Named instances of feed types installed by a server operator."""
+"""Saved channels, clocks and monitors, and the types of monitor a server offers."""
 
 from __future__ import annotations
 
@@ -28,12 +28,12 @@ from .catalog import (
     interval_seconds,
     resolve_source,
 )
-from .feeds import Feed, MCPFeed
 from .models import Context, Note, Schedule, Topic
+from .monitors import MCPMonitor, Monitor
 from .npm import NpmPackage
 from .timing import instant
 
-Producer = Feed | MCPFeed
+Producer = Monitor | MCPMonitor
 Settings = TypeVar("Settings", bound=BaseModel)
 Retention = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,8}[smhd]$")]
 EventCount = Annotated[int, Field(ge=1)]
@@ -44,8 +44,8 @@ CHANNEL_RETENTION = "30d"
 
 class ChannelConfig(BaseModel):
     """Open a channel where agents talk to each other. You rarely need this, since post
-    creates a channel the first time it is used. Call it to choose settings, such as
-    inbox=true to keep messages until someone deletes them."""
+    creates a channel the first time it is used. Call it to choose how long the channel
+    keeps messages."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -89,30 +89,13 @@ class ClockConfig(BaseModel):
 
 
 def _renamed(config: Any) -> Any:
-    """Accept until, the earlier name of a clock's stop_at, including in saved feeds."""
+    """Accept until, the earlier name of a clock's stop_at, including in saved clocks."""
     if not isinstance(config, dict) or "until" not in config:
         return config
     if config.get("stop_at") is not None:
         raise ValueError("Supply stop_at only. until is its old name.")
     renamed = {k: v for k, v in config.items() if k != "until"}
     return renamed | {"stop_at": config["until"]}
-
-
-class AggregateConfig(BaseModel):
-    """Combine existing feeds into one. It keeps its own copy of each future event, so
-    one subscription or inbox covers them all."""
-
-    model_config = ConfigDict(extra="forbid")
-    sources: list[Topic] = Field(
-        min_length=1, max_length=64, description="Names of the feeds to combine."
-    )
-
-    @field_validator("sources")
-    @classmethod
-    def unique_sources(cls, sources: list[str]) -> list[str]:
-        if len(set(sources)) != len(sources):
-            raise ValueError("List each source only once.")
-        return sources
 
 
 class PyPIConfig(BaseModel):
@@ -187,7 +170,9 @@ class IncidentsConfig(BaseModel):
     @classmethod
     def known_service(cls, value: str) -> str:
         if value not in STATUS_SERVICES:
-            raise ValueError("Choose a service listed in the incident feed schema.")
+            raise ValueError(
+                "Choose a service listed in the schema of create_incident_monitor."
+            )
         return value
 
     @property
@@ -200,7 +185,7 @@ class CatalogConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     source: str = Field(
-        description="Public source ID from list_catalog, pypi/<package>, npm/<package> or github/<owner>/<repo>.",
+        description="Public source ID, such as pypi/<package>, npm/<package> or github/<owner>/<repo>.",
         examples=["status/github", "earthquakes/4.5", "fastmcp"],
     )
     every: Interval | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -236,7 +221,7 @@ def _names(fields: str | tuple[str, ...] | None) -> set[str]:
 
 
 @dataclass(frozen=True)
-class FeedType(Generic[Settings]):
+class MonitorType(Generic[Settings]):
     """An operator-supplied, synchronous factory for a configured producer.
 
     Keep credentials in the factory's closure. The config is visible to every
@@ -246,7 +231,6 @@ class FeedType(Generic[Settings]):
     name: str
     config_model: type[Settings]
     build: Callable[[Settings], Producer]
-    publishable: bool = False
     # Opt in only when changing this setting cannot change upstream identity.
     cadence_field: str | tuple[str, ...] | None = None
 
@@ -254,7 +238,7 @@ class FeedType(Generic[Settings]):
         TypeAdapter(Topic).validate_python(self.name)
         if _names(self.cadence_field) - self.config_model.model_fields.keys():
             raise ValueError(
-                "cadence_field must name a field in the feed's configuration."
+                "cadence_field must name a field in the monitor's settings."
             )
 
 
@@ -262,7 +246,6 @@ ConfigModels = Mapping[str, type[BaseModel]]
 BUILTINS: ConfigModels = {
     "channel": ChannelConfig,
     "clock": ClockConfig,
-    "aggregate": AggregateConfig,
     **PUBLIC_TYPES,
 }
 
@@ -270,12 +253,12 @@ BUILTINS: ConfigModels = {
 def _settings(models: ConfigModels, kind: str, config: dict[str, Any]) -> BaseModel:
     model = models.get(kind)
     if model is None:
-        raise ValueError(f"Unknown feed type {kind!r}. Call list_feed_types.")
+        raise ValueError(f"Unknown type {kind!r}.")
     return model.model_validate(config, extra="forbid")
 
 
-# Clocks have stop_at in their own settings. The others only pass on messages.
-UNSTOPPABLE = frozenset({"channel", "clock", "aggregate"})
+# Clocks have stop_at in their own settings. Channels only pass on messages.
+UNSTOPPABLE = frozenset({"channel", "clock"})
 
 
 def _schedule(name: str, settings: BaseModel, now: datetime) -> Schedule:
@@ -293,7 +276,7 @@ def _end(stop_at: str | None, now: datetime) -> datetime | None:
 
 
 class Definition(BaseModel):
-    """Durable feed settings and clock state. Producers are rebuilt on startup."""
+    """Durable settings and clock state. Producers are rebuilt on startup."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -305,10 +288,7 @@ class Definition(BaseModel):
     cadence_field: str | tuple[str, ...] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    publishable: bool = Field(
-        default_factory=lambda data: data.get("type") == "channel"
-    )
-    inbox: bool = False
+    # None only in databases from when a feed could keep events until deletion.
     retention: Retention | None = DEFAULT_RETENTION
     paused: bool = False
     # Clocks end by their own rule. Omit unset stops so older bodies stay the same.
@@ -324,32 +304,32 @@ class Definition(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def old_names(cls, data: Any) -> Any:
-        if isinstance(data, dict) and data.get("type") == "clock":
+        if not isinstance(data, dict):
+            return data
+        # Any feed could once accept messages or keep its events until deletion.
+        data = {k: v for k, v in data.items() if k not in ("inbox", "publishable")}
+        if data.get("type") == "clock":
             return data | {"config": _renamed(data.get("config"))}
-        if isinstance(data, dict) and data.get("type") == "topic":
+        if data.get("type") == "topic":
             return data | {"type": "channel"}
         return data
 
     @model_validator(mode="after")
     def consistent(self) -> Definition:
-        if self.inbox != (self.retention is None):
-            raise ValueError("Inbox events remain until deleted. Omit retention.")
         if self.lifetime and self.lifetime > timedelta(days=366):
-            raise ValueError("Use retention of at most 366 days or create an inbox.")
+            raise ValueError("Use retention of at most 366 days.")
         if self.type == "clock":
             if (self.clock is None) != (self.completed_at is not None):
                 raise ValueError("A clock needs a deadline or a completion time.")
             if self.clock and self.paused != self.clock.paused:
                 raise ValueError("Inconsistent clock state.")
         elif self.clock:
-            raise ValueError("Only clock feeds have a deadline.")
+            raise ValueError("Only clocks have a deadline.")
         for stop in ("stop_n", "stop_at"):
             if getattr(self, stop) and stop in self.config:
-                raise ValueError(f"Set {stop} inside config for this type of feed.")
+                raise ValueError(f"Set {stop} inside config for this type.")
         if self.type in UNSTOPPABLE and (self.stop_n or self.stop_at):
-            raise ValueError(f"A {self.type} feed does not take stop conditions.")
-        if self.type == "aggregate" and self.name in self.sources:
-            raise ValueError("A feed cannot collect itself.")
+            raise ValueError(f"A {self.type} does not take stop conditions.")
         return self
 
     @property
@@ -384,12 +364,6 @@ class Definition(BaseModel):
         return self.config
 
     @property
-    def sources(self) -> list[str]:
-        if self.type != "aggregate":
-            return []
-        return AggregateConfig.model_validate(self.config).sources
-
-    @property
     def lifetime(self) -> timedelta | None:
         if self.retention is None:
             return None
@@ -414,8 +388,6 @@ class Definition(BaseModel):
         *,
         type: str = "channel",
         config: dict[str, Any] | None = None,
-        inbox: bool = False,
-        publishable: bool | None = None,
         cadence_field: str | tuple[str, ...] | None = None,
         retention: str | None = None,
         stop_n: int | None = None,
@@ -432,16 +404,11 @@ class Definition(BaseModel):
             type=type,
             config=settings.model_dump(mode="json"),
             cadence_field=cadence_field,
-            inbox=inbox,
-            publishable=type == "channel" if publishable is None else publishable,
             clock=clock,
             stop_n=stop_n,
             stop_at=_end(stop_at, now),
             retention=retention
-            if inbox or retention is not None
-            else CHANNEL_RETENTION
-            if type == "channel"
-            else DEFAULT_RETENTION,
+            or (CHANNEL_RETENTION if type == "channel" else DEFAULT_RETENTION),
         )
 
     def update(
@@ -462,11 +429,11 @@ class Definition(BaseModel):
                 "Supply config, paused, snooze_until, retention, stop_n or stop_at."
             )
         if self.completed_at:
-            raise ValueError("This feed has completed. Create a new feed.")
+            raise ValueError("This has completed. Create a new one.")
         if self.type == "installed" and (config is not None or any(stops)):
-            raise ValueError("The server operator configures this feed.")
+            raise ValueError("This is configured in the server's Python code.")
         if snooze_until is not None and self.clock is None:
-            raise ValueError("Only clock feeds support snoozing.")
+            raise ValueError("Only clocks can be snoozed.")
 
         # Reject work started before a pause/resume or a config change, even
         # when the new settings happen to match the old ones again.

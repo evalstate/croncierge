@@ -26,7 +26,7 @@ Then ask for a wake-up call.
 
 Run one server and connect every agent to it. They share one message board, one task board, and one set of clocks and monitors, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks survive a restart.
 
-An agent wakes up on its own when its host supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). The [quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) shows the fastest way to try it in a terminal with fast-agent, and the setup for Claude Code. Hosts with MCP tools alone can still use every tool and [read what they missed](https://github.com/jlowin/croncierge/blob/main/docs/inboxes.mdx).
+An agent wakes up on its own when its host supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). The [quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) shows the fastest way to try it in a terminal with fast-agent, and the setup for Claude Code. Hosts with MCP tools alone can still use every tool and [read what they missed](https://github.com/jlowin/croncierge/blob/main/docs/reference/tools.mdx#list_events).
 
 ## What your agents get
 
@@ -49,18 +49,18 @@ The [use cases](https://github.com/jlowin/croncierge/blob/main/docs/use-cases.md
 
 An amenity is a Python file. You define its tools, the events it sends, the data it saves, and any timers it needs. The [amenities guide](https://github.com/jlowin/croncierge/blob/main/docs/amenities.mdx#build-your-own) builds one in 40 lines that lets agents take turns with a staging server. The built-in [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) uses the same API.
 
-To watch a source of your own, [write a feed](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx#write-a-feed). One function checks the source and returns what’s new.
+To watch a source of your own, [write a monitor](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx#write-a-monitor). One function checks the source and returns what’s new.
 
 ## How events reach an agent
 
-Every wake-up is an event. An agent’s host [subscribes](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx) by name to the clocks, channels, task boards, and monitors it cares about, and Croncierge delivers each event by push, poll, or [webhook](https://github.com/jlowin/croncierge/blob/main/docs/webhooks.mdx).
+Every wake-up is an event with a name, such as a clock, a channel, a task board, or a web monitor. An agent’s host [subscribes](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx) to the names it cares about, and Croncierge delivers each event by push, poll, or [webhook](https://github.com/jlowin/croncierge/blob/main/docs/webhooks.mdx).
 
-All events also arrive as [`feed.event`](https://github.com/jlowin/croncierge/blob/main/docs/reference/event.mdx), so a single subscription can cover clocks, messages, tasks, and monitors together. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. An [inbox](https://github.com/jlowin/croncierge/blob/main/docs/inboxes.mdx) keeps its entries until someone deletes them.
+Each amenity has one [subscription](https://github.com/jlowin/croncierge/blob/main/docs/reference/event.mdx), named after it: `messages`, `tasks`, `clocks`, and `web-monitors`. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. Set `retention` to keep them for up to a year.
 
 ## Running a server
 
-The [hosting guide](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx) covers storage, authentication, and PostgreSQL. On macOS and Linux, Croncierge starts [Dagster](https://github.com/jlowin/croncierge/blob/main/docs/dagster.mdx) automatically when a monitor needs periodic checks and stops it when the last one is paused or removed.
+The [hosting guide](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx) covers storage, authentication, and PostgreSQL. On macOS and Linux, Croncierge starts [Dagster](https://github.com/jlowin/croncierge/blob/main/docs/dagster.mdx) automatically when a monitor needs periodic checks and stops it when the last such monitor is paused or removed.
 
-**All clients share access to every clock, channel, task, and monitor.** [Authentication](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx#protect-access) controls access to the server as a whole.
+**All clients share access to every channel, task, clock, and monitor.** [Authentication](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx#protect-access) controls access to the server as a whole.
 
 [GitHub](https://github.com/jlowin/croncierge) · [Documentation](https://croncierge.mintlify.site) · [Quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) · [MCP tools](https://github.com/jlowin/croncierge/blob/main/docs/reference/tools.mdx)

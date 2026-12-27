@@ -10,10 +10,10 @@ import httpx2
 import pytest
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, poll_events_mcp
-from support import next_push
+from support import build_server, next_push
 from test_docs import DOCS, arguments, blocks
 
-from croncierge import FEED_EVENT, Croncierge, Feed, markets, x_posts
+from croncierge import Monitor, markets, x_posts
 from croncierge.broker import Broker
 
 KEY = "synthetic-alpaca-key"
@@ -163,17 +163,17 @@ async def test_connected_guide_through_mcp(
     examples = dict(arguments(page))
     [tool] = [name for name in examples if name.startswith("create_")]
     request = examples[tool]
-    filters = examples[FEED_EVENT]
+    filters = examples["web-monitors"]
     script = tmp_path / filename
     script.write_text(dict(blocks(DOCS / page, "python"))[filename], encoding="utf-8")
     monkeypatch.chdir(tmp_path)
-    server = Croncierge(tmp_path / "guide.db", feed_module=script, scheduler="local")
+    server = build_server(tmp_path / "guide.db", module=script, scheduler="local")
 
     normal_producer = Broker.producer
 
     def fast_producer(self, definition):
         source = normal_producer(self, definition)
-        assert isinstance(source, Feed)
+        assert isinstance(source, Monitor)
         return replace(source, every=0.05)
 
     monkeypatch.setattr(Broker, "producer", fast_producer)
@@ -183,30 +183,32 @@ async def test_connected_guide_through_mcp(
         AsyncExitStack() as stack,
         asyncio.TaskGroup() as tasks,
     ):
-        incoming, cursor = await next_push(client, FEED_EVENT, filters, stack, tasks)
+        incoming, cursor = await next_push(
+            client, "web-monitors", filters, stack, tasks
+        )
         receipt = (await client.call_tool(tool, request)).structured_content
         settings = {k: v for k, v in receipt["config"].items() if v is not None}
         assert {"name": receipt["name"], **settings} == request
         assert event_type in receipt["events"]
         while True:
             detail = (
-                await client.call_tool("get_feed", {"name": request["name"]})
+                await client.call_tool("get_monitor", {"name": request["name"]})
             ).structured_content
             if (detail.get("check") or {}).get("status") == "ok":
                 break
             await asyncio.sleep(0.01)
         assert not (
-            await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+            await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
         ).events
 
         offline_providers()
         event = await incoming
         assert event.data == {
-            "feed": request["name"],
+            "name": request["name"],
             "type": event_type,
             "payload": payload,
         }
-        replay = await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+        replay = await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
         assert replay.events == [event]
         public = json.dumps(
             [receipt, detail, event.data, replay.model_dump(mode="json")]

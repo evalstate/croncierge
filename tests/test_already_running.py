@@ -70,7 +70,9 @@ def test_second_server_gives_the_running_address(command, port):
         assert address in refusal(command(port))
         # The address belongs to the running server, whatever port was asked for.
         assert address in refusal(command(port + 1 if port < 65535 else port - 1))
-        assert address in refusal(command(port, "agenda.db", "--feed", "pypi/fastmcp"))
+        assert address in refusal(
+            command(port, "agenda.db", "--monitor", "pypi/fastmcp")
+        )
 
 
 def test_busy_port_with_a_different_database_suggests_another_port(command, port):

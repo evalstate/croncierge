@@ -1,4 +1,4 @@
-"""Exercise feed event discovery, filtering and delivery through MCP."""
+"""Exercise event discovery, filtering and delivery through MCP."""
 
 import asyncio
 from contextlib import aclosing
@@ -15,16 +15,10 @@ from fastmcp_events import (
 from mcp.shared.exceptions import MCPError
 from pydantic import BaseModel
 
-from croncierge import Croncierge, Feed, NamedEvent, get_feed
+from croncierge import NamedEvent, WebMonitors, public_monitor
 from croncierge.definitions import Definition
-from croncierge.events import (
-    FEED_EVENT,
-    FeedEvent,
-    FeedEvents,
-    event_schema,
-    producer_event,
-)
-from croncierge.feeds import Batch, FeedUpdate, feed
+from croncierge.events import AmenityEvents, event_schema, producer_event
+from croncierge.monitors import Batch, SourceUpdate, monitor
 from croncierge.releases import Release
 
 NOW = datetime(2026, 12, 22, tzinfo=UTC)
@@ -33,20 +27,27 @@ NOW = datetime(2026, 12, 22, tzinfo=UTC)
 @pytest.fixture
 async def connection():
     server = FastMCP("Feed event tests")
-    events = FeedEvents()
+    events = AmenityEvents()
+    model = events.offer(WebMonitors())
+    assert model is not None
     server.add_extension(events)
+
+    async def emit(name, type, payload, event_id=None):
+        event = model(name=name, type=type, payload=payload)
+        await events.emit(event, event_id=event_id)
+
     async with Client(server, extensions=[EventsClientExtension()]) as client:
-        yield client, events
+        yield client, emit
 
 
 async def test_event_discovery_exposes_one_open_envelope(connection):
     client, _ = connection
     listing = await list_events(client)
-    assert [entry.name for entry in listing] == [FEED_EVENT]
+    assert [entry.name for entry in listing] == ["web-monitors"]
     event = listing[0]
     assert set(event.delivery) == {"poll", "push"}
     schema = event.payload_schema
-    assert set(schema["required"]) == {"feed", "type", "payload"}
+    assert set(schema["required"]) == {"name", "type", "payload"}
     assert schema["properties"]["payload"]["type"] == "object"
     assert "oneOf" not in schema["properties"]["payload"]
 
@@ -57,45 +58,42 @@ async def test_event_discovery_exposes_one_open_envelope(connection):
         None,
         {},
         {"all": False},
-        {"all": True, "feeds": ["updates"]},
-        {"all": True, "types": ["clock.fired"]},
-        {"all": True, "kinds": ["release"]},
-        {"feeds": []},
+        {"types": ["clock.fired"]},
+        {"kinds": ["release"]},
+        {"monitors": []},
         {"types": []},
         {"kinds": []},
-        {"feeds": "updates"},
-        {"feeds": [42]},
+        {"monitors": "updates"},
+        {"monitors": [42]},
         {"types": [""]},
         {"kinds": [None]},
-        {"agent": ""},
-        {"agent": ["reviewer"]},
-        {"all": True, "feeds": ["updates"], "agent": "reviewer"},
-        {"feed": "updates"},
+        {"all": True, "agent": "reviewer"},
+        {"monitor": "updates"},
     ],
 )
 async def test_rejects_invalid_subscription_arguments(connection, arguments):
     client, _ = connection
     with pytest.raises(MCPError):
-        await poll_events_mcp(client, FEED_EVENT, arguments)
+        await poll_events_mcp(client, "web-monitors", arguments)
 
 
 async def test_poll_explicit_wildcard_receives_multiple_types(connection):
-    client, events = connection
+    client, emit = connection
     arguments = {"all": True}
-    starting = await poll_events_mcp(client, FEED_EVENT, arguments)
+    starting = await poll_events_mcp(client, "web-monitors", arguments)
     assert not starting.events and starting.cursor is not None
     for feed_name, kind in [("clock", "clock.fired"), ("releases", "github.release")]:
-        await events.emit(FeedEvent(feed=feed_name, type=kind, payload={}))
+        await emit(feed_name, kind, {})
 
     response = await poll_events_mcp(
-        client, FEED_EVENT, arguments, cursor=starting.cursor
+        client, "web-monitors", arguments, cursor=starting.cursor
     )
-    assert [(event.data["feed"], event.data["type"]) for event in response.events] == [
+    assert [(event.data["name"], event.data["type"]) for event in response.events] == [
         ("clock", "clock.fired"),
         ("releases", "github.release"),
     ]
     followup = await poll_events_mcp(
-        client, FEED_EVENT, arguments, cursor=response.cursor
+        client, "web-monitors", arguments, cursor=response.cursor
     )
     assert not followup.events
 
@@ -103,13 +101,13 @@ async def test_poll_explicit_wildcard_receives_multiple_types(connection):
 async def test_poll_matches_any_value_within_each_filter_and_all_filter_dimensions(
     connection,
 ):
-    client, events = connection
+    client, emit = connection
     arguments = {
-        "feeds": ["alpha", "beta"],
+        "monitors": ["alpha", "beta"],
         "types": ["example.updated", "github.release"],
         "kinds": ["completed", "release"],
     }
-    starting = await poll_events_mcp(client, FEED_EVENT, arguments)
+    starting = await poll_events_mcp(client, "web-monitors", arguments)
     for feed_name, event_type, payload, event_id in [
         ("alpha", "example.updated", {"kind": "completed"}, "first"),
         ("Alpha", "github.release", {"kind": "release"}, "wrong-feed"),
@@ -118,21 +116,18 @@ async def test_poll_matches_any_value_within_each_filter_and_all_filter_dimensio
         ("beta", "github.release", {}, "missing-kind"),
         ("beta", "github.release", {"kind": "release"}, "second"),
     ]:
-        await events.emit(
-            FeedEvent(feed=feed_name, type=event_type, payload=payload),
-            event_id=event_id,
-        )
+        await emit(feed_name, event_type, payload, event_id)
 
     response = await poll_events_mcp(
-        client, FEED_EVENT, arguments, cursor=starting.cursor
+        client, "web-monitors", arguments, cursor=starting.cursor
     )
     assert [event.event_id for event in response.events] == ["first", "second"]
 
 
 async def test_live_push_can_subscribe_before_a_feed_exists(connection):
-    client, events = connection
+    client, emit = connection
     subscription = subscribe_events(
-        client, FEED_EVENT, {"feeds": ["later"]}, delivery="push"
+        client, "web-monitors", {"monitors": ["later"]}, delivery="push"
     )
     async with (
         asyncio.timeout(5),
@@ -144,16 +139,13 @@ async def test_live_push_can_subscribe_before_a_feed_exists(connection):
             assert not incoming.done()
             await asyncio.sleep(0.01)
 
-        await events.emit(FeedEvent(feed="other", type="clock.fired", payload={}))
-        await events.emit(
-            FeedEvent(feed="later", type="clock.fired", payload={"tick": 1}),
-            event_id="wanted",
-        )
+        await emit("other", "clock.fired", {})
+        await emit("later", "clock.fired", {"tick": 1}, "wanted")
         event = await incoming
     assert event.event_id == "wanted"
-    assert event.name == FEED_EVENT
+    assert event.name == "web-monitors"
     assert event.data == {
-        "feed": "later",
+        "name": "later",
         "type": "clock.fired",
         "payload": {"tick": 1},
     }
@@ -174,7 +166,7 @@ def test_payload_discovery_uses_definition_event_type(
     definition = Definition.create(
         "updates", type=definition_type, config=config, now=NOW
     )
-    source = get_feed(config["source"]) if definition_type == "catalog" else None
+    source = public_monitor(config["source"]) if definition_type == "catalog" else None
     schemas = event_schema(definition, source)
     assert set(schemas) == {payload_type}
     assert schemas[payload_type]["type"] == "object"
@@ -191,7 +183,7 @@ class CustomPayload(BaseModel):
 
 
 def build_custom(settings: CustomSettings):
-    @feed(
+    @monitor(
         "example-producer",
         every=settings.interval,
         events={"example.changed": CustomPayload},
@@ -222,9 +214,9 @@ async def test_event_discovery_describes_subscription_argument_bounds(connection
     schema = event.input_schema
     assert schema["additionalProperties"] is False
     fields = schema["properties"]
-    assert set(fields) == {"all", "feeds", "types", "kinds", "agent", "threads"}
-    assert fields["all"] == {"default": False, "type": "boolean"}
-    for name in ("feeds", "types", "kinds"):
+    assert set(fields) == {"all", "monitors", "types", "kinds"}
+    assert (fields["all"]["default"], fields["all"]["type"]) == (False, "boolean")
+    for name in ("monitors", "types", "kinds"):
         array = next(part for part in fields[name]["anyOf"] if part["type"] == "array")
         assert array["minItems"] == 1
         assert array["maxItems"] == 100
@@ -249,8 +241,8 @@ async def test_event_discovery_describes_subscription_argument_bounds(connection
         (
             "pypi/pydantic",
             "pydantic",
-            FeedUpdate(
-                feed="pypi/pydantic",
+            SourceUpdate(
+                source="pypi/pydantic",
                 kind="major",
                 title="pydantic 1.0.0",
                 url="https://pypi.org/project/pydantic/1.0.0/",
@@ -266,9 +258,9 @@ def test_catalog_release_producers_normalize_to_same_typed_payload(
     definition = Definition.create(
         "releases", type="catalog", config={"source": catalog_source}, now=NOW
     )
-    source = get_feed(catalog_source)
+    source = public_monitor(catalog_source)
     event = producer_event(definition, source, item)
-    assert event.feed == "releases"
+    assert event.name == "releases"
     assert event.type == "pypi.release"
     assert event.payload == {
         "project": project,
@@ -283,8 +275,8 @@ def test_catalog_producer_rejects_payload_from_a_different_model():
     definition = Definition.create(
         "releases", type="catalog", config={"source": "fastmcp"}, now=NOW
     )
-    source = get_feed("fastmcp")
-    with pytest.raises(ValueError, match="Invalid event in feed"):
+    source = public_monitor("fastmcp")
+    with pytest.raises(ValueError, match="Invalid event in monitor"):
         producer_event(definition, source, CustomPayload(count=1, label="x"))
 
 
@@ -293,7 +285,7 @@ class Issue(BaseModel):
 
 
 def build_repository(settings: CustomSettings):
-    @feed(
+    @monitor(
         "repository-producer",
         every=settings.interval,
         events={"github.release": Release, "github.issue": Issue},
@@ -334,13 +326,13 @@ async def test_poll_and_push_filter_named_types_from_the_same_producer(connectio
     batch = await source.read(None)
     assert batch is not None
 
-    client, events = connection
-    releases = {"feeds": ["repo"], "types": ["github.release"]}
-    release_start = await poll_events_mcp(client, FEED_EVENT, releases)
+    client, emit = connection
+    releases = {"monitors": ["repo"], "types": ["github.release"]}
+    release_start = await poll_events_mcp(client, "web-monitors", releases)
     subscription = subscribe_events(
         client,
-        FEED_EVENT,
-        {"feeds": ["repo"], "types": ["github.issue"]},
+        "web-monitors",
+        {"monitors": ["repo"], "types": ["github.issue"]},
         delivery="push",
     )
     async with (
@@ -354,15 +346,16 @@ async def test_poll_and_push_filter_named_types_from_the_same_producer(connectio
             await asyncio.sleep(0.01)
 
         for key, item in batch.events.items():
-            await events.emit(producer_event(definition, source, item), event_id=key)
+            event = producer_event(definition, source, item)
+            await emit(event.name, event.type, event.payload, key)
         issue = await incoming
         release_result = await poll_events_mcp(
-            client, FEED_EVENT, releases, cursor=release_start.cursor
+            client, "web-monitors", releases, cursor=release_start.cursor
         )
 
     assert issue.event_id == "issue"
     assert issue.data == {
-        "feed": "repo",
+        "name": "repo",
         "type": "github.issue",
         "payload": {"number": 42},
     }
@@ -374,7 +367,7 @@ async def test_poll_and_push_filter_named_types_from_the_same_producer(connectio
 async def test_same_payload_model_can_be_explicitly_named_twice():
     payload = Issue(number=42)
 
-    @feed(
+    @monitor(
         "issues-producer",
         every=5,
         events={"issue.opened": Issue, "issue.closed": Issue},
@@ -406,7 +399,7 @@ async def test_same_payload_model_can_be_explicitly_named_twice():
     ids=["wrong-payload", "undeclared-name", "ambiguous-bare-payload"],
 )
 async def test_bad_item_prevents_read_returning_any_of_its_batch(invalid):
-    @feed(
+    @monitor(
         "issues-producer",
         every=5,
         events={"issue.opened": Issue, "issue.closed": Issue},
@@ -422,41 +415,3 @@ async def test_bad_item_prevents_read_returning_any_of_its_batch(invalid):
 
     with pytest.raises(ValueError):
         await source.read(None)
-
-
-async def test_aggregate_discloses_schema_collision_while_sources_keep_exact_schemas(
-    tmp_path,
-):
-    @feed("issues", every=60, events={"github.changed": Issue}, publishable=True)
-    async def issues(cursor):
-        return None
-
-    @feed("releases", every=60, events={"github.changed": Release}, publishable=True)
-    async def releases(cursor):
-        return None
-
-    combined = Feed("combined", sources=[issues, releases], publishable=True)
-    server = Croncierge(
-        tmp_path / "broker.db", feeds=[issues, releases, combined], scheduler="local"
-    )
-    async with Client(server) as client:
-        for name, model in (("issues", Issue), ("releases", Release)):
-            result = await client.call_tool("get_feed", {"name": name})
-            data = result.structured_content
-            assert data is not None and data["publishable"]
-            assert set(data["events"]) == {"github.changed", "message.published"}
-            assert data["events"]["github.changed"] == model.model_json_schema(
-                mode="serialization"
-            )
-
-        result = await client.call_tool("get_feed", {"name": "combined"})
-        data = result.structured_content
-        assert data is not None and data["publishable"]
-        assert set(data["events"]) == {"github.changed", "message.published"}
-        assert (
-            data["events"]["message.published"]["properties"]["message"]["type"]
-            == "string"
-        )
-        ambiguous = data["events"]["github.changed"]
-        assert ambiguous["type"] == "object" and "properties" not in ambiguous
-        assert "source" in ambiguous["description"]

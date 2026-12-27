@@ -5,26 +5,26 @@ description: "Find out when an endpoint goes down, a service reports trouble, or
 
 A status page can stay online throughout an outage. To check the page itself, watch its HTTP response. To follow the service it describes, watch a [status field](#compare-a-json-field) or [individual incidents](#add-a-statuspage-site).
 
-Use these requests with an agent [connected to Croncierge](/quickstart#connect-your-own-agent) after the server operator has [approved the site](#allow-a-site).
+Use these requests with an agent [connected to Croncierge](/quickstart#connect-your-own-agent).
 
 ## Check an HTTP status
 
 <Prompt description="GitHub’s status endpoint">
-Use Croncierge’s uptime feed to check `https://www.githubstatus.com/api/v2/status.json` every two minutes. Alert me if it fails to return HTTP 200 and when it recovers. Include the status code if available.
+Use Croncierge’s uptime monitor to check `https://www.githubstatus.com/api/v2/status.json` every two minutes. Alert me if it fails to return HTTP 200 and when it recovers. Include the status code if available.
 </Prompt>
 
 A first response of 200 stays quiet. If the first response is 503, you’ll hear about the failure right away. Further failures stay quiet until the endpoint returns 200 and you get a recovery alert.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before starting the check.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before starting the check.
 
-  ```json feed.event
-  {"feeds": ["github-endpoint"]}
+  ```json web-monitors
+  {"monitors": ["github-endpoint"]}
   ```
 
-  Once the subscription is active, call [`create_uptime_feed`](/reference/tools#more-feed-tools).
+  Once the subscription is active, call [`create_uptime_monitor`](/reference/tools#more-monitor-tools).
 
-  ```json create_uptime_feed
+  ```json create_uptime_monitor
   {
     "name": "github-endpoint",
     "url": "https://www.githubstatus.com/api/v2/status.json",
@@ -41,21 +41,21 @@ A first response of 200 stays quiet. If the first response is 503, you’ll hear
 ## Compare a JSON field
 
 <Prompt description="GitHub service health">
-Use Croncierge’s JSON feed to check `https://www.githubstatus.com/api/v2/status.json`. Let me know when the status indicator is “none”, even on the first check, and when that changes.
+Use Croncierge’s JSON monitor to check `https://www.githubstatus.com/api/v2/status.json`. Let me know when the status indicator is “none”, even on the first check, and when that changes.
 </Prompt>
 
-GitHub uses `"none"` for normal service. If that’s the first reading, you’ll get a confirmation right away. If the feed starts at `"minor"`, it waits for `"none"`. Once service is normal, you’ll hear when GitHub reports an impact and again when service recovers.
+GitHub uses `"none"` for normal service. If that’s the first reading, you’ll get a confirmation right away. If the monitor starts at `"minor"`, it waits for `"none"`. Once service is normal, you’ll hear when GitHub reports an impact and again when service recovers.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the feed to catch an immediate match.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor to catch an immediate match.
 
-  ```json feed.event
-  {"feeds": ["github-health"]}
+  ```json web-monitors
+  {"monitors": ["github-health"]}
   ```
 
-  Call [`create_json_feed`](/reference/tools#more-feed-tools) to compare the `indicator` field inside `status` to the string `"none"`.
+  Call [`create_json_monitor`](/reference/tools#more-monitor-tools) to compare the `indicator` field inside `status` to the string `"none"`.
 
-  ```json create_json_feed
+  ```json create_json_monitor
   {
     "name": "github-health",
     "url": "https://www.githubstatus.com/api/v2/status.json",
@@ -72,15 +72,15 @@ GitHub uses `"none"` for normal service. If that’s the first reading, you’ll
 ## Add a Statuspage site
 
 <Prompt description="Twilio incidents">
-Use Croncierge’s Statuspage feed to check `https://status.twilio.com` every ten minutes. Send me a link when Twilio starts investigating an incident and when it marks one resolved.
+Use Croncierge’s Statuspage monitor to check `https://status.twilio.com` every ten minutes. Send me a link when Twilio starts investigating an incident and when it marks one resolved.
 </Prompt>
 
 Use this for a Statuspage site outside the [built-in list](/catalog/incidents#services). Croncierge skips existing updates on the first check. If Twilio is already investigating a problem, you can still hear when it’s resolved.
 
 <Accordion title="MCP request and subscription">
-  Pass the site address without a trailing slash to [`create_statuspage_feed`](/reference/tools#more-feed-tools). Croncierge reads `/api/v2/incidents.json`.
+  Pass the site address without a trailing slash to [`create_statuspage_monitor`](/reference/tools#more-monitor-tools). Croncierge reads `/api/v2/incidents.json`.
 
-  ```json create_statuspage_feed
+  ```json create_statuspage_monitor
   {
     "name": "twilio-incidents",
     "url": "https://status.twilio.com",
@@ -88,46 +88,46 @@ Use this for a Statuspage site outside the [built-in list](/catalog/incidents#se
   }
   ```
 
-  ```json feed.event
+  ```json web-monitors
   {
-    "feeds": ["twilio-incidents"],
+    "monitors": ["twilio-incidents"],
     "kinds": ["investigating", "resolved"]
   }
   ```
 
-  This subscription receives `status.incident` for investigations and resolutions. Intermediate updates such as `monitoring` stay in the feed’s history. Use `payload.title` and `payload.url` to open the report. Omit `kinds` for [all updates](/catalog/incidents#incident-details).
+  This subscription receives `status.incident` for investigations and resolutions. Intermediate updates such as `monitoring` stay in the monitor’s history. Use `payload.title` and `payload.url` to open the report. Omit `kinds` for [all updates](/catalog/incidents#incident-details).
 </Accordion>
 
 ## Troubleshoot a check
 
-Ask your agent [when Croncierge last checked the site successfully](/catalog#check-a-feed). A successful HTTP check means Croncierge finished testing the endpoint. The endpoint itself can still be down.
+Ask your agent [when Croncierge last checked the site successfully](/catalog#check-a-monitor). A successful HTTP check means Croncierge finished testing the endpoint. The endpoint itself can still be down.
 
 JSON and Statuspage checks require an uncompressed HTTP 200 response. The limit is 256 KiB for JSON and 4 MiB for Statuspage. Failed reads retry without changing the last valid result.
 
-## Allow a site
+## Limit the sites
 
-Web checks are off by default. Start Croncierge with one `--allow-feed-origin` flag per public HTTPS origin.
+By default, agents can check any public HTTPS site. To allow only some, start Croncierge with one `--site` flag per origin.
 
 ```bash
 uvx croncierge \
-  --allow-feed-origin https://www.githubstatus.com \
-  --allow-feed-origin https://status.twilio.com
+  --site https://www.githubstatus.com \
+  --site https://status.twilio.com
 ```
 
-Each flag allows clients to request checks on **any path** at that exact origin. Omit the trailing slash. Subdomains need separate approval. Croncierge sends a GET without credentials, checks that the destination is public on every request, and never follows redirects. URLs cannot contain an IP address, explicit port, credentials, query string, or fragment.
+Each flag allows clients to request checks on **any path** at that exact origin. Omit the trailing slash. Subdomains need a flag of their own. Croncierge sends a GET without credentials, checks that the destination is public on every request, and never follows redirects. URLs cannot contain an IP address, explicit port, credentials, query string, or fragment.
 
-This also enables [article feeds](/catalog/articles) on those sites. To ask a question about page text, see [Decision feed](/monitors/decision).
+The limit also covers [article monitors](/catalog/articles) and [decision monitors](/monitors/decision). In Python, use `WebMonitors(sites=[...])`.
 
-The client’s [MCP tool list](/reference/tools#more-feed-tools) shows the checks available on this server. Checks default to every five minutes. Changing only [`every`](/catalog#change-the-interval) preserves the previous result.
+The client’s [MCP tool list](/reference/tools#more-monitor-tools) shows the checks available on this server. Checks default to every five minutes. Changing only [`every`](/catalog#change-the-interval) preserves the previous result.
 
-## Check approved websites with Dagster
+## Limit the sites with your own Dagster
 
 With the default [embedded Dagster](/dagster) setup, the flags above are all you need.
 
-If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), also set `CRONCIERGE_FEED_ORIGINS` in the worker environment. Use the same origins, separated by commas without spaces.
+If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), also set `CRONCIERGE_WEB_MONITORS` in the worker environment, with the same sites.
 
 ```bash
-export CRONCIERGE_FEED_ORIGINS=https://www.githubstatus.com,https://status.twilio.com
+export CRONCIERGE_WEB_MONITORS='{"sites":["https://www.githubstatus.com","https://status.twilio.com"]}'
 ```
 
-To check the setup, create the [GitHub status feed](#check-an-http-status) and look for a successful [first check](/catalog#check-a-feed).
+To check the setup, create the [GitHub status monitor](#check-an-http-status) and look for a successful [first check](/catalog#check-a-monitor).

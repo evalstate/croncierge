@@ -1,4 +1,4 @@
-"""Bound how long and how much a public feed can read in one check."""
+"""Bound how long and how much a monitor can read in one check."""
 
 import asyncio
 import logging
@@ -7,7 +7,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx2
 
-from .feeds import Batch, Feed, FeedCheck, failure
+from .monitors import Batch, Check, Monitor, failure
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +32,11 @@ def _retry_delay(response: httpx2.Response, minimum: float) -> float:
     return minimum
 
 
-class PublicFeed(Feed):
+class PublicMonitor(Monitor):
     """Keep server retries at the upstream cadence. External reads fail visibly."""
 
     async def _next_batch(
-        self, cursor: str | None, *, check: FeedCheck | None = None
+        self, cursor: str | None, *, check: Check | None = None
     ) -> Batch | None:
         while True:
             try:
@@ -51,7 +51,10 @@ class PublicFeed(Feed):
                     check.status = "retrying"
                     check.error = reason
                 logger.warning(
-                    "Feed %s failed (%s). Retrying in %.0fs.", self.name, reason, delay
+                    "Monitor %s failed (%s). Retrying in %.0fs.",
+                    self.name,
+                    reason,
+                    delay,
                 )
                 await asyncio.sleep(delay)
 
@@ -81,6 +84,6 @@ async def snapshot(
         body = bytearray()
         async for chunk in response.aiter_bytes(65536):
             if len(body) + len(chunk) > limit:
-                raise ValueError(f"Feed response exceeds {limit} bytes.")
+                raise ValueError(f"The response exceeds {limit} bytes.")
             body.extend(chunk)
         return bytes(body), response.headers.get("etag")

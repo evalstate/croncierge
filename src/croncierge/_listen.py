@@ -11,10 +11,9 @@ from urllib.parse import urlsplit
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp_events import EventsClientExtension, subscribe_events
-from pydantic import TypeAdapter, ValidationError
+from mcp.shared.exceptions import MCPError
 
-from .events import FEED_EVENT, Filters, Threads
-from .models import Topic
+from ._builtin import AMENITIES
 
 
 def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -33,52 +32,39 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         parser.error(
             "Use an HTTPS or loopback HTTP server URL without credentials or query parameters."
         )
+    known = AMENITIES.get(args.amenity)
     filters: dict[str, object] = {
         key: value
         for key, value in (
-            ("feeds", args.feeds),
+            ("agent", args.agent),
+            (known().follow if known else "names", args.names),
             ("types", args.type),
             ("kinds", args.kind),
+            ("labels", args.label),
             ("threads", args.thread),
+            ("all", args.all),
         )
         if value
     }
-    if filters and args.all:
-        parser.error("Use --all without feed names, --type, --kind or --thread.")
-    if not (filters or args.all or args.agent):
-        parser.error(
-            "Choose feed names, --type, --kind, --thread or --agent, or use --all."
-        )
     try:
-        for key, values in filters.items():
-            allowed = Threads if key == "threads" else Filters
-            TypeAdapter(allowed).validate_python(values)
-        if args.agent is not None:
-            TypeAdapter(Topic).validate_python(args.agent)
-    except ValidationError:
-        parser.error(
-            "Use up to 100 valid names per filter, for example 'reviews' or 'status/github'."
-        )
-    if args.all:
-        filters["all"] = True
-    if args.agent is not None:
-        filters["agent"] = args.agent
-    try:
-        asyncio.run(_listen(args.url, filters, args.once))
+        asyncio.run(_listen(args.url, args.amenity, filters, args.once))
     except KeyboardInterrupt:
         pass
+    except MCPError as exc:
+        # The server says which arguments this amenity takes.
+        parser.exit(1, f"Cannot listen for {args.amenity}. {exc.error.message}\n")
     except Exception as exc:  # noqa: BLE001 - never print raw server errors or credentials
         parser.exit(
             1,
-            f"Cannot listen for {FEED_EVENT} ({type(exc).__name__}). "
+            f"Cannot listen for {args.amenity} ({type(exc).__name__}). "
             "Check the running server, its MCP URL, and CRONCIERGE_TOKEN if required.\n",
         )
 
 
-async def _listen(url: str, filters: dict, once: bool) -> None:
+async def _listen(url: str, amenity: str, filters: dict, once: bool) -> None:
     transport = StreamableHttpTransport(url, auth=os.getenv("CRONCIERGE_TOKEN"))
     async with Client(transport, extensions=[EventsClientExtension()]) as client:
-        subscription = subscribe_events(client, FEED_EVENT, filters, delivery="push")
+        subscription = subscribe_events(client, amenity, filters, delivery="push")
 
         async def receive() -> None:
             async with aclosing(aiter(subscription)) as stream:
@@ -102,7 +88,7 @@ async def _listen(url: str, filters: dict, once: bool) -> None:
                     await asyncio.sleep(0.01)
             if subscription.cursor is not None:
                 print(
-                    f"Listening for {FEED_EVENT} over MCP push {json.dumps(filters)}",
+                    f"Listening for {amenity} over MCP push {json.dumps(filters)}",
                     file=sys.stderr,
                     flush=True,
                 )

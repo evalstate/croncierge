@@ -5,13 +5,12 @@ from __future__ import annotations
 import inspect
 import logging
 import re
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar
 from uuid import uuid4
 
@@ -20,21 +19,18 @@ from pydantic import BaseModel, TypeAdapter
 from pydantic_core import to_json
 
 from ._apps import MIME_TYPE, build_page
-from .definitions import DEFAULT_RETENTION, PUBLIC_TYPES, Definition, FeedType
-from .events import Addressed, FeedEvent
-from .feeds import NamedEvent
-from .messages import MESSAGE_EVENT
+from .definitions import DEFAULT_RETENTION, PUBLIC_TYPES, Definition, Producer
+from .events import Addressed, Event, Filter
 from .models import Topic
+from .monitors import Channel, Clock, NamedEvent
 from .sqlite import (
     SQLStore,
     _append,
     _definitions,
     _delete,
     _delete_event,
-    _exclusive,
     _key,
     _named,
-    _receiver,
     _refusal,
     _save,
     _valid_number,
@@ -49,6 +45,7 @@ logger = logging.getLogger(__name__)
 Record = TypeVar("Record", bound=BaseModel)
 Handler = TypeVar("Handler", bound=Callable[["Transaction", str], None])
 DeleteHandler = TypeVar("DeleteHandler", bound=Callable[["Transaction", str], None])
+FilterHandler = TypeVar("FilterHandler", bound=Filter)
 EventDeleteHandler = TypeVar(
     "EventDeleteHandler", bound=Callable[["Transaction", str, str], bool]
 )
@@ -191,24 +188,24 @@ class Transaction:
         )
         return result.rowcount == 1
 
-    def feeds(self) -> list[str]:
-        """Name every feed that this amenity can send to."""
+    def names(self) -> list[str]:
+        """Every name that this amenity has sent an event under."""
         accepted = filter(self._amenity._accepts, _definitions(self._db))
         return list(dict.fromkeys(feed.name for feed in accepted))
 
-    def _feed(self, name: str) -> Definition | None:
-        """The feed of this amenity with this name. Others can use the name too."""
-        return _receiver(_named(self._db, name), self._amenity._accepts)
+    def _saved(self, name: str) -> Definition | None:
+        """What this amenity keeps under a name. Others can use the name too."""
+        return next(filter(self._amenity._accepts, _named(self._db, name)), None)
 
-    def retention(self, feed: str) -> timedelta | None:
-        """How long a feed keeps events. None if it keeps them until deletion."""
-        found = self._feed(feed)
+    def retention(self, name: str) -> timedelta | None:
+        """How long events under a name are kept. None for an old one that never expires."""
+        found = self._saved(name)
         if found is None:
-            raise ValueError(f"{self._amenity.name} has no feed named {feed!r}.")
+            raise ValueError(f"Nothing in {self._amenity.name} is named {name!r}.")
         return found.lifetime
 
     def event(self, event_id: str) -> StoredEvent | None:
-        """Read one event from any feed's history. None if it's absent or has expired."""
+        """Read one event by its ID. None if it's absent or has expired."""
         row = self._db.execute(
             """SELECT body FROM entries WHERE event_id=?
             AND (expires IS NULL OR expires>?)""",
@@ -217,49 +214,43 @@ class Transaction:
         return StoredEvent.model_validate_json(row[0]) if row else None
 
     def emit(
-        self, feed: str, event: BaseModel, *, event_id: str | None = None
+        self, name: str, event: BaseModel, *, event_id: str | None = None
     ) -> StoredEvent:
-        """Send an event through a feed. The first event to a new name creates it. Choose
-        a unique event_id when the event or a record has to contain it."""
+        """Send an event under a name, which is what agents list when they subscribe.
+        Any name works. Choose a unique event_id when the event or a record has to
+        contain it."""
         db, amenity = self._writable(), self._amenity
-        name = amenity._names.get(type(event))
-        if name is None:
+        kind = amenity._names.get(type(event))
+        if kind is None:
             raise ValueError(
                 f"Declare {type(event).__name__} with @{amenity.name}.event first."
             )
-        definition = self._feed(feed)
-        if definition is None and (other := _exclusive(db, feed)):
-            if name == MESSAGE_EVENT:
-                raise ValueError(_refusal(other, allowed=False))
-            raise ValueError(
-                f"{feed!r} is already a feed of type {other.type}. "
-                f"Choose another name for {amenity.name}."
-            )
+        definition = self._saved(name)
         if definition is None:
             definition = Definition(
-                name=feed,
+                name=name,
                 type=amenity._feed_type,
                 config={},
                 retention=amenity.retention,
             )
             _save(db, definition, new=True, group=amenity._feed_type)
         if definition.paused or definition.completed_at:
-            raise ValueError(_refusal(definition, allowed=True))
+            raise ValueError(_refusal(definition))
         item = StoredEvent(
             event_id=event_id or uuid4().hex,
             timestamp=self.now,
-            data=FeedEvent.wrap(feed, NamedEvent(name, event)),
+            data=Event.wrap(name, NamedEvent(kind, event)),
         )
         if not _append(db, item, _key(db, definition)):
             raise ValueError(f"An event with the ID {item.event_id!r} already exists.")
         return item
 
-    def delete_event(self, feed: str, event_id: str) -> bool:
-        """Remove an event from a feed's history. False if absent. Copies in other feeds
-        stay, and agents may have received it."""
-        found = self._feed(feed)
+    def delete_event(self, name: str, event_id: str) -> bool:
+        """Remove an event from the history of a name. False if absent. Agents may have
+        received it."""
+        found = self._saved(name)
         if found is None:
-            raise ValueError(f"{feed!r} isn't a feed of {self._amenity.name}.")
+            raise ValueError(f"Nothing in {self._amenity.name} is named {name!r}.")
         result = self._writable().execute(
             "DELETE FROM entries WHERE feed=? AND event_id=?",
             (_key(self._db, found), event_id),
@@ -296,17 +287,14 @@ class Amenity(LocalProvider):
     """A service Croncierge offers to agents, such as a task board.
 
     Define its tools as on any FastMCP server, then add the events it sends, the data
-    it saves and the timers it needs. Its name is also the type of its feeds.
+    it saves and the timers it needs.
     """
 
-    # Built-in feed types whose creation tools come and go with this amenity.
-    _creates: ClassVar[frozenset[str]] = frozenset()
+    # Built-in types whose creation tools come and go with this amenity.
+    _creates: frozenset[str] = frozenset()
     _keeps_records: ClassVar[bool] = True
-    # Checks this amenity lets agents create, and its limits for the processes that run
-    # them. A check with a live object, such as a client, can only run in this process.
-    _types: tuple[FeedType[Any], ...] = ()
-    _worker_env: Mapping[str, str] = MappingProxyType({})
-    _in_process: bool = False
+    # What the operator put in it in Python.
+    _declared: tuple[Producer | Channel | Clock, ...] = ()
 
     def __init__(
         self,
@@ -314,12 +302,16 @@ class Amenity(LocalProvider):
         *,
         instructions: str = "",
         retention: str = DEFAULT_RETENTION,
+        follow: str = "names",
     ) -> None:
         """
         Args:
-            name: Identifies saved data and feeds. Changing it leaves both behind.
+            name: Identifies saved data. Changing it leaves the data behind. Agents
+                subscribe to this name.
             instructions: Tells agents when to use this, in the server's instructions.
-            retention: How long new feeds keep events, such as 24h or 30d.
+            retention: How long to keep events, such as 24h or 30d.
+            follow: What a subscription calls the list of names to hear about, such as
+                boards.
         """
         super().__init__()
         self.name = TypeAdapter(Topic).validate_python(name)
@@ -327,6 +319,10 @@ class Amenity(LocalProvider):
         # Reject a bad retention period here, before an agent sends an event.
         Definition(name="check", type=name, config={}, retention=retention)
         self.retention = retention
+        if not follow.isidentifier() or follow in ("agent", "types", "all"):
+            raise ValueError("Use a plain word for follow, such as boards.")
+        self.follow = follow
+        self._filter: Filter | None = None
         self._feed_type = getattr(type(self), "_feed_type", self.name)
         self.events: dict[str, type[BaseModel]] = {}
         self._names: dict[type[BaseModel], str] = {}
@@ -336,9 +332,9 @@ class Amenity(LocalProvider):
         self._broker: Broker | None = None
 
     def event(self, name: str) -> Callable[[type[Record]], type[Record]]:
-        """Declare an event type from a Pydantic model. Agents see the model's docstring,
-        its fields, and the parameters of an optional for_subscription method, which
-        filter it. Subclass Addressed for events with a sender and recipients."""
+        """Declare an event type from a Pydantic model. Agents see the model's docstring
+        and its fields. Subclass Addressed for events with a sender and recipients.
+        Agents then subscribe with their own name."""
         TypeAdapter(Topic).validate_python(name)
 
         def register(model: type[Record]) -> type[Record]:
@@ -351,6 +347,27 @@ class Amenity(LocalProvider):
             return model
 
         return register
+
+    @property
+    def sends_events(self) -> bool:
+        """Whether agents can subscribe to this."""
+        return bool(self.events)
+
+    def filter(self, handler: FilterHandler) -> FilterHandler:
+        """Add arguments to this amenity's subscriptions. The function takes an event and
+        a keyword for each argument, with a default. It returns True to send the event,
+        False to leave it out, or None to go by the names listed. It never sees events
+        addressed to the subscriber, since those are always sent."""
+        _plain(handler)
+        self._filter = handler
+        return handler
+
+    def subscription(self, name: str, agent: str = "your-name") -> dict[str, Any]:
+        """What an agent subscribes to, to hear about one of the names in this amenity."""
+        arguments: dict[str, Any] = {self.follow: [name]}
+        if any(issubclass(model, Addressed) for model in self.events.values()):
+            arguments = {"agent": agent, **arguments}
+        return {"name": self.name, "arguments": arguments}
 
     def page(self, title: str, *files: Path) -> dict[str, Any]:
         """Serve a page that a host draws in the conversation, from its HTML, CSS and
@@ -369,23 +386,20 @@ class Amenity(LocalProvider):
         return handler
 
     def on_delete(self, handler: DeleteHandler) -> DeleteHandler:
-        """Declare a function to call with a feed's name when someone deletes it. Use it
-        to delete the records and timers that belong to the feed."""
+        """Declare a function to call with a name when delete removes it. Use it to
+        delete the records and timers that belong to that name."""
         _plain(handler)
         self._deleted = handler
         return handler
 
     def on_delete_event(self, handler: EventDeleteHandler) -> EventDeleteHandler:
-        """Declare a function to call with a feed's name and an event ID when someone
+        """Declare a function to call with a name and an event ID when someone
         deletes that event. Return whether it deleted anything."""
         _plain(handler)
         self._event_deleted = handler
         return handler
 
     def _accepts(self, feed: Definition) -> bool:
-        """Its own feeds, and for messages, every feed that takes them."""
-        if MESSAGE_EVENT in self.events and self._broker is not None:
-            return self._broker.can_publish(feed)
         return feed.type == self._feed_type
 
     @property
@@ -427,24 +441,21 @@ class Amenity(LocalProvider):
             self.name in broker.models
             or self.name in PUBLIC_TYPES
             or self.name in broker.amenities
-            or self.name == "installed"
+            or self.name in ("installed", "feed")
         ):
             raise ValueError(f"Duplicate or reserved amenity name: {self.name}")
-        if taken := self.events.keys() & broker.events.names:
-            raise ValueError(f"Another event is already named {min(taken)!r}.")
-        for name, model in self.events.items():
-            broker.events.event(name)(model)
-            if issubclass(model, Addressed):
-                broker.events.addressed.add(name)
+        broker.events.offer(self)
         if isinstance(broker.store, SQLStore):
             broker.store.group_feeds(self._feed_type)
         self._broker = broker
         broker.amenities[self.name] = self
 
-    def _delete_feed(self, name: str, expected_id: str | None) -> bool:
-        """Delete a feed along with whatever the amenity keeps for it."""
+    def delete(self, name: str) -> bool:
+        """Delete everything under a name: its events, and what the on_delete function
+        removes. False if there is nothing."""
         with self.transaction() as tx:
-            deleted = _delete(tx._db, name, expected_id)
+            found = tx._saved(name)
+            deleted = found is not None and _delete(tx._db, name, found.id)
             if deleted and self._deleted:
                 self._deleted(tx, name)
         return deleted

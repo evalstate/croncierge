@@ -8,10 +8,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from ._http import PublicFeed, client, snapshot
+from ._http import PublicMonitor, client, snapshot
 from .catalog import Interval, interval_seconds
-from .definitions import FeedType
-from .feeds import Batch
+from .definitions import MonitorType
+from .monitors import Batch
 
 _NWS = "https://api.weather.gov"
 _HOUR = timedelta(hours=1)
@@ -108,7 +108,7 @@ def _forecast(
             )
     if expected != end:
         raise ValueError("Incomplete hourly NWS forecast.")
-    # The cursor records the latest date already handled, even after inbox deletion.
+    # The cursor records the latest date already handled, even after its events expire.
     if cursor is None and peak is None:
         return Batch((day - timedelta(days=1)).isoformat())
     if peak is None or (cursor and day <= date.fromisoformat(cursor)):
@@ -117,7 +117,7 @@ def _forecast(
 
 
 @dataclass(frozen=True)
-class _Rain(PublicFeed):
+class _Rain(PublicMonitor):
     config: RainConfig = field(kw_only=True)
 
     async def poll(self, cursor: str | None) -> Batch | None:
@@ -163,4 +163,4 @@ def _build(config: RainConfig) -> _Rain:
     )
 
 
-rain = FeedType("rain", RainConfig, _build, cadence_field="every")
+rain = MonitorType("rain", RainConfig, _build, cadence_field="every")

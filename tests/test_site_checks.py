@@ -13,18 +13,17 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import ssrf
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
+from support import build_server
 
 from croncierge import (
-    FEED_EVENT,
     Croncierge,
-    Feed,
-    FeedError,
+    Monitor,
+    MonitorError,
     WebMonitors,
-    create_server,
 )
 from croncierge.cli import main
 from croncierge.decision_monitors import decision_monitor_type
-from croncierge.web_feeds import web_feed_types
+from croncierge.site_checks import site_check_types
 from croncierge.web_monitors import LIMITS, worker_types
 
 ORIGIN = "https://status.example.com"
@@ -79,46 +78,47 @@ def check(kind, *, ai=None, url=URL, **config):
     if kind == "decision":
         factory = decision_monitor_type(ai)
     else:
-        types = web_feed_types(origins=[ORIGIN])
+        types = site_check_types(sites=[ORIGIN])
         factory = next(f for f in types if f.name == kind)
     result = factory.build(factory.config_model(url=url, **config))
-    assert isinstance(result, Feed)
+    assert isinstance(result, Monitor)
     return result
 
 
 async def test_mcp_discovery_preview_and_policy(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "must-not-enable-ai")
-    server = create_server(
+    server = build_server(
         tmp_path / "web.db",
-        feed_types=web_feed_types(origins=[ORIGIN]),
+        types=site_check_types(sites=[ORIGIN]),
         scheduler="local",
     )
     async with Client(server) as client:
         tools = {tool.name: tool.input_schema for tool in await client.list_tools()}
         assert {
-            "create_json_feed",
-            "create_uptime_feed",
-            "create_statuspage_feed",
-            "create_articles_feed",
+            "create_json_monitor",
+            "create_uptime_monitor",
+            "create_statuspage_monitor",
+            "create_articles_monitor",
         } <= tools.keys()
-        assert set(tools["create_articles_feed"]["required"]) == {"name", "url"}
+        assert set(tools["create_articles_monitor"]["required"]) == {"name", "url"}
         assert (
-            tools["create_articles_feed"]["properties"]["path_prefix"]["default"] == "/"
+            tools["create_articles_monitor"]["properties"]["path_prefix"]["default"]
+            == "/"
         )
         preview = await client.call_tool(
-            "create_articles_feed",
+            "create_articles_monitor",
             {"name": "articles", "preview": True, "url": URL},
         )
         assert set(preview.data.events) == {"article.published"}
-        assert tools["create_uptime_feed"]["properties"]["every"]["default"] == "5m"
+        assert tools["create_uptime_monitor"]["properties"]["every"]["default"] == "5m"
         args = {"name": "availability", "preview": True}
         result = await client.call_tool(
-            "create_uptime_feed", {**args, "url": URL, "every": "1h"}
+            "create_uptime_monitor", {**args, "url": URL, "every": "1h"}
         )
         assert set(result.structured_content["events"]) == {"uptime.up", "uptime.down"}
-        with pytest.raises(ToolError, match="approved"):
+        with pytest.raises(ToolError, match="doesn't allow checks"):
             await client.call_tool(
-                "create_uptime_feed", {**args, "url": "https://other.example.com"}
+                "create_uptime_monitor", {**args, "url": "https://other.example.com"}
             )
 
 
@@ -205,7 +205,7 @@ async def test_json_transitions_ignore_bad_samples(upstream):
     for _ in range(3):
         with pytest.raises(ValueError):
             await feed.read(yes.cursor)
-    with pytest.raises(FeedError, match="redirects"):
+    with pytest.raises(MonitorError, match="redirects"):
         await feed.read(yes.cursor)
     no = await feed.read(yes.cursor)
     assert no.events["2"].name == "json.cleared"
@@ -357,24 +357,24 @@ async def test_initial_match_survives_restart_and_cadence_change(tmp_path, upstr
     upstream.extend([b'{"ready":true}', b'{"ready":true}'])
     original = None
     for initial in (True, False):
-        server = create_server(
-            path, feed_types=web_feed_types(origins=[ORIGIN]), scheduler="local"
+        server = build_server(
+            path, types=site_check_types(sites=[ORIGIN]), scheduler="local"
         )
         if initial:
-            await server.create_feed(
+            await server.create_monitor(
                 "ready",
                 type="json",
                 config={"url": URL, "path": "/ready", "equals": True},
             )
         else:
-            await server.update_feed("ready", config={"every": "1h"})
+            await server.update_monitor("ready", config={"every": "1h"})
         async with asyncio.timeout(5), Client(server):
             while (
-                not (check := (await server.get_feed("ready")).check)
+                not (check := (await server.get_monitor("ready")).check)
                 or check.status != "ok"
             ):
                 await asyncio.sleep(0.01)
-            [event] = (await server.list_events("ready")).events
+            [event] = (await server.list_events("web-monitors", "ready")).events
             assert event.data.type == "json.matched"
             if initial:
                 original = event.event_id
@@ -387,40 +387,40 @@ async def test_sqlite_restart_and_cadence_edit(tmp_path, upstream):
     path = tmp_path / "web.db"
 
     def open_server():
-        return create_server(
-            path, feed_types=web_feed_types(origins=[ORIGIN]), scheduler="local"
+        return build_server(
+            path, types=site_check_types(sites=[ORIGIN]), scheduler="local"
         )
 
     server = open_server()
     upstream.extend([200, 503])
-    args = {"feeds": ["health"]}
+    args = {"monitors": ["health"]}
     async with (
         asyncio.timeout(5),
         Client(server, extensions=[EventsClientExtension()]) as client,
     ):
-        await client.call_tool("create_uptime_feed", {"name": "health", "url": URL})
+        await client.call_tool("create_uptime_monitor", {"name": "health", "url": URL})
         while True:
             details = (
-                await client.call_tool("get_feed", {"name": "health"})
+                await client.call_tool("get_monitor", {"name": "health"})
             ).structured_content
             if details.get("check") and details["check"]["status"] == "ok":
                 break
             await asyncio.sleep(0.01)
-        cursor = (await poll_events_mcp(client, FEED_EVENT, args)).cursor
+        cursor = (await poll_events_mcp(client, "web-monitors", args)).cursor
     reopened = open_server()
-    await reopened.update_feed("health", config={"every": "1h"})
+    await reopened.update_monitor("health", config={"every": "1h"})
     async with (
         asyncio.timeout(5),
         Client(reopened, extensions=[EventsClientExtension()]) as worker,
     ):
         subscription = subscribe_events(
-            worker, FEED_EVENT, args, cursor=cursor, delivery="push"
+            worker, "web-monitors", args, cursor=cursor, delivery="push"
         )
         async with aclosing(aiter(subscription)) as stream:
             event = await anext(stream)
         assert event.data["type"] == "uptime.down"
         assert event.data["payload"]["status_code"] == 503
-        history = await reopened.list_events("health")
+        history = await reopened.list_events("web-monitors", "health")
         assert [item.event_id for item in history.events] == [event.event_id]
 
 
@@ -439,52 +439,33 @@ async def test_statuspage_size_limit_is_not_shared_with_json(upstream):
         await generic.read(None)
 
 
-async def test_cli_web_origins_are_explicit_and_independent_of_catalog(
-    tmp_path, monkeypatch
-):
+async def test_cli_can_limit_page_checks_to_some_sites(tmp_path, monkeypatch):
     servers = []
     monkeypatch.setattr(
         "croncierge.cli.Croncierge.run", lambda self, **kwargs: servers.append(self)
     )
-    args = ["croncierge", "--db", str(tmp_path / "cli.db"), "--no-catalog"]
-    monkeypatch.setattr(sys, "argv", args)
-    main()
-    assert {
-        "catalog",
-        "uptime",
-        "json",
-        "statuspage",
-        "articles",
-    }.isdisjoint(t.type for t in await servers[-1].list_feed_types())
     other = "https://www.githubstatus.com"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        args + ["--allow-feed-origin", ORIGIN, "--allow-feed-origin", other],
-    )
-    main()
-    server = servers[-1]
-    types = {t.type for t in await server.list_feed_types()}
-    assert {"uptime", "json", "statuspage", "articles"} <= types
-    assert "catalog" not in types
-    for url in (ORIGIN, other):
-        await server.create_feed(
-            "test", type="statuspage", config={"url": url}, preview=True
-        )
-    with pytest.raises(ValueError, match="approved"):
-        await server.create_feed(
-            "test",
-            type="uptime",
-            config={"url": "https://other.example.com"},
-            preview=True,
-        )
+    for sites in ([], ["--site", ORIGIN, "--site", other]):
+        args = ["croncierge", "--db", str(tmp_path / "cli.db"), *sites]
+        monkeypatch.setattr(sys, "argv", args)
+        main()
+    anywhere, limited = servers
+    for server, url in [
+        (anywhere, "https://other.example.com"),
+        (limited, ORIGIN),
+        (limited, other),
+    ]:
+        await server.create_monitor("test", "statuspage", {"url": url}, preview=True)
+    elsewhere = {"url": "https://other.example.com"}
+    with pytest.raises(ValueError, match="doesn't allow checks"):
+        await limited.create_monitor("test", "uptime", elsewhere, preview=True)
 
 
 @pytest.mark.parametrize(
     ("args", "reason"),
     [
-        (["--allow-feed-origin", URL], "without paths"),
-        (["--allow-feed-origin", ORIGIN, "--scheduler", "dagster"], "--dagster-url"),
+        (["--site", URL], "without paths"),
+        (["--site", ORIGIN, "--scheduler", "dagster"], "--dagster-url"),
     ],
 )
 def test_cli_rejects_unusable_configuration(args, reason, monkeypatch, capsys):
@@ -507,7 +488,7 @@ def rss(*links):
 
 
 async def test_articles_are_opt_in_and_emit_all_new_safe_links(upstream):
-    with pytest.raises(ValueError, match="approved"):
+    with pytest.raises(ValueError, match="doesn't allow checks"):
         check("articles", url="https://blog.github.com/feed/")
     feed = check("articles", path_prefix="/blog/")
     old = ORIGIN + "/blog/old"
@@ -637,8 +618,8 @@ async def test_article_cursor_survives_restart_and_every_edit(tmp_path, upstream
     path = tmp_path / "articles.db"
 
     def open_server():
-        return create_server(
-            path, feed_types=web_feed_types(origins=[ORIGIN]), scheduler="local"
+        return build_server(
+            path, types=site_check_types(sites=[ORIGIN]), scheduler="local"
         )
 
     upstream.extend(
@@ -651,16 +632,16 @@ async def test_article_cursor_survives_restart_and_every_edit(tmp_path, upstream
     for i in range(3):
         server = open_server()
         if i == 0:
-            await server.create_feed("posts", type="articles", config={"url": URL})
+            await server.create_monitor("posts", type="articles", config={"url": URL})
         elif i == 1:
-            await server.update_feed("posts", config={"every": "30m"})
+            await server.update_monitor("posts", config={"every": "30m"})
         async with asyncio.timeout(5), Client(server):
             while True:
-                check_status = (await server.get_feed("posts")).check
+                check_status = (await server.get_monitor("posts")).check
                 if check_status and check_status.status == "ok":
                     break
                 await asyncio.sleep(0.01)
-            history = await server.list_events("posts")
+            history = await server.list_events("web-monitors", "posts")
             assert len(history.events) == min(i, 1)
             if i:
                 assert history.events[0].data.type == "article.published"
@@ -768,7 +749,7 @@ async def test_decision_links_keep_their_place_after_a_failure(upstream, decider
     upstream.append(listing("one"))
     first = await feed.read(None)
     upstream.extend([listing("one", "two"), "broken-model"])
-    with pytest.raises(FeedError, match="decision model failed") as error:
+    with pytest.raises(MonitorError, match="decision model failed") as error:
         await feed.read(first.cursor)
     assert "secret" not in str(error.value)
     upstream.extend([listing("one", "two"), "fastmcp"])
@@ -783,7 +764,7 @@ async def test_decision_links_keep_their_place_after_a_failure(upstream, decider
     assert (len(some.events), len(rest.events)) == (5, 2)
 
     upstream.append("<div id=app></div>")
-    with pytest.raises(FeedError, match="JavaScript"):
+    with pytest.raises(MonitorError, match="JavaScript"):
         await feed.read(rest.cursor)
 
 
@@ -832,7 +813,7 @@ async def test_decision_never_follows_a_redirect(upstream, decider):
     upstream.extend([301, 302, 307, 308])
     monitor = check("decision", ai=ai, question="Is it?")
     for _ in range(4):
-        with pytest.raises(FeedError, match="redirects"):
+        with pytest.raises(MonitorError, match="redirects"):
             await monitor.read(None)
     # A post that redirects is judged by its title. The redirect isn't opened.
     links = check("decision", ai=ai, url=BLOG, links="/blog/", question="FastMCP?")
@@ -901,8 +882,8 @@ def test_a_live_client_cannot_reach_scheduled_checks(tmp_path, decider):
     monitors = WebMonitors(ai=ai)
     server = Croncierge(tmp_path / "broker.db", amenities=[monitors])
     config = {"url": URL, "question": "Is it?"}
-    with pytest.raises(ValueError, match="feed_module"):
-        asyncio.run(server.create_feed("check", type="decision", config=config))
+    with pytest.raises(ValueError, match="module"):
+        asyncio.run(server.create_monitor("check", type="decision", config=config))
 
 
 async def test_decision_reads_a_long_page_to_the_end(upstream, decider):
@@ -915,7 +896,7 @@ async def test_decision_reads_a_long_page_to_the_end(upstream, decider):
     assert asked[0].endswith("fastmcp") and len(asked[0]) > 35_000
 
     upstream.extend(["<script>app()</script>", " " * (2 * 1024 * 1024 + 1)])
-    with pytest.raises(FeedError, match="no text"):
+    with pytest.raises(MonitorError, match="no text"):
         await monitor.read(None)
-    with pytest.raises(FeedError, match="larger than 2,048 KiB"):
+    with pytest.raises(MonitorError, match="larger than 2,048 KiB"):
         await monitor.read(None)

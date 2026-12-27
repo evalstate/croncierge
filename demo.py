@@ -34,7 +34,7 @@ from starlette.responses import (
 )
 from starlette.routing import Route
 
-from examples.viewer_feeds import Watches
+from examples.viewer_monitors import Watches
 from examples.worker import Conflict, Worker, connected
 
 logger = logging.getLogger(__name__)
@@ -161,7 +161,7 @@ class Desk:
                             k: s.model_dump(mode="json")
                             for k, s in self.worker.active.items()
                         },
-                        "feeds": self.watches.snapshot(),
+                        "monitors": self.watches.snapshot(),
                         "forms": self.watches.forms,
                         "external": self.watches.external,
                         "interval": self.worker.ping_seconds,
@@ -204,10 +204,10 @@ class Desk:
                 return Response(status_code=400)
         try:
             async with self.worker.lock:
-                if request.url.path == "/feeds/status" and data is not None:
+                if request.url.path == "/monitors/status" and data is not None:
                     await self.watches.refresh(data)
                     return Response(status_code=204)
-                if request.url.path == "/feeds" and data is not None:
+                if request.url.path == "/monitors" and data is not None:
                     try:
                         if request.method == "POST":
                             return JSONResponse(
@@ -276,7 +276,7 @@ async def viewer(desk):
     desk.watches = Watches(
         desk.worker, external=bool(desk.args.url), notify=desk.notify
     )
-    if not desk.args.no_catalog:
+    if not desk.args.no_monitors:
         await desk.watches.discover()
     docs = EXAMPLES.parent / "docs"
     assets = {
@@ -321,8 +321,8 @@ async def viewer(desk):
             *(Route(path, asset) for path in assets),
             Route("/trace", desk.stream),
             Route("/call", desk.command, methods=["POST", "PATCH", "DELETE"]),
-            Route("/feeds/status", desk.command, methods=["POST"]),
-            Route("/feeds", desk.command, methods=["POST", "DELETE"]),
+            Route("/monitors/status", desk.command, methods=["POST"]),
+            Route("/monitors", desk.command, methods=["POST", "DELETE"]),
             Route("/schedules", desk.command, methods=["POST"]),
         ],
     )
@@ -371,9 +371,9 @@ async def main():
         help="Local receipt directory.",
     )
     parser.add_argument(
-        "--no-catalog",
+        "--no-monitors",
         action="store_true",
-        help="Hide public feed creation in this demo.",
+        help="Hide public monitor creation in this demo.",
     )
     args = parser.parse_args()
     if not 2 <= args.delay <= 120 or len(args.note) > 240:
@@ -403,7 +403,11 @@ async def main():
                         [
                             "-m",
                             "croncierge.cli",
-                            *(["--no-catalog"] if args.no_catalog else []),
+                            *(
+                                ["--disable", "web-monitors"]
+                                if args.no_monitors
+                                else []
+                            ),
                             "--db",
                             str(Path(tmp) / "agenda.db"),
                             "--port",

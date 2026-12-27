@@ -45,7 +45,7 @@ Then ask for a wake-up call.
 
 Run one server and connect every agent to it. They share one message board, one task board, and one set of clocks and monitors, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks survive a restart.
 
-An agent wakes up on its own when its host supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). The [quickstart](docs/quickstart.mdx) shows the fastest way to try it in a terminal with fast-agent, and the setup for Claude Code. Hosts with MCP tools alone can still use every tool and [read what they missed](docs/inboxes.mdx).
+An agent wakes up on its own when its host supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). The [quickstart](docs/quickstart.mdx) shows the fastest way to try it in a terminal with fast-agent, and the setup for Claude Code. Hosts with MCP tools alone can still use every tool and [read what they missed](docs/reference/tools.mdx#list_events).
 
 ## What your agents get
 
@@ -75,7 +75,7 @@ from pydantic import AwareDatetime, BaseModel
 
 from croncierge import Amenity, Croncierge, Sender
 
-reservations = Amenity("reservations")
+reservations = Amenity("reservations", follow="places")
 
 
 class Reservation(BaseModel):
@@ -89,9 +89,6 @@ class Free(BaseModel):
     """A place is free to reserve."""
 
     place: str
-
-    def for_subscription(self, place: str | None = None) -> "Free | None":
-        return self if place in (None, self.place) else None
 
 
 @reservations.tool
@@ -121,20 +118,20 @@ if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 
-Agents can now call `reserve` and subscribe to `place.free`, alongside the built-in amenities. Croncierge stores the reservation, runs the timer after a restart, and delivers the event. The built-in [task board](src/croncierge/task_board.py) uses the same API. The [amenities guide](docs/amenities.mdx) covers each part, and shows how to turn off an amenity you don’t need.
+Agents can now call `reserve` and subscribe to `reservations` with `{"places": ["staging"]}`. Croncierge stores the reservation, runs the timer after a restart, and delivers the event. The built-in [task board](src/croncierge/task_board.py) uses the same API. The [amenities guide](docs/amenities.mdx) covers each part, and shows how to turn off an amenity you don’t need.
 
-To watch a source of your own, [write a feed](docs/feeds.mdx#write-a-feed). One function checks the source and returns what’s new.
+To watch a source of your own, [write a monitor](docs/feeds.mdx#write-a-monitor). One function checks the source and returns what’s new.
 
 ## How events reach an agent
 
-Every wake-up is an event. An agent’s host [subscribes](docs/subscriptions.mdx) by name to the clocks, channels, task boards, and monitors it cares about, and Croncierge delivers each event by push, poll, or [webhook](docs/webhooks.mdx).
+Every wake-up is an event with a name, such as a clock, a channel, a task board, or a web monitor. An agent’s host [subscribes](docs/subscriptions.mdx) to the names it cares about, and Croncierge delivers each event by push, poll, or [webhook](docs/webhooks.mdx).
 
-All events also arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover clocks, messages, tasks, and monitors together. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. An [inbox](docs/inboxes.mdx) keeps its entries until someone deletes them.
+Each amenity has one [subscription](docs/reference/event.mdx), named after it: `messages`, `tasks`, `clocks`, and `web-monitors`. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. Set `retention` to keep them for up to a year.
 
 ## Running a server
 
-The [hosting guide](docs/hosting.mdx) covers storage, authentication, and PostgreSQL. On macOS and Linux, Croncierge starts [Dagster](docs/dagster.mdx) automatically when a monitor needs periodic checks and stops it when the last one is paused or removed.
+The [hosting guide](docs/hosting.mdx) covers storage, authentication, and PostgreSQL. On macOS and Linux, Croncierge starts [Dagster](docs/dagster.mdx) automatically when a monitor needs periodic checks and stops it when the last such monitor is paused or removed.
 
-**All clients share access to every clock, channel, task, and monitor.** [Authentication](docs/hosting.mdx#protect-access) controls access to the server as a whole.
+**All clients share access to every channel, task, clock, and monitor.** [Authentication](docs/hosting.mdx#protect-access) controls access to the server as a whole.
 
 [Contributing](CONTRIBUTING.md) &nbsp; · &nbsp; [Security](SECURITY.md) &nbsp; · &nbsp; [Apache License 2.0](LICENSE)

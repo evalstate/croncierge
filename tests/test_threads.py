@@ -6,16 +6,15 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
-from fastmcp_events import EventsClientExtension, poll_events_mcp
+from fastmcp_events import EventsClientExtension, list_events, poll_events_mcp
 from mcp.shared.exceptions import MCPError
+from support import build_server
 from test_postgres import dsn  # noqa: F401
 
 from croncierge import (
-    FEED_EVENT,
-    MESSAGE_EVENT,
+    Channel,
     Clocks,
     Croncierge,
-    Feed,
     PostgresStore,
     SQLiteStore,
     Tasks,
@@ -28,7 +27,9 @@ NOW = datetime(2026, 12, 22, 16, 2, tzinfo=UTC)
 
 @pytest.fixture
 async def client(tmp_path):
-    server = Croncierge(tmp_path / "broker.db", catalog=False, scheduler="local")
+    server = build_server(
+        tmp_path / "broker.db", off=["web-monitors"], scheduler="local"
+    )
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         yield client
 
@@ -50,7 +51,7 @@ class Listener:
 
     async def read(self):
         batch = await poll_events_mcp(
-            self.client, FEED_EVENT, self.filters, cursor=self.cursor
+            self.client, "messages", self.filters, cursor=self.cursor
         )
         self.cursor = batch.cursor
         return [event.data["payload"]["message"] for event in batch.events]
@@ -73,7 +74,7 @@ async def test_first_post_creates_a_channel_that_keeps_messages_for_a_month(clie
     again = await call(client, "post", channel="builds", message="Green", from_="ci")
     assert first["channel_created"] is True
     assert "channel_created" not in again
-    channel = await call(client, "get_feed", name="builds")
+    channel = await call(client, "update_channel", name="builds", paused=False)
     assert (channel["type"], channel["retention"]) == ("channel", "30d")
 
 
@@ -83,8 +84,8 @@ async def test_replies_wake_the_people_in_a_thread(client):
         alice={"agent": "alice"},
         bob={"agent": "bob"},
         carol={"agent": "carol"},
-        follower={"agent": "dave", "feeds": ["builds"]},
-        channel={"feeds": ["builds"]},
+        follower={"agent": "dave", "channels": ["builds"]},
+        channel={"agent": "listener", "channels": ["builds"], "all": True},
     )
 
     async def reply(to_message, message, from_, **options):
@@ -146,14 +147,12 @@ async def test_replies_wake_the_people_in_a_thread(client):
 async def test_thread_subscription_follows_only_that_thread(client):
     ours = await call(client, "post", channel="builds", message="Ours", from_="alice")
     other = await call(client, "post", channel="builds", message="Other", from_="eve")
-    await call(client, "create_aggregate", name="digest", sources=["builds"])
-    thread = {"threads": [ours["event_id"]]}
+    thread = {"agent": "listener", "threads": [ours["event_id"]]}
     opened = await listeners(
         client,
         thread=thread,
         bob={**thread, "agent": "bob"},
-        copies={**thread, "feeds": ["digest"]},
-        elsewhere={**thread, "feeds": ["deploys"]},
+        both={**thread, "channels": ["deploys"]},
     )
     for message in (ours, other):
         await call(
@@ -171,11 +170,12 @@ async def test_thread_subscription_follows_only_that_thread(client):
         from_="alice",
         to=["carol"],
     )
+    await call(client, "post", channel="deploys", message="Shipped", from_="eve")
     # Following a thread by name includes messages for others, but never your own.
     assert await heard(opened) == {
         "thread": ["Re Ours", "For carol"],
+        "both": ["Re Ours", "For carol", "Shipped"],
         "bob": ["For carol"],
-        "copies": ["Re Ours", "For carol"],
     }
 
 
@@ -231,10 +231,10 @@ async def test_anyone_can_read_a_channel_with_replies_under_each_message(client)
 
 async def test_read_channel_covers_only_channels(client):
     await call(client, "create_channel", name="builds")
-    await call(client, "create_aggregate", name="digest", sources=["builds"])
+    await call(client, "create_clock", name="digest", when="in 1h")
     empty = await call(client, "read_channel", channel="builds")
     assert empty["threads"] == []
-    with pytest.raises(ToolError, match="list_events"):
+    with pytest.raises(ToolError, match="No channel is named"):
         await call(client, "read_channel", channel="digest")
     with pytest.raises(ToolError, match="cursor"):
         await call(client, "read_channel", channel="builds", since="elsewhere:1")
@@ -244,7 +244,9 @@ async def test_replies_stay_readable_after_their_message_is_deleted(client):
     first = await call(client, "post", channel="builds", message="First", from_="a")
     thread = first["event_id"]
     await call(client, "reply", message_id=thread, message="One", from_="b")
-    await call(client, "delete_event", feed="builds", event_id=thread)
+    await call(
+        client, "delete_event", amenity="messages", name="builds", event_id=thread
+    )
     [left] = (await call(client, "read_channel", channel="builds"))["threads"]
     assert (left["thread"], left["message"], left["reply_count"]) == (thread, None, 1)
 
@@ -341,21 +343,15 @@ async def test_an_empty_board_can_be_read(client):
 @pytest.mark.parametrize("filters", [{"threads": []}, {"threads": ["x"], "all": True}])
 async def test_thread_filter_rejects_empty_or_contradictory_arguments(client, filters):
     with pytest.raises(MCPError):
-        await poll_events_mcp(client, FEED_EVENT, filters)
+        await poll_events_mcp(client, "messages", filters)
 
 
 async def test_reply_explains_why_an_event_has_no_thread(client):
     await call(client, "create_channel", name="builds")
-    await call(client, "create_aggregate", name="digest", sources=["builds"])
     original = await call(client, "post", channel="builds", message="Hi", from_="ci")
-    [copy] = (await call(client, "list_events", feed="digest"))["events"]
-    with pytest.raises(ToolError, match=original["event_id"]):
-        await call(
-            client, "reply", message_id=copy["event_id"], message="Re", from_="bob"
-        )
     with pytest.raises(ToolError, match="not found"):
         await call(client, "reply", message_id="missing", message="Re", from_="bob")
-    await call(client, "update_feed", name="builds", paused=True)
+    await call(client, "update_channel", name="builds", paused=True)
     with pytest.raises(ToolError, match="paused"):
         await call(
             client, "reply", message_id=original["event_id"], message="Re", from_="bob"
@@ -384,7 +380,7 @@ def store(request, tmp_path, monkeypatch):
 
 
 def open_board(store):
-    server = Croncierge(store=store, catalog=False, scheduler="local")
+    server = build_server(store=store, off=["web-monitors"], scheduler="local")
     board = server._broker.board
     assert board is not None
     return board
@@ -492,47 +488,23 @@ def test_messages_saved_without_the_board_can_be_answered(store):
     assert [post.message_id for post in thread] == [question.event_id, answer.event_id]
 
 
-async def test_turned_off_channels_still_carry_messages(tmp_path):
-    channel = Feed("builds")
-    server = Croncierge(
-        tmp_path / "broker.db",
-        feeds=[channel],
-        scheduler="local",
-        amenities=[Clocks(), Tasks()],
-    )
+async def test_turning_messages_off_removes_its_subscription(tmp_path):
+    channel = Channel("builds")
+    path = tmp_path / "broker.db"
+    build_server(path, items=[channel])
+    server = Croncierge(path, scheduler="local", amenities=[Clocks(), Tasks()])
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         tools = {tool.name for tool in await client.list_tools()}
         assert not tools & {"post", "reply", "read_board"}
         assert "read_board" not in (server.instructions or "")
-        opened = await listeners(client, all={"feeds": ["builds"]})
+        assert "messages" not in {event.name for event in await list_events(client)}
+        channel = await server.get_channel("builds")
         event = await channel.publish("Green")
-        assert await heard(opened) == {"all": ["Green"]}
+        assert (await channel.list_events()).events == [event]
         with pytest.raises(ValueError, match="messages amenity"):
             await channel.publish("Again", in_reply_to=event.event_id)
         with pytest.raises(RuntimeError, match="turned off"):
             await server.post("builds", "Hi", from_="ci")
-
-
-async def test_messages_can_be_followed_by_their_own_event_type(client):
-    cursors = {}
-    filters = {"mine": {"agent": "bob"}, "every": {}}
-    for name, options in filters.items():
-        batch = await poll_events_mcp(client, MESSAGE_EVENT, options)
-        cursors[name] = batch.cursor
-    sent = await call(
-        client, "post", channel="a", message="For bob", from_="al", to=["bob"]
-    )
-    await call(client, "post", channel="a", message="For all", from_="bob")
-
-    async def read(name, **options):
-        batch = await poll_events_mcp(
-            client, MESSAGE_EVENT, filters[name] | options, cursor=cursors[name]
-        )
-        return [event.data["message"] for event in batch.events]
-
-    assert await read("mine") == ["For bob"]
-    assert await read("every") == ["For bob", "For all"]
-    assert await read("every", thread=sent["event_id"]) == ["For bob"]
 
 
 async def test_an_agent_catches_up_on_what_it_has_not_read(client):
@@ -582,7 +554,7 @@ async def test_an_agent_catches_up_on_what_it_has_not_read(client):
 async def test_the_sender_can_edit_a_message(client):
     sent = await call(client, "post", channel="a", message="Teh plan", from_="ann")
     await call(client, "post", channel="a", message="Later", from_="ann")
-    opened = await listeners(client, everyone={"all": True})
+    opened = await listeners(client, all={"agent": "zoe", "all": True})
     edit = {"message_id": sent["event_id"], "message": "The plan"}
     with pytest.raises(ToolError, match="Only ann"):
         await call(client, "edit_message", **edit, from_="bob")
@@ -594,7 +566,9 @@ async def test_the_sender_can_edit_a_message(client):
     assert [t["message"]["message"] for t in page["threads"]] == ["Later", "The plan"]
     assert "edited_at" not in page["threads"][0]["message"]
     assert await heard(opened) == {}
-    await call(client, "delete_event", feed="a", event_id=sent["event_id"])
+    await call(
+        client, "delete_event", amenity="messages", name="a", event_id=sent["event_id"]
+    )
     with pytest.raises(ToolError, match="not found"):
         await call(client, "edit_message", **edit, from_="ann")
 
@@ -602,7 +576,7 @@ async def test_the_sender_can_edit_a_message(client):
 async def test_agents_label_messages_and_find_them_again(client):
     sent = await call(client, "post", channel="a", message="Review?", from_="ann")
     await call(client, "post", channel="a", message="Other", from_="ann")
-    opened = await listeners(client, everyone={"all": True})
+    opened = await listeners(client, all={"agent": "zoe", "all": True})
     target = {"message_id": sent["event_id"]}
 
     async def label(from_, **changes):

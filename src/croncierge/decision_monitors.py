@@ -17,11 +17,11 @@ import httpx2
 from pydantic import BaseModel, Field, model_validator
 
 from ._ai import bind, with_default
-from ._http import PublicFeed
+from ._http import PublicMonitor
 from .catalog import interval_seconds
-from .definitions import FeedType
-from .feeds import Batch, Feed, FeedError, NamedEvent
-from .web_feeds import (
+from .definitions import MonitorType
+from .monitors import Batch, Monitor, MonitorError, NamedEvent
+from .site_checks import (
     ConditionChange,
     _fetch,
     _origin,
@@ -173,9 +173,9 @@ def _links(page: str, prefix: str, body: bytes) -> dict[str, str]:
         if len(title) >= len(links.get(url, "")):
             links[url] = title
     if len(links) > _MAX_LINKS:
-        raise FeedError(f"The page has more than {_MAX_LINKS} links under {prefix}.")
+        raise MonitorError(f"The page has more than {_MAX_LINKS} links under {prefix}.")
     if not links:
-        raise FeedError(
+        raise MonitorError(
             f"No links under {prefix} on this page. It may need JavaScript to load them."
         )
     return links
@@ -194,9 +194,9 @@ def _text(mime: str, body: bytes, *, limit: int = 8192, truncate: bool = False) 
     if truncate:
         text = text[:limit]
     if not text:
-        raise FeedError("The page has no text. It may need JavaScript to load it.")
+        raise MonitorError("The page has no text. It may need JavaScript to load it.")
     if len(text) > limit:
-        raise FeedError(
+        raise MonitorError(
             f"The page has {len(text):,} characters of text. The limit is {limit:,}."
         )
     return text
@@ -245,7 +245,7 @@ class _Answered(BaseModel):
 
 
 @dataclass(frozen=True)
-class _Decision(PublicFeed):
+class _Decision(PublicMonitor):
     """Ask about a page when its text changes, and report when the answer does."""
 
     config: DecisionMonitorConfig = field(kw_only=True)
@@ -264,7 +264,7 @@ class _Decision(PublicFeed):
         try:
             answer = await _answer(self.ai, config, text)
         except Exception:  # noqa: BLE001 - redact provider errors and retry the check
-            raise FeedError("The decision model failed.") from None
+            raise MonitorError("The decision model failed.") from None
         pos.evidence = evidence
         if answer is None or answer == pos.confirmed:
             return Batch(pos.model_dump_json())
@@ -282,7 +282,7 @@ class _Seen(BaseModel):
 
 
 @dataclass(frozen=True)
-class _DecisionLinks(PublicFeed):
+class _DecisionLinks(PublicMonitor):
     """Remember the links on a page and decide once about each new one."""
 
     config: DecisionMonitorConfig = field(kw_only=True)
@@ -294,7 +294,7 @@ class _DecisionLinks(PublicFeed):
             self.config.url, status_only=False, limit=_MAX_HTML
         )
         if mime != "text/html":
-            raise FeedError("Expected an HTML page.")
+            raise MonitorError("Expected an HTML page.")
         links = await asyncio.to_thread(
             _links, self.config.url, self.config.links, body
         )
@@ -336,13 +336,13 @@ class _DecisionLinks(PublicFeed):
         try:
             answer = await _answer(self.ai, self.config, evidence)
         except Exception:  # noqa: BLE001 - redact provider errors and retry the check
-            raise FeedError("The decision model failed.") from None
+            raise MonitorError("The decision model failed.") from None
         return bool(answer)
 
 
 def decision_monitor_type(
     ai: Any = None, *, sites: Iterable[str] | None = None
-) -> FeedType[DecisionMonitorConfig]:
+) -> MonitorType[DecisionMonitorConfig]:
     """Let clients ask a decision model about a page. Each monitor names its own model.
 
     Any public HTTPS page works unless sites lists the origins to allow. Pass a Dagster
@@ -351,7 +351,7 @@ def decision_monitor_type(
     """
     allowed = None if sites is None else origins_of(sites)
 
-    def build(config: DecisionMonitorConfig) -> Feed:
+    def build(config: DecisionMonitorConfig) -> Monitor:
         if allowed is not None and _origin(config.url) not in allowed:
             raise ValueError("This server doesn't allow monitors to read that site.")
         # Following every new link needs no model.
@@ -381,7 +381,7 @@ def decision_monitor_type(
     default = ai.decision_model if ai is not None else None
     if default:
         _decider(ai, default)
-    return FeedType(
+    return MonitorType(
         "decision",
         with_default(DecisionMonitorConfig, default),
         build,

@@ -4,10 +4,10 @@ description: "Follow US forecasts for rain or drizzle today or tomorrow."
 ---
 
 <Prompt description="Rain in Seattle">
-Use Croncierge’s weather feed to check tomorrow’s forecast for downtown Seattle every hour. If there’s at least a 50% chance of rain, alert me at most once a day. Include the most likely hour.
+Use Croncierge’s weather monitor to check tomorrow’s forecast for downtown Seattle every hour. If there’s at least a 50% chance of rain, alert me at most once a day. Include the most likely hour.
 </Prompt>
 
-Send this to an agent [connected to Croncierge](/quickstart#connect-your-own-agent). Choose a US location covered by the National Weather Service (NWS). Use a public place such as a city center. Croncierge saves the coordinates in the feed settings, where other clients of the same server can see them, and sends them to the NWS.
+Send this to an agent [connected to Croncierge](/quickstart#connect-your-own-agent). Choose a US location covered by the National Weather Service (NWS). Use a public place such as a city center. Croncierge saves the coordinates in the monitor settings, where other clients of the same server can see them, and sends them to the NWS.
 
 ## When you’ll hear from Croncierge
 
@@ -19,22 +19,22 @@ The alert includes the local hour when rain is most likely, the percentage, and 
 
 ## Try it in the viewer
 
-In the [event viewer](/inspect#add-a-feed), choose **Add feed** and **Weather (US)**. Name the feed `seattle-rain`. Enter `47.61` for **Latitude** and `-122.33` for **Longitude** to use central Seattle. Leave the defaults and choose **Create feed**.
+In the [event viewer](/inspect#add-a-monitor), choose **Add monitor** and **Weather (US)**. Name the monitor `seattle-rain`. Enter `47.61` for **Latitude** and `-122.33` for **Longitude** to use central Seattle. Leave the defaults and choose **Create monitor**.
 
-Look for **Listening** and a **Checked** time. Together they tell you the viewer is subscribed and Croncierge has read the forecast. Select the time to [refresh the status](/inspect#check-a-feed). An incomplete forecast or a location outside NWS coverage can cause **Retrying**.
+Look for **Listening** and a **Checked** time. Together they tell you the viewer is subscribed and Croncierge has read the forecast. Select the time to [refresh the status](/inspect#check-a-monitor). An incomplete forecast or a location outside NWS coverage can cause **Retrying**.
 
 You can also choose **today** to check from the current hour through the end of the local day. **Rain chance (%)** accepts a whole number from 1 to 100.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the feed so you can receive a forecast that already qualifies.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor so you can receive a forecast that already qualifies.
 
-  ```json feed.event
-  {"feeds": ["seattle-rain"]}
+  ```json web-monitors
+  {"monitors": ["seattle-rain"]}
   ```
 
-  Once the subscription is active, call [`create_weather_feed`](/reference/tools#create_weather_feed) with numeric coordinates. The feed accepts `today` or `tomorrow` for `day`.
+  Once the subscription is active, call [`create_weather_monitor`](/reference/tools#create_weather_monitor) with numeric coordinates. The monitor accepts `today` or `tomorrow` for `day`.
 
-  ```json create_weather_feed
+  ```json create_weather_monitor
   {
     "name": "seattle-rain",
     "latitude": 47.61,

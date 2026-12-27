@@ -11,8 +11,8 @@ import httpx2
 import pytest
 from fastmcp import Client
 
-from croncierge import Batch, Croncierge, Feed, SQLiteStore, _components, _producers
-from croncierge._components import FeedComponent, definitions, snapshot
+from croncierge import Batch, Croncierge, Monitor, SQLiteStore, _components, _producers
+from croncierge._components import MonitorComponent, definitions, snapshot
 from croncierge._producers import worker_store
 from croncierge._registrations import Registration
 from croncierge.definitions import Definition
@@ -65,7 +65,7 @@ def registration(store, feed):
 )
 def test_interval_has_exactly_one_running_trigger(seconds, cron):
     reg = Registration(id="a", revision=0, name="pkg", every=seconds)
-    component = FeedComponent(reg)
+    component = MonitorComponent(reg)
     assert isinstance(component, dg.Component)
     defs = component.build_defs()
     dg.Definitions.validate_loadable(defs)
@@ -122,7 +122,7 @@ def test_manifest_is_minimal_and_multi_feed_names_are_unique(store):
 def test_elapsed_three_days_crosses_month_and_survives_restart(store):
     feed = add(store, every="3d")
     reg = registration(store, feed)
-    component = FeedComponent(reg)
+    component = MonitorComponent(reg)
     assert store.record(
         feed, {}, previous=None, position="baseline", now=NOW, poll_retry_after=0
     )
@@ -134,7 +134,7 @@ def test_elapsed_three_days_crosses_month_and_survives_restart(store):
 
 def test_schedule_uses_utc_slots_and_preserves_source_backoff(store):
     feed = add(store)
-    component = FeedComponent(registration(store, feed))
+    component = MonitorComponent(registration(store, feed))
     start = NOW.replace(minute=10, second=20)
     assert store.record(
         feed, {}, previous=None, position="1", now=start, poll_retry_after=0
@@ -174,7 +174,7 @@ def test_initial_read_only_once_and_retry_is_redacted(store, monkeypatch, caplog
             headers={"Retry-After": "3600"},
         ).raise_for_status()
 
-    monkeypatch.setattr(Feed, "read", read)
+    monkeypatch.setattr(Monitor, "read", read)
     assert job.execute_in_process().success
     with (
         dg.DagsterInstance.ephemeral() as instance,
@@ -220,12 +220,12 @@ async def test_in_flight_and_queued_jobs_cannot_overwrite_later_edits(
         assert await asyncio.to_thread(release.wait, 10)
         return Batch("old")
 
-    monkeypatch.setattr(Feed, "read", read)
+    monkeypatch.setattr(Monitor, "read", read)
     pending = asyncio.create_task(asyncio.to_thread(job.execute_in_process))
     try:
         assert await asyncio.to_thread(started.wait, 8)
         # An overlapping manual run must neither start another read nor fail.
-        await asyncio.to_thread(FeedComponent(reg)._execute)
+        await asyncio.to_thread(MonitorComponent(reg)._execute)
         assert calls == [None]
         if change in {"delete", "replace"}:
             store.delete(feed.name)
@@ -236,9 +236,9 @@ async def test_in_flight_and_queued_jobs_cannot_overwrite_later_edits(
         else:
             server = Croncierge(store=store, scheduler="dagster")
             if change == "pause":
-                await server.update_feed(feed.name, paused=True)
+                await server.update_monitor(feed.name, paused=True)
             else:
-                await server.update_feed(feed.name, config={"every": "30m"})
+                await server.update_monitor(feed.name, config={"every": "30m"})
                 store.schedule_polls([(store.get(feed.name), 1800)])
     finally:
         release.set()
@@ -259,15 +259,15 @@ async def test_mcp_preview_clocks_and_topics_never_activate_dagster(tmp_path):
     server = Croncierge(path)
     async with Client(server) as client:
         await client.call_tool(
-            "create_pypi_feed",
+            "create_pypi_monitor",
             {"name": "preview", "package": "fastmcp", "preview": True},
         )
         await client.call_tool("create_clock", {"name": "timer", "when": "every 5m"})
-        await client.call_tool("create_channel", {"name": "review", "inbox": True})
+        await client.call_tool("create_channel", {"name": "review"})
         await client.call_tool(
             "post", {"from": "ci", "channel": "review", "message": "ready"}
         )
-        assert len((await server.list_events("review")).events) == 1
+        assert len((await server.list_events("messages", "review")).events) == 1
     assert not SQLiteStore(path).registered_polls()
     assert not path.with_name("server.db.dagster").exists()
 

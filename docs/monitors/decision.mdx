@@ -5,7 +5,7 @@ description: "A model evaluates the pages you choose. Ask a question and get an 
 
 A decision monitor uses a model to evaluate information you point it to. It watches a page you choose and asks a decision model a yes-or-no question about the text, which costs less than running an agent. If you don’t know which page to watch, use an [agent monitor](/monitors/agent), where an agent collects the information.
 
-To follow incident updates, use a [service incident feed](/catalog/incidents). For a specific field, try a [JSON check](/catalog/web#compare-a-json-field). Both work without a model.
+To follow incident updates, use a [service incident monitor](/catalog/incidents). For a specific field, try a [JSON check](/catalog/web#compare-a-json-field). Both work without a model.
 
 If the answer depends on how you interpret the text, your operator can enable either of these previews. You can [point a model at one page](#follow-an-answer) or [let it choose which approved pages to read](#ask-about-approved-pages).
 
@@ -20,10 +20,10 @@ Croncierge reads the page you specify. It asks a decision model about the text o
 If the model finds an active incident on the first check, you’ll get an alert with the page link. Otherwise, the monitor waits for a “yes.” You’ll hear again when the incident clears. An uncertain answer leaves the last definite answer in place.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the monitor.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor.
 
-  ```json feed.event
-  {"feeds": ["npm-publishing"]}
+  ```json web-monitors
+  {"monitors": ["npm-publishing"]}
   ```
 
   Call [`create_decision_monitor`](/reference/tools#create_decision_monitor) with a question the page can answer on its own.
@@ -51,13 +51,13 @@ Use Croncierge’s decision monitor to watch `https://www.prefect.io/blog` every
 
 With `links`, the monitor remembers which links it has seen on the page. The first check records the existing posts quietly. After that, Croncierge opens each new post once, asks the decision model your question, and tells you about the ones that answer “yes.” A check with no new posts makes no model calls. Leave out the question and model to hear about every new link.
 
-If the site publishes an RSS feed or sitemap and you want every post, an [article feed](/catalog/articles) does that without a model.
+If the site publishes an RSS feed or sitemap and you want every post, an [article monitor](/catalog/articles) does that without a model.
 
 <Accordion title="MCP request and subscription">
   Subscribe to the monitor by name.
 
-  ```json feed.event
-  {"feeds": ["prefect-fastmcp"]}
+  ```json web-monitors
+  {"monitors": ["prefect-fastmcp"]}
   ```
 
   Then call [`create_decision_monitor`](/reference/tools#create_decision_monitor) with the path that posts have in common.
@@ -81,25 +81,25 @@ If the site publishes an RSS feed or sitemap and you want every post, an [articl
 ## Ask about approved pages
 
 <Prompt description="Publishing with provenance">
-Use Croncierge’s prompt feed to check hourly for active npm incidents affecting package publishing with provenance. Tell me when an incident starts or clears and include the source link.
+Use Croncierge’s prompt monitor to check hourly for active npm incidents affecting package publishing with provenance. Tell me when an incident starts or clears and include the source link.
 </Prompt>
 
 On December 11, 2026, npm [resolved a publishing delay](https://status.npmjs.org/incidents/mt54q6hdbt5g). The words “publish with provenance” remained on the [status page](https://status.npmjs.org/) for days afterward. Asking about **active** incidents helps distinguish current problems from past ones.
 
-With a `prompt` feed, a model chooses which approved pages to read and can request a second page before answering. It can’t search the web or open arbitrary links. Each check uses the model, even when the pages haven’t changed, and can incur charges.
+With a `prompt` monitor, a model chooses which approved pages to read and can request a second page before answering. It can’t search the web or open arbitrary links. Each check uses the model, even when the pages haven’t changed, and can incur charges.
 
 You’ll get the first “yes” and a link to the cited page, even if the incident was already active. The model must quote a page it read during that check. Croncierge verifies that the quote appears in the text. Check the source before acting because the model can still misinterpret it.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the monitor.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor.
 
-  ```json feed.event
-  {"feeds": ["npm-provenance"]}
+  ```json web-monitors
+  {"monitors": ["npm-provenance"]}
   ```
 
-  Your operator must have approved npm’s status page. The [`create_prompt_feed`](/reference/tools#more-feed-tools) tool lists the approved page IDs. Pass a question and an optional check interval. The default interval is one hour. Set `model` to use something other than the operator’s default.
+  Your operator must have approved npm’s status page. The [`create_prompt_monitor`](/reference/tools#more-monitor-tools) tool lists the approved page IDs. Pass a question and an optional check interval. The default interval is one hour. Set `model` to use something other than the operator’s default.
 
-  ```json create_prompt_feed
+  ```json create_prompt_monitor
   {
     "name": "npm-provenance",
     "question": "Does npm report an active incident affecting package publishing with provenance?",
@@ -109,7 +109,7 @@ You’ll get the first “yes” and a link to the cited page, even if the incid
 
   The first supported “yes” sends `prompt.matched`. Repeated answers and an initial “no” stay quiet. A change from “yes” to “no” sends `prompt.cleared`. The payload contains `matched` and the cited URL in `source`. The quote stays out of the callback.
 
-  An unknown answer leaves the last supported answer in place. A missing or unmatched quote fails the check. Use [`get_feed`](/reference/tools#get_feed) to check for retries.
+  An unknown answer leaves the last supported answer in place. A missing or unmatched quote fails the check. Use [`get_monitor`](/reference/tools#get_monitor) to check for retries.
 </Accordion>
 
 ## Enable decision monitors
@@ -127,25 +127,25 @@ A monitor with a question names its own `model`. You can change it later without
 
 Two more settings go to Dagster AI’s `ai.decide`. Use `instructions` to explain what counts as a yes. Raise or lower `threshold`, from 0.5 to 1, to set how sure the model must be. The default is 0.9, and anything less is uncertain.
 
-To set a default model or limit the choice, pass a Dagster AI client to `croncierge.decision_monitors.decision_monitor_type` in a [feed module](/feeds#load-a-feed-module), with `decision_model` and `allowed_models`.
+To set a default model or limit the choice, pass a Dagster AI client to `croncierge.decision_monitors.decision_monitor_type` in a [monitor module](/feeds#load-a-monitor-module), with `decision_model` and `allowed_models`.
 
-## Enable the prompt feed in Python
+## Enable the prompt monitor in Python
 
 Run this example from the root of a current [Croncierge checkout](https://github.com/jlowin/croncierge). The command uses [uv](https://docs.astral.sh/uv/getting-started/installation/) to load the local source with Python 3.12 and [Dagster AI 0.1.0](https://pypi.org/project/dagster-ai/0.1.0/). Croncierge `0.1.0a1` on PyPI uses an older prompt API and can’t run the multi-turn example with this version of Dagster AI.
 
-The tests use [an offline decision adapter](https://github.com/jlowin/croncierge/blob/main/tests/test_web_feeds.py) and [a local model fixture](https://github.com/jlowin/croncierge/blob/main/tests/test_prompts.py). They don’t verify live inference providers.
+The tests use [an offline decision adapter](https://github.com/jlowin/croncierge/blob/main/tests/test_site_checks.py) and [a local model fixture](https://github.com/jlowin/croncierge/blob/main/tests/test_prompts.py). They don’t verify live inference providers.
 
-The example exports `feed_types` from a trusted Python file. When a client creates a monitor, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--feed-env`. For [external workers](/dagster#connect-data-sources), install the module and configure the key there too.
+The example exports `monitor_types` from a trusted Python file. When a client creates a monitor, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--monitor-env`. For [external workers](/dagster#connect-data-sources), install the module and configure the key there too.
 
 External inference requires `allow_external=True` and can send the question and extracted page text to the provider. Only enable it if you can share those inputs and pay for checks started by any client of this server.
 
 <Accordion title="Approved pages with a multi-turn prompt">
-  Give `prompt_feed_type` one to eight exact public HTTPS URLs and a dedicated Dagster AI generator without fallbacks. Save this example as `prompt_server.py` and set `OPENAI_API_KEY`. Replace the illustrative model name with one your provider supports for tool calls and structured output.
+  Give `prompt_monitor_type` one to eight exact public HTTPS URLs and a dedicated Dagster AI generator without fallbacks. Save this example as `prompt_server.py` and set `OPENAI_API_KEY`. Replace the illustrative model name with one your provider supports for tool calls and structured output.
 
   ```python prompt_server.py
   from dagster_ai import AI
 
-  from croncierge.prompts import prompt_feed_type
+  from croncierge.prompts import prompt_monitor_type
 
   ai = AI(
       generator="openai:gpt-4o",
@@ -154,18 +154,18 @@ External inference requires `allow_external=True` and can send the question and 
       output_tokens=1024,
   )
   pages = {"npm": "https://status.npmjs.org/"}
-  feed_types = [prompt_feed_type(ai, pages=pages)]
+  monitor_types = [prompt_monitor_type(ai, pages=pages)]
   ```
 
   ```bash
   uv run --no-project --python 3.12 --with-editable . \
-    croncierge --db prompts.db --feed-module ./prompt_server.py \
-    --feed-env OPENAI_API_KEY
+    croncierge --db prompts.db --monitor-module ./prompt_server.py \
+    --monitor-env OPENAI_API_KEY
   ```
 
-  Look for `create_prompt_feed` and try the [provenance check](#ask-about-approved-pages). Each check calls `decision.prompt` with one read-only tool. It allows up to three model turns and two page reads. Set a timeout of at most 30 seconds per check and an output limit of at most 4,096 tokens per model request. Use provider spending controls to cap total costs.
+  Look for `create_prompt_monitor` and try the [provenance check](#ask-about-approved-pages). Each check calls `decision.prompt` with one read-only tool. It allows up to three model turns and two page reads. Set a timeout of at most 30 seconds per check and an output limit of at most 4,096 tokens per model request. Use provider spending controls to cap total costs.
 </Accordion>
 
 ## Choose the page
 
-The [web origin rules](/catalog/web#allow-a-site) apply. Use an uncompressed HTTP 200 response with UTF-8 HTML or plain text, up to 256 KiB. Croncierge skips scripts and styles, collapses whitespace, and accepts 1–8,192 characters of extracted text. It runs no JavaScript. A missing, oversized, or unreadable page fails the check and leaves the last answer in place.
+The [web origin rules](/catalog/web#limit-the-sites) apply. Use an uncompressed HTTP 200 response with UTF-8 HTML or plain text, up to 256 KiB. Croncierge skips scripts and styles, collapses whitespace, and accepts 1–8,192 characters of extracted text. It runs no JavaScript. A missing, oversized, or unreadable page fails the check and leaves the last answer in place.

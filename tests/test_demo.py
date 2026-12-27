@@ -15,7 +15,7 @@ import pytest
 from fastmcp import Client
 from support import serve
 
-from croncierge import FEED_EVENT, SQLiteStore, create_server
+from croncierge import SQLiteStore, create_server
 
 DEMO = Path(__file__).parents[1] / "demo.py"
 
@@ -107,15 +107,14 @@ async def test_demo_connects_independent_processes_and_verifies_saved_event(
     assert re.fullmatch(r"review/[a-f0-9]+/wake", schedule["name"])
     assert schedule["type"] == "clock"
     assert trace["listening"]["arguments"] == {
-        "feeds": [schedule["name"], schedule["name"].removesuffix("wake") + "ping"],
-        "types": ["clock.fired"],
+        "clocks": [schedule["name"], schedule["name"].removesuffix("wake") + "ping"],
     }
     request = trace["caller"]["request"]
     assert trace["caller"]["tool"] == "create_clock"
     assert request["name"] == schedule["name"]
-    assert event["name"] == FEED_EVENT
+    assert event["name"] == "clocks"
     assert event["data"] == {
-        "feed": schedule["name"],
+        "name": schedule["name"],
         "type": "clock.fired",
         "payload": {
             "clock": schedule["name"],
@@ -179,7 +178,7 @@ async def test_viewer_is_scoped_to_its_own_schedules_and_plan(viewer):
     assert paused["status"] == "paused"
     assert paused["name"] == schedule["name"]
     assert paused["config"] == schedule["config"]
-    assert listing["request"] == {"names": trace["listening"]["arguments"]["feeds"]}
+    assert listing["request"] == {"names": trace["listening"]["arguments"]["clocks"]}
     assert (await viewer.request("DELETE", "/call", json=current)).status_code == 202
 
     # An old tab must not be able to cancel a replacement ping.
@@ -263,7 +262,7 @@ async def test_chrome_shows_a_real_receipt_and_cancels_at_phone_width(
         await expect(page.locator("#connection.live")).to_have_text(
             re.compile(r"127\.0\.0\.1:\d+")
         )
-        await expect(page.get_by_text("Subscribed to feed.event")).to_be_visible()
+        await expect(page.get_by_text("Subscribed to clocks")).to_be_visible()
         assert await page.locator("aside img").evaluate("img => img.naturalWidth > 0")
 
         async def inspect(stage):
@@ -294,7 +293,7 @@ async def test_chrome_shows_a_real_receipt_and_cancels_at_phone_width(
         assert await page.evaluate("window.rings") == 1
         await expect(page.locator("#memo")).to_have_text(note)
         received = await inspect("received")
-        assert received["event"]["data"]["feed"] == schedule["name"]
+        assert received["event"]["data"]["name"] == schedule["name"]
         assert (
             received["event"]["data"]["payload"]["context"]
             == schedule["config"]["context"]
@@ -383,7 +382,7 @@ async def test_chrome_overlapping_wake_and_pings_share_a_live_worker(
             for record in records
             if record["data"]["payload"]["note"] == "Check deployment."
         ]
-        assert len(pings) == 2 and pings[0]["feed"] == pings[1]["feed"]
+        assert len(pings) == 2 and pings[0]["name"] == pings[1]["name"]
         assert pings[0]["payload"]["context"] == pings[1]["payload"]["context"]
         assert not errors
         await browser.close()
@@ -451,7 +450,7 @@ async def test_ctrl_c_cleans_up_only_the_viewer_schedules(tmp_path, monkeypatch)
                 assert demo.returncode == 0 and b"Traceback" not in output, (
                     output.decode()
                 )
-            after = await owner.call_tool("list_feeds", {})
+            after = await owner.call_tool("list_clocks", {})
             [remaining] = after.structured_content["result"]
             assert remaining["name"] == original.structured_content["name"]
             assert remaining["next_at"] == original.structured_content["next_at"]
@@ -466,14 +465,13 @@ async def test_viewer_feed_controls_reject_unknown_calls_and_cross_origin(viewer
         "name": "watch",
         "type": "pypi",
         "config": {"package": "dagster"},
-        "inbox": False,
     }
     assert (
         await viewer.post(
-            "/feeds", json=data, headers={"Origin": "https://other.example"}
+            "/monitors", json=data, headers={"Origin": "https://other.example"}
         )
     ).status_code == 403
-    assert (await viewer.post("/feeds", content=b"{}")).status_code == 415
+    assert (await viewer.post("/monitors", content=b"{}")).status_code == 415
     for bad in [
         {"type": "clock", "config": {"when": "every 1m"}},
         {"type": "incidents", "config": {"service": "https://example.org"}},
@@ -482,11 +480,11 @@ async def test_viewer_feed_controls_reject_unknown_calls_and_cross_origin(viewer
         {"type": "uptime", "config": {"url": "https://example.org"}},
         {"config": {"package": "https://example.org"}},
         {"config": {"package": "fastmcp", "every": "1s"}},
-        {"tool": "delete_feed"},
+        {"tool": "delete_monitor"},
     ]:
-        assert (await viewer.post("/feeds", json=data | bad)).status_code == 400
+        assert (await viewer.post("/monitors", json=data | bad)).status_code == 400
     assert (
-        await viewer.request("DELETE", "/feeds", json={"id": "watch"})
+        await viewer.request("DELETE", "/monitors", json={"id": "watch"})
     ).status_code == 409
 
 
@@ -496,10 +494,10 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
 ):
     from fastmcp_events import EventsClientExtension
 
-    from croncierge import Batch, FeedUpdate, get_feed
+    from croncierge import Batch, SourceUpdate, public_monitor
 
     monkeypatch.syspath_prepend(str(DEMO.parent))
-    from examples.viewer_feeds import Watches
+    from examples.viewer_monitors import Watches
     from examples.worker import Conflict, Worker
 
     release = asyncio.Event()
@@ -509,8 +507,8 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
         return Batch(
             "release-1",
             {
-                "1": FeedUpdate(
-                    feed="github/prefecthq/fastmcp",
+                "1": SourceUpdate(
+                    source="github/prefecthq/fastmcp",
                     kind="release",
                     title="<script>untrusted</script>",
                     occurred_at=datetime.now().astimezone(),
@@ -519,7 +517,7 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
             },
         )
 
-    monkeypatch.setattr(type(get_feed("github/prefecthq/fastmcp")), "poll", poll)
+    monkeypatch.setattr(type(public_monitor("github/prefecthq/fastmcp")), "poll", poll)
     server = create_server(tmp_path / "server.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         observed = asyncio.Event()
@@ -539,7 +537,6 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
                 "name": "fastmcp-github",
                 "type": "github",
                 "config": {"repository": "PrefectHQ/fastmcp"},
-                "inbox": True,
             }
         )
         try:
@@ -555,22 +552,22 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
             )
             assert item["listening"]
             assert log[0][0] == "created" and log[0][1]["cursor"] is not None
-            assert log[0][1]["tool"] == "create_github_feed"
+            assert log[0][1]["tool"] == "create_github_monitor"
             assert log[0][1]["request"] == {
                 "name": "fastmcp-github",
-                "inbox": True,
                 "repository": "prefecthq/fastmcp",
                 "every": "20m",
             }
             release.set()
             await asyncio.wait_for(observed.wait(), timeout=5)
-            assert [v["event"]["data"]["feed"] for k, v in log if k == "observed"] == [
+            assert [v["event"]["data"]["name"] for k, v in log if k == "observed"] == [
                 "fastmcp-github"
             ]
             await watches.stop({"id": item["id"]})
             with pytest.raises(Conflict):
                 await watches.stop({"id": item["id"]})
-            remaining = {f.name for f in await server.list_feeds()}
+            kept = [*await server.list_monitors(), *await server.list_channels()]
+            remaining = {each.name for each in kept}
             assert remaining == (
                 {"fastmcp-github", "unrelated"} if external else {"unrelated"}
             )
@@ -584,16 +581,16 @@ async def test_private_viewer_stops_listening_without_deleting_a_stale_feed(
 ):
     from fastmcp_events import EventsClientExtension
 
-    from croncierge._http import PublicFeed
+    from croncierge._http import PublicMonitor
 
     monkeypatch.syspath_prepend(str(DEMO.parent))
-    from examples.viewer_feeds import Watches
+    from examples.viewer_monitors import Watches
     from examples.worker import Conflict, Worker
 
     async def no_upstream(self, cursor):
         return None
 
-    monkeypatch.setattr(PublicFeed, "read", no_upstream)
+    monkeypatch.setattr(PublicMonitor, "read", no_upstream)
     server = create_server(tmp_path / "stale-watch.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         worker = Worker(
@@ -607,7 +604,6 @@ async def test_private_viewer_stops_listening_without_deleting_a_stale_feed(
                     "name": "fastmcp-github",
                     "type": "github",
                     "config": {"repository": "PrefectHQ/fastmcp"},
-                    "inbox": False,
                 }
             )
             [item] = watches.snapshot()
@@ -615,11 +611,11 @@ async def test_private_viewer_stops_listening_without_deleting_a_stale_feed(
             listener = watches.listeners[item["id"]]
             if change == "pause":
                 await client.call_tool(
-                    "update_feed", {"name": "fastmcp-github", "paused": True}
+                    "update_monitor", {"name": "fastmcp-github", "paused": True}
                 )
             else:
-                await client.call_tool("delete_feed", {"name": "fastmcp-github"})
-            before = (await client.call_tool("list_feeds", {})).structured_content
+                await client.call_tool("delete_monitor", {"name": "fastmcp-github"})
+            before = (await client.call_tool("list_monitors", {})).structured_content
             assert [feed["status"] for feed in before["result"]] == (
                 ["paused"] if change == "pause" else []
             )
@@ -627,7 +623,7 @@ async def test_private_viewer_stops_listening_without_deleting_a_stale_feed(
                 await watches.stop({"id": item["id"]})
             assert watches.snapshot() == []
             assert listener.cancelled()
-            after = (await client.call_tool("list_feeds", {})).structured_content
+            after = (await client.call_tool("list_monitors", {})).structured_content
             assert after == before
         finally:
             await watches.close()
@@ -638,20 +634,20 @@ async def test_feed_dialog_uses_available_schemas(chrome, viewer):
         browser = await driver.chromium.launch(channel="chrome")
         page = await browser.new_page(viewport={"width": 375, "height": 750})
         await page.goto(str(viewer.base_url))
-        await page.get_by_role("button", name="Add feed").click()
-        dialog = page.get_by_role("dialog", name="Add feed")
+        await page.get_by_role("button", name="Add monitor").click()
+        dialog = page.get_by_role("dialog", name="Add monitor")
         await chrome.expect(dialog.get_by_label("Check every")).to_have_value("5m")
         await chrome.expect(dialog.get_by_label("Package")).to_have_attribute(
             "placeholder", "fastmcp"
         )
-        await dialog.get_by_label("Feed type").select_option("github")
+        await dialog.get_by_label("Monitor type").select_option("github")
         await chrome.expect(dialog.get_by_label("Repository")).to_have_attribute(
             "placeholder", "PrefectHQ/fastmcp"
         )
         await chrome.expect(dialog.get_by_label("Check every")).to_have_value("20m")
-        await dialog.get_by_label("Feed name").fill("watch")
+        await dialog.get_by_label("Monitor name").fill("watch")
         await dialog.get_by_label("Repository").fill("<script>invalid</script>")
-        await dialog.get_by_role("button", name="Create feed").click()
+        await dialog.get_by_role("button", name="Create monitor").click()
         await chrome.expect(dialog.get_by_role("alert")).to_contain_text("repository")
         assert await dialog.locator("script").count() == 0
         assert await dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
@@ -663,8 +659,8 @@ async def test_feed_dialog_uses_available_schemas(chrome, viewer):
             submissions.append(route.request.post_data_json)
             await route.fulfill(status=409, body="Preview only")
 
-        await page.route("**/feeds", intercept)
-        await dialog.get_by_label("Feed type").select_option("incidents")
+        await page.route("**/monitors", intercept)
+        await dialog.get_by_label("Monitor type").select_option("incidents")
         assert not await dialog.locator('option[value="catalog"]').count()
         await chrome.expect(
             dialog.get_by_role("combobox", name="Service", exact=True)
@@ -673,23 +669,23 @@ async def test_feed_dialog_uses_available_schemas(chrome, viewer):
             "vercel"
         )
         await chrome.expect(dialog.get_by_label("Check every")).to_have_value("2m")
-        await dialog.get_by_role("button", name="Create feed").click()
+        await dialog.get_by_role("button", name="Create monitor").click()
         await chrome.expect(dialog.get_by_role("alert")).to_have_text("Preview only")
         assert submissions[-1]["config"] == {"service": "vercel", "every": "2m"}
-        await dialog.get_by_label("Feed type").select_option("earthquake")
+        await dialog.get_by_label("Monitor type").select_option("earthquake")
         magnitude = dialog.get_by_label("Minimum magnitude")
         await chrome.expect(magnitude).to_have_value("4.5")
         for attr, value in [("min", "0"), ("max", "10"), ("step", "0.1")]:
             await chrome.expect(magnitude).to_have_attribute(attr, value)
         await magnitude.fill("2.5")
-        await dialog.get_by_role("button", name="Create feed").click()
+        await dialog.get_by_role("button", name="Create monitor").click()
         await chrome.expect(dialog.get_by_role("alert")).to_have_text("Preview only")
         assert submissions[-1]["config"] == {"min_magnitude": 2.5, "every": "2m"}
-        await chrome.expect(page.locator("#feedScope")).to_contain_text(
+        await chrome.expect(page.locator("#monitorScope")).to_contain_text(
             "Only changes after the first check"
         )
-        await dialog.get_by_label("Feed type").select_option("rain")
-        await chrome.expect(page.locator("#feedScope")).to_contain_text(
+        await dialog.get_by_label("Monitor type").select_option("rain")
+        await chrome.expect(page.locator("#monitorScope")).to_contain_text(
             "on the first check"
         )
         await chrome.expect(dialog.get_by_label("Latitude")).to_be_empty()
@@ -701,7 +697,7 @@ async def test_feed_dialog_uses_available_schemas(chrome, viewer):
         await dialog.get_by_label("Latitude").fill("47.6062")
         await dialog.get_by_label("Longitude").fill("-122.3321")
         await dialog.get_by_label("Day", exact=True).select_option("today")
-        await dialog.get_by_role("button", name="Create feed").click()
+        await dialog.get_by_role("button", name="Create monitor").click()
         await chrome.expect(dialog.get_by_role("alert")).to_have_text("Preview only")
         assert submissions[-1]["config"] == {
             "latitude": 47.6062,
@@ -720,10 +716,10 @@ async def test_viewer_status_uses_server_checks_without_emitting_events(
 ):
     from fastmcp_events import EventsClientExtension
 
-    from croncierge import Batch, get_feed
+    from croncierge import Batch, public_monitor
 
     monkeypatch.syspath_prepend(str(DEMO.parent))
-    from examples.viewer_feeds import Watches
+    from examples.viewer_monitors import Watches
     from examples.worker import Conflict, Worker
 
     release = asyncio.Event()
@@ -734,7 +730,7 @@ async def test_viewer_status_uses_server_checks_without_emitting_events(
             raise ValueError("private upstream failure")
         return Batch("baseline")
 
-    monkeypatch.setattr(type(get_feed("pypi/fastmcp")), "poll", poll)
+    monkeypatch.setattr(type(public_monitor("pypi/fastmcp")), "poll", poll)
     server = create_server(tmp_path / "checks.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         stages = []
@@ -754,7 +750,6 @@ async def test_viewer_status_uses_server_checks_without_emitting_events(
                     "name": "fastmcp-pypi",
                     "type": "pypi",
                     "config": {"package": "fastmcp"},
-                    "inbox": False,
                 }
             )
             await asyncio.wait_for(changed.wait(), timeout=3)
@@ -769,7 +764,7 @@ async def test_viewer_status_uses_server_checks_without_emitting_events(
             assert updated["check"]["status"] == outcome
             assert bool(updated["check"]["last_success_at"]) == (outcome == "ok")
             assert stages == ["created"]
-            await server.update_feed("fastmcp-pypi", paused=True)
+            await server.update_monitor("fastmcp-pypi", paused=True)
             await watches.refresh({"id": key})
             [changed_item] = watches.snapshot()
             assert changed_item["check"]["status"] == "changed"
@@ -790,21 +785,21 @@ async def test_viewer_holds_first_rain_match_until_create_returns(
     monkeypatch.syspath_prepend(str(DEMO.parent))
     from contextlib import aclosing
 
-    from examples import viewer_feeds
-    from examples.viewer_feeds import Watches
+    from examples import viewer_monitors
+    from examples.viewer_monitors import Watches
     from examples.worker import Worker
 
     received = asyncio.Event()
     observed = asyncio.Event()
     events = []
     server = create_server(tmp_path / "rain.db", scheduler="local")
-    subscribe = viewer_feeds.subscribe_events
+    subscribe = viewer_monitors.subscribe_events
 
     # Keep the real MCP stream, and signal when it actually yields the event.
     class ObservedStream:
         def __init__(self, client, name, arguments, **options):
-            assert name == FEED_EVENT
-            assert arguments == {"feeds": ["rain-watch"], "types": ["rain.forecast"]}
+            assert name == "web-monitors"
+            assert arguments == {"monitors": ["rain-watch"], "types": ["rain.forecast"]}
             assert options == {"delivery": "push"}
             self.stream = subscribe(client, name, arguments, **options)
 
@@ -831,7 +826,7 @@ async def test_viewer_holds_first_rain_match_until_create_returns(
             observed.set()
 
     monkeypatch.setattr(_Rain, "poll", immediate)
-    monkeypatch.setattr(viewer_feeds, "subscribe_events", ObservedStream)
+    monkeypatch.setattr(viewer_monitors, "subscribe_events", ObservedStream)
     async with (
         asyncio.timeout(8),
         Client(server, extensions=[EventsClientExtension()]) as client,
@@ -843,7 +838,7 @@ async def test_viewer_holds_first_rain_match_until_create_returns(
 
         async def delay_receipt(tool, args):
             receipt = await original_call(tool, args)
-            if tool == "create_weather_feed" and not args.get("preview"):
+            if tool == "create_weather_monitor" and not args.get("preview"):
                 await received.wait()
                 assert not events and not watches.listeners and not watches.snapshot()
             return receipt
@@ -851,11 +846,9 @@ async def test_viewer_holds_first_rain_match_until_create_returns(
         monkeypatch.setattr(worker, "_call", delay_receipt)
         config = {"latitude": 47.6062, "longitude": -122.3321}
         try:
-            await watches.add(
-                {"name": "rain-watch", "type": "rain", "config": config, "inbox": False}
-            )
+            await watches.add({"name": "rain-watch", "type": "rain", "config": config})
             await observed.wait()
-            [record] = (await server.list_events("rain-watch")).events
+            [record] = (await server.list_events("web-monitors", "rain-watch")).events
             assert [e["eventId"] for e in events] == [record.event_id]
             assert events[0]["data"]["type"] == "rain.forecast"
             [task] = watches.listeners.values()
@@ -872,16 +865,16 @@ async def test_viewer_does_not_attach_on_failed_creation(
     from fastmcp.exceptions import ToolError
     from fastmcp_events import EventsClientExtension
 
-    from croncierge._http import PublicFeed
+    from croncierge._http import PublicMonitor
 
     monkeypatch.syspath_prepend(str(DEMO.parent))
-    from examples.viewer_feeds import Watches
+    from examples.viewer_monitors import Watches
     from examples.worker import Conflict, Worker
 
     async def silent(self, cursor):
         return None
 
-    monkeypatch.setattr(PublicFeed, "read", silent)
+    monkeypatch.setattr(PublicMonitor, "read", silent)
     server = create_server(tmp_path / "collision.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         worker = Worker(
@@ -900,11 +893,13 @@ async def test_viewer_does_not_attach_on_failed_creation(
         original_call = worker._call
 
         async def competing_create(tool, args):
-            if tool == "create_pypi_feed" and not args.get("preview"):
+            if tool == "create_pypi_monitor" and not args.get("preview"):
                 if failure == "cancelled":
                     raise asyncio.CancelledError
                 if failure == "conflict":
-                    await server.create_feed("collision")
+                    await server.create_monitor(
+                        "collision", "npm", {"package": "react"}
+                    )
                 receipt = await original_call(tool, args)
                 return {**receipt, "events": {"different": {}}}
             return await original_call(tool, args)
@@ -921,7 +916,6 @@ async def test_viewer_does_not_attach_on_failed_creation(
                     "name": "collision",
                     "type": "pypi",
                     "config": {"package": "fastmcp"},
-                    "inbox": False,
                 }
             )
         assert not watches.snapshot() and not watches.listeners and not watches.probes
@@ -929,10 +923,10 @@ async def test_viewer_does_not_attach_on_failed_creation(
         [pending] = listeners
         assert pending and pending.done()
         if failure == "cancelled":
-            assert not await server.list_feeds()
+            assert not await server.list_monitors()
             return
-        assert (await server.get_feed("collision")).type == (
-            "channel" if failure == "conflict" else "pypi"
+        assert (await server.get_monitor("collision")).type == (
+            "npm" if failure == "conflict" else "pypi"
         )
 
 
@@ -941,7 +935,7 @@ async def test_viewer_push_failure_prevents_creation(tmp_path, monkeypatch, stal
     from fastmcp_events import EventsClientExtension
 
     monkeypatch.syspath_prepend(str(DEMO.parent))
-    from examples import viewer_feeds
+    from examples import viewer_monitors
     from examples.worker import Conflict, Worker
 
     closed = asyncio.Event()
@@ -961,9 +955,9 @@ async def test_viewer_push_failure_prevents_creation(tmp_path, monkeypatch, stal
             closed.set()
 
     monkeypatch.setattr(
-        viewer_feeds, "subscribe_events", lambda *a, **kw: RefusedStream()
+        viewer_monitors, "subscribe_events", lambda *a, **kw: RefusedStream()
     )
-    monkeypatch.setattr(viewer_feeds, "_PUSH_TIMEOUT", 0.05)
+    monkeypatch.setattr(viewer_monitors, "_PUSH_TIMEOUT", 0.05)
     server = create_server(tmp_path / "refused.db")
     reports = []
     async with Client(server, extensions=[EventsClientExtension()]) as client:
@@ -974,7 +968,7 @@ async def test_viewer_push_failure_prevents_creation(tmp_path, monkeypatch, stal
             tmp_path,
             lambda stage, **kw: reports.append(stage),
         )
-        watches = viewer_feeds.Watches(worker, external=False)
+        watches = viewer_monitors.Watches(worker, external=False)
         await watches.discover()
         with pytest.raises(Conflict, match="push subscription"):
             await watches.add(
@@ -982,9 +976,8 @@ async def test_viewer_push_failure_prevents_creation(tmp_path, monkeypatch, stal
                     "name": "watch",
                     "type": "pypi",
                     "config": {"package": "fastmcp"},
-                    "inbox": False,
                 }
             )
         assert closed.is_set() and not reports
         assert not watches.snapshot() and not watches.listeners and not watches.probes
-        assert not await server.list_feeds()
+        assert not await server.list_monitors()

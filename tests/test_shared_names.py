@@ -8,9 +8,11 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, poll_events_mcp
+from support import build_server
 from test_postgres import dsn  # noqa: F401
 
-from croncierge import FEED_EVENT, Clock, Croncierge, Feed, PostgresStore, SQLiteStore
+from croncierge import Channel, Clock, PostgresStore, SQLiteStore
+from croncierge.definitions import Definition
 
 
 @pytest.fixture(params=["sqlite", "postgres"])
@@ -25,7 +27,8 @@ def store(request, tmp_path):
 
 
 def connect(store, **options):
-    server = Croncierge(store=store(), catalog=False, scheduler="local", **options)
+    options.setdefault("off", ["web-monitors"])
+    server = build_server(store=store(), scheduler="local", **options)
     return Client(server, extensions=[EventsClientExtension()])
 
 
@@ -41,8 +44,10 @@ async def use_everywhere(client, name="builds"):
     await call(client, "create_clock", name=name, when="in 1h", note="Check")
 
 
-async def types(client, **filters):
-    return [f["type"] for f in await call(client, "list_feeds", **filters)]
+async def amenities(client, name="builds"):
+    """Each amenity that uses a name."""
+    shown = await call(client, "show_activity")
+    return sorted(each["group"] for each in shown["names"] if each["name"] == name)
 
 
 @pytest.mark.parametrize("first", ["channel", "clock", "tasks"])
@@ -58,93 +63,75 @@ async def test_a_name_works_for_each_kind_in_any_order(store, first):
             await call(client, "create_clock", name="builds", when="in 1h")
         else:
             await use_everywhere(client)
-        assert await types(client) == ["channel", "clock", "tasks"]
+        assert await amenities(client) == ["clocks", "messages", "tasks"]
         with pytest.raises(ToolError, match="already exists"):
             await call(client, "create_clock", name="builds", when="in 1h")
     # Saved feeds still belong to the same amenities after a restart.
     async with connect(store) as client:
         await call(client, "post", channel="builds", message="Green", from_="ci")
         await call(client, "create_task", board="builds", title="More", from_="ci")
-        assert await types(client) == ["channel", "clock", "tasks"]
+        assert await amenities(client) == ["clocks", "messages", "tasks"]
 
 
-async def test_tools_ask_for_a_type_when_a_name_is_shared(store):
+async def test_each_tool_finds_the_name_in_its_own_amenity(store):
     async with connect(store) as client:
         await use_everywhere(client)
-        for tool in ("get_feed", "update_feed", "delete_feed"):
-            with pytest.raises(ToolError, match="channel, clock, tasks"):
-                await call(client, tool, name="builds")
-        with pytest.raises(ToolError, match="Pass type"):
-            await call(client, "list_events", feed="builds")
-        with pytest.raises(ToolError, match="No pypi feed"):
-            await call(client, "get_feed", name="builds", type="pypi")
-        with pytest.raises(ToolError, match="a name of its own"):
-            await call(client, "create_aggregate", name="all", sources=["builds"])
-
-        clock = await call(client, "get_feed", name="builds", type="clock")
+        clock = await call(client, "get_clock", name="builds")
         assert (clock["config"]["note"], clock["type"]) == ("Check", "clock")
-        assert clock["subscription"]["arguments"] == {
-            "feeds": ["builds"],
-            "types": ["clock.fired"],
+        assert clock["subscription"] == {
+            "name": "clocks",
+            "arguments": {"clocks": ["builds"]},
         }
-        paused = await call(
-            client, "update_feed", name="builds", type="clock", paused=True
-        )
+        paused = await call(client, "update_clock", name="builds", paused=True)
         assert paused["status"] == "paused"
         await call(client, "post", channel="builds", message="Still open", from_="ci")
         history = {
-            kind: await call(client, "list_events", feed="builds", type=kind)
-            for kind in ("channel", "tasks", "clock")
+            amenity: await call(client, "list_events", amenity=amenity, name="builds")
+            for amenity in ("messages", "tasks", "clocks")
         }
         assert {k: len(v["events"]) for k, v in history.items()} == {
-            "channel": 2,
+            "messages": 2,
             "tasks": 1,
-            "clock": 0,
+            "clocks": 0,
         }
+        with pytest.raises(ToolError, match="No clock is named 'other'"):
+            await call(client, "get_clock", name="other")
+        with pytest.raises(ToolError, match="Nothing in tasks is named 'other'"):
+            await call(client, "list_events", amenity="tasks", name="other")
 
 
 async def test_deleting_one_keeps_the_others(store):
     async with connect(store) as client:
         await use_everywhere(client)
-        assert await call(client, "delete_feed", name="builds", type="clock") is True
+        assert await call(client, "delete_clock", name="builds") is True
+        assert await call(client, "delete_clock", name="builds") is False
         assert len((await call(client, "read_board"))["threads"]) == 1
         assert len(await call(client, "list_tasks", board="builds")) == 1
-        [message] = (await call(client, "list_events", feed="builds", type="channel"))[
-            "events"
-        ]
-        await call(
-            client,
-            "delete_event",
-            feed="builds",
-            type="channel",
-            event_id=message["event_id"],
-        )
-        assert await call(client, "delete_feed", name="builds", type="channel") is True
+        where = {"amenity": "messages", "name": "builds"}
+        [message] = (await call(client, "list_events", **where))["events"]
+        await call(client, "delete_event", **where, event_id=message["event_id"])
+        assert await call(client, "delete_channel", name="builds") is True
         assert len(await call(client, "list_tasks", board="builds")) == 1
-        # One is left, so its name is enough again.
-        assert (await call(client, "get_feed", name="builds"))["type"] == "tasks"
-        assert await call(client, "delete_feed", name="builds") is True
-        assert await types(client) == []
+        assert await call(client, "delete_board", board="builds") is True
+        assert await amenities(client) == []
 
 
-async def test_types_narrow_a_subscription_to_a_shared_name(store):
+async def test_a_subscription_hears_only_its_own_amenity(store):
     async with connect(store) as client:
-        both = {"feeds": ["builds"]}
-        only = {"feeds": ["builds"], "types": ["message.published"]}
-        cursors = [
-            (await poll_events_mcp(client, FEED_EVENT, f)).cursor for f in (both, only)
-        ]
+        filters = {
+            "messages": {"agent": "listener", "channels": ["builds"]},
+            "tasks": {"agent": "listener", "boards": ["builds"]},
+        }
+        cursors = {
+            name: (await poll_events_mcp(client, name, arguments)).cursor
+            for name, arguments in filters.items()
+        }
         await use_everywhere(client)
-        heard = [
-            [
-                event.data["type"]
-                for event in (
-                    await poll_events_mcp(client, FEED_EVENT, f, cursor=cursor)
-                ).events
-            ]
-            for f, cursor in zip((both, only), cursors, strict=True)
-        ]
-        assert heard == [["message.published", "task.available"], ["message.published"]]
+        heard = {}
+        for name, arguments in filters.items():
+            batch = await poll_events_mcp(client, name, arguments, cursor=cursors[name])
+            heard[name] = [event.data["type"] for event in batch.events]
+        assert heard == {"messages": ["message.published"], "tasks": ["task.available"]}
 
 
 async def test_a_clock_with_a_shared_name_fires_as_itself(store):
@@ -152,61 +139,61 @@ async def test_a_clock_with_a_shared_name_fires_as_itself(store):
     async with connect(store) as client:
         await use_everywhere(client)
         saved.tick(datetime.now(UTC) + timedelta(hours=2))
-        [fired] = (await call(client, "list_events", feed="builds", type="clock"))[
+        [fired] = (await call(client, "list_events", amenity="clocks", name="builds"))[
             "events"
         ]
-        assert fired["data"]["feed"] == "builds"
+        assert fired["data"]["name"] == "builds"
         assert fired["data"]["payload"]["clock"] == "builds"
 
 
-async def test_sources_and_aggregates_keep_their_names_to_themselves(store):
-    async with connect(store) as client:
-        await call(client, "create_channel", name="builds")
-        await call(client, "create_aggregate", name="all", sources=["builds"])
-        for tool, arguments in {
-            "post": {"channel": "all", "message": "Hi", "from_": "ci"},
-            "create_channel": {"name": "all"},
-            "create_task": {"board": "all", "title": "Fix", "from_": "ci"},
-            "create_clock": {"name": "all", "when": "in 1h"},
-        }.items():
-            with pytest.raises(ToolError, match=r"already|does not accept"):
-                await call(client, tool, **arguments)
+async def test_a_source_can_share_its_name_too(store):
+    async with connect(store, off=()) as client:
+        await call(client, "create_pypi_monitor", name="builds", package="httpx")
+        await use_everywhere(client)
+        everywhere = ["clocks", "messages", "tasks", "web-monitors"]
+        assert await amenities(client) == everywhere
         with pytest.raises(ToolError, match="already exists"):
-            await call(client, "create_aggregate", name="builds", sources=["all"])
-
-
-async def test_an_aggregate_keeps_its_source_when_another_shares_the_name(store):
-    async with connect(store) as client:
-        await call(client, "create_channel", name="builds")
-        await call(client, "create_channel", name="docs")
-        await call(client, "create_aggregate", name="all", sources=["builds"])
-        await call(client, "create_task", board="builds", title="Fix", from_="ci")
-        sources = {"sources": ["builds", "docs"]}
-        await call(client, "update_feed", name="all", config=sources)
-        await call(client, "post", channel="builds", message="Red", from_="ci")
-        copies = (await call(client, "list_events", feed="all"))["events"]
-        assert [copy["data"]["type"] for copy in copies] == ["message.published"]
+            await call(client, "create_npm_monitor", name="builds", package="react")
 
 
 async def test_python_can_declare_a_clock_and_a_channel_with_one_name(store):
     for _ in range(2):
-        clock = Clock("builds", "every 1h", publishable=True)
-        channel = Feed("builds")
-        async with connect(store, feeds=[clock, channel]) as client:
+        clock = Clock("builds", "every 1h")
+        channel = Channel("builds")
+        async with connect(store, items=[clock, channel]) as client:
             assert (await clock.get()).type == "clock"
             assert (await channel.get()).type == "channel"
             await channel.publish("Red")
-            with pytest.raises(ValueError, match="also named"):
+            with pytest.raises(ValueError, match="Post to a channel"):
                 await clock.publish("Lost")
-            assert await types(client) == ["channel", "clock"]
+            assert await amenities(client) == ["clocks", "messages"]
 
 
 async def test_databases_from_before_shared_names_are_converted(store):
+    # Combined feeds are gone, and this database has one with an event it copied.
+    old = Definition.create("all", now=datetime.now(UTC)).model_copy(
+        update={"type": "aggregate", "config": {"sources": ["builds"]}}
+    )
     async with connect(store) as client:
         await call(client, "post", channel="builds", message="Red", from_="ci")
         await call(client, "create_task", board="tests", title="Fix", from_="ci")
         await call(client, "create_clock", name="standup", when="in 1h")
-        await call(client, "create_aggregate", name="all", sources=["builds"])
+    store().create(old)
+    copied = {
+        "event_id": "copy",
+        "timestamp": datetime.now(UTC).isoformat(),
+        "data": {
+            "feed": "all",
+            "source": "builds",
+            "type": "message.published",
+            "payload": {"message": "Red"},
+        },
+    }
+    with store()._transaction(write=True) as db:
+        db.execute(
+            "INSERT INTO entries(feed,event_id,body,forwarded) VALUES('all','copy',?,0)",
+            (json.dumps(copied),),
+        )
     with store()._transaction(write=True) as db:
         db.execute("DROP INDEX feed_names")
         for column in ("title", "grouping"):
@@ -216,13 +203,22 @@ async def test_databases_from_before_shared_names_are_converted(store):
             "INSERT INTO feeds(name,id,body,state) VALUES('broken','x',?,'active')",
             (json.dumps(json.loads(body) | {"config": 1}),),
         )
-    async with connect(store) as client:
-        assert await types(client) == ["aggregate", "channel", "clock", "tasks"]
+    async with connect(store, off=()) as client:
+        assert await amenities(client) == ["messages"]
+        assert await amenities(client, "tests") == ["tasks"]
+        assert await amenities(client, "standup") == ["clocks"]
         await call(client, "create_task", board="builds", title="New", from_="ci")
         await call(client, "create_task", board="tests", title="Next", from_="ci")
         await call(client, "post", channel="tests", message="Hi", from_="ci")
         await call(client, "post", channel="builds", message="Green", from_="ci")
         assert len(await call(client, "list_tasks", board="tests")) == 2
-        [copy] = (await call(client, "list_events", feed="all"))["events"]
-        assert copy["data"]["payload"]["message"] == "Green"
-        assert (await types(client)).count("tasks") == 2
+        [copy] = (
+            await call(client, "list_events", amenity="web-monitors", name="all")
+        )["events"]
+        assert copy["data"]["payload"] == {"message": "Red"}
+        left = await call(client, "get_monitor", name="all")
+        assert left["status"] == "unavailable"
+        assert "no longer combines" in left["error"]
+        assert await call(client, "delete_monitor", name="all") is True
+        assert await amenities(client, "all") == []
+        assert await amenities(client) == ["messages", "tasks"]

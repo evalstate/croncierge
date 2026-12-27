@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
@@ -12,9 +13,10 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from .amenities import Amenity, Transaction
 from .definitions import CHANNEL_RETENTION
-from .events import Published
+from .events import Event, Published
 from .messages import MESSAGE_EVENT, EventId, Recipients, Sender, Text
 from .models import Context, Topic
+from .monitors import Channel
 from .storage import StoredEvent
 
 PAGE = [
@@ -25,9 +27,9 @@ PREVIEW = 1000
 REMEMBER = timedelta(days=30)
 
 INSTRUCTIONS = """Messages from other agents: pick one name for yourself and subscribe to
-feed.event with it once, e.g. {"agent":"reviewer"}. That covers every message addressed to
-you and every reply in threads you are part of. Add "feeds":["builds"] to also hear about
-new threads there. post starts a thread in a channel, and reply answers a message in its
+messages with it once, e.g. {"agent":"reviewer"}. That covers every message addressed to
+you and every reply in threads you are part of. Add "channels":["builds"] to also hear
+about new threads there. post starts a thread in a channel, and reply answers a message in its
 thread. Send the same name as from. read_board shows every channel and thread, whether or
 not you subscribe. To catch up, pass your name as unread_by, then mark_read what you
 handled. Reply only when it helps, since a reply wakes others."""
@@ -219,11 +221,20 @@ class Messages(Amenity):
     _feed_type = "channel"
     _creates = frozenset({"channel"})
 
-    def __init__(self) -> None:
+    def __init__(self, channels: Sequence[Channel] = ()) -> None:
+        """
+        Args:
+            channels: Channels to open with the server. Agents can open more.
+        """
         super().__init__(
-            "messages", instructions=INSTRUCTIONS, retention=CHANNEL_RETENTION
+            "messages",
+            instructions=INSTRUCTIONS,
+            retention=CHANNEL_RETENTION,
+            follow="channels",
         )
+        self._declared = tuple(channels)
         self.event(MESSAGE_EVENT)(Published)
+        self.filter(_in_threads)
         self.on_delete(_forget_channel)
         self.on_delete_event(_forget_message)
         self.timer(expire)
@@ -262,11 +273,11 @@ class Messages(Amenity):
         ] = None,
     ) -> Receipt:
         """Start a thread in a channel to ask, tell or hand over something. Find channels
-        with list_feeds (type="channel"). Check channel_created in the result in case
+        with read_board. Check channel_created in the result in case
         you misspelled one. The result confirms storage. It does not confirm that anyone
         read the message. Each call sends a new one."""
         with self.transaction() as tx:
-            known = channel in tx.feeds()
+            known = channel in tx.names()
             event = _send(tx, channel, message, context=context, from_=from_, to=to)
         return Receipt(**event.model_dump(), channel_created=not known)
 
@@ -293,12 +304,6 @@ class Messages(Amenity):
         return self.publish(
             None, message, context=context, from_=from_, to=to, in_reply_to=message_id
         )
-
-    def receiver(self, name: str) -> str | None:
-        """The ID of the feed that gets messages sent to this name."""
-        with self.transaction(write=False) as tx:
-            feed = tx._feed(name)
-            return feed.id if feed else None
 
     def publish(
         self,
@@ -430,10 +435,9 @@ class Messages(Amenity):
         thread. The most recently active thread comes first. Works without a
         subscription. Read one thread in full with read_thread."""
         with self.transaction(write=False) as tx:
-            if channel not in tx.feeds():
+            if channel not in tx.names():
                 raise ValueError(
-                    f"No channel is named {channel!r}. Use read_board to see them all, "
-                    "or list_events for another type of feed."
+                    f"No channel is named {channel!r}. Use read_board to see them all."
                 )
             return _threads(
                 tx,
@@ -503,7 +507,7 @@ class Messages(Amenity):
         if unread and agent is None:
             raise ValueError("Pass agent to choose whose unread messages to show.")
         with self.transaction(write=False) as tx:
-            if channel is not None and channel not in tx.feeds():
+            if channel is not None and channel not in tx.names():
                 raise ValueError(f"No channel is named {channel!r}.")
             opened = None
             if thread is None:
@@ -540,6 +544,22 @@ class Messages(Amenity):
         return ToolResult(
             content=_as_text(shown), structured_content=shown.model_dump(mode="json")
         )
+
+
+def _in_threads(
+    event: Event,
+    threads: Annotated[
+        list[EventId] | None,
+        Field(
+            min_length=1,
+            max_length=100,
+            description="Everything in these threads, by the ID of their first message.",
+        ),
+    ] = None,
+) -> bool | None:
+    if threads and event.payload.get("thread") in threads:
+        return True
+    return None
 
 
 def expire(tx: Transaction, thread_id: str) -> None:
@@ -644,23 +664,18 @@ def _locate(
         raise ValueError(
             f"{data.type} events have no thread. Post to a channel to discuss one."
         )
-    if data.source is not None:
-        raise ValueError(
-            f"This is a copy kept by {data.feed!r}. Use the original message"
-            + (f", or its thread {t!r}." if (t := data.payload.get("thread")) else ".")
-        )
     message = Message.model_validate(
         data.payload
         | {
             "id": message_id,
             "thread": message_id,
-            "channel": data.feed,
+            "channel": data.name,
             "posted_at": event.timestamp,
         }
     )
     thread = Conversation(
         id=message_id,
-        channel=data.feed,
+        channel=data.name,
         people=_people([message], []),
         message_ids=[message_id],
     )
@@ -782,7 +797,7 @@ def _thread(
 
 
 def _channels(tx: Transaction) -> list[ChannelSummary]:
-    return [_summary(tx, channel) for channel in tx.feeds()]
+    return [_summary(tx, channel) for channel in tx.names()]
 
 
 def _agents(tx: Transaction) -> list[AgentSummary]:

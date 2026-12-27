@@ -1,27 +1,26 @@
-"""Scheduled callbacks, messages, and feeds for MCP clients."""
+"""What wakes agents up: messages, tasks, clocks and web monitors."""
 
 from ._builtin import Clocks
 from ._location import DagsterDeployment
 from .activity import Activity
 from .amenities import Amenity, Page, Transaction
-from .catalog import FeedInfo, available_feeds, get_feed
-from .definitions import FeedType
-from .events import Addressed, FeedEvent
-from .feeds import (
-    FEED_EVENT,
-    Batch,
-    Clock,
-    Feed,
-    FeedError,
-    FeedUpdate,
-    Inbox,
-    MCPFeed,
-    NamedEvent,
-    feed,
-)
+from .catalog import SourceInfo, public_monitor, public_sources
+from .definitions import MonitorType
+from .events import Addressed, Event
 from .message_board import Messages
 from .messages import MESSAGE_EVENT, Message, Sender
 from .models import Fired, Schedule
+from .monitors import (
+    Batch,
+    Channel,
+    Clock,
+    MCPMonitor,
+    Monitor,
+    MonitorError,
+    NamedEvent,
+    SourceUpdate,
+    monitor,
+)
 from .postgres import PostgresStore
 from .server import EVENT, Croncierge, create_server
 from .sqlite import SQLiteStore
@@ -32,40 +31,39 @@ from .webhooks import AllowedWebhooks
 
 __all__ = [
     "EVENT",
-    "FEED_EVENT",
     "MESSAGE_EVENT",
     "Activity",
     "Addressed",
     "AllowedWebhooks",
     "Amenity",
     "Batch",
+    "Channel",
     "Clock",
     "Clocks",
     "Croncierge",
     "DagsterDeployment",
-    "Feed",
-    "FeedError",
-    "FeedEvent",
-    "FeedInfo",
-    "FeedType",
-    "FeedUpdate",
+    "Event",
     "Fired",
-    "Inbox",
-    "MCPFeed",
+    "MCPMonitor",
     "Message",
     "Messages",
+    "Monitor",
+    "MonitorError",
+    "MonitorType",
     "NamedEvent",
     "Page",
     "PostgresStore",
     "SQLiteStore",
     "Schedule",
     "Sender",
+    "SourceInfo",
+    "SourceUpdate",
     "Store",
     "Tasks",
     "Transaction",
     "WebMonitors",
-    "available_feeds",
     "create_server",
-    "feed",
-    "get_feed",
+    "monitor",
+    "public_monitor",
+    "public_sources",
 ]

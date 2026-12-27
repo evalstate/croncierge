@@ -19,8 +19,9 @@ from dagster import (
 )
 from fastmcp import Client
 from fastmcp_events import EventOccurrence, EventsClientExtension, subscribe_events
+from support import build_server
 
-from croncierge import FEED_EVENT, Croncierge, SQLiteStore
+from croncierge import Croncierge, SQLiteStore
 from croncierge.storage import History
 
 pytestmark = [
@@ -43,7 +44,7 @@ def probe_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
             from pydantic import BaseModel
 
-            from croncierge import Batch, Feed, FeedType, Message
+            from croncierge import Batch, Monitor, MonitorType, Message
 
 
             class ProbeSettings(BaseModel):
@@ -53,7 +54,7 @@ def probe_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
                 every: Literal[15, 60] = 15
 
 
-            class Probe(Feed):
+            class Probe(Monitor):
                 async def poll(self, cursor):
                     fixture = Path(__file__).with_name(f"{self.name}.txt")
                     version, text = fixture.read_text(encoding="utf-8").split("\\n", 1)
@@ -75,7 +76,7 @@ def probe_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
                 return Probe(settings.fixture, every=settings.every)
 
 
-            feed_types = [FeedType("probe", ProbeSettings, build)]
+            monitor_types = [MonitorType("probe", ProbeSettings, build)]
             '''),
         encoding="utf-8",
     )
@@ -85,11 +86,10 @@ def probe_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
 @pytest.fixture
 def broker(tmp_path: Path, probe_module: str) -> Croncierge:
-    return Croncierge(
+    return build_server(
         tmp_path / "broker.db",
         scheduler="embedded",
-        catalog=False,
-        feed_module=probe_module,
+        module=probe_module,
         dagster_env={"PYTHONPATH": str(tmp_path)},
     )
 
@@ -107,7 +107,7 @@ async def push_events(
     tuple[AsyncGenerator[EventOccurrence, None], asyncio.Task[EventOccurrence]], None
 ]:
     subscription = subscribe_events(
-        client, FEED_EVENT, {"feeds": feeds}, delivery="push"
+        client, "web-monitors", {"monitors": feeds}, delivery="push"
     )
     async with aclosing(aiter(subscription)) as stream, asyncio.TaskGroup() as tasks:
         pending = tasks.create_task(anext(stream))
@@ -128,14 +128,14 @@ async def receive(
 
 
 async def find_run(instance: DagsterInstance, event: EventOccurrence) -> DagsterRun:
-    name = event.data["feed"]
+    name = event.data["name"]
     worker_pid = event.data["payload"]["context"]["pid"]
     runs = []
     try:
         async with asyncio.timeout(20):
             while True:
                 runs = instance.get_runs(
-                    filters=RunsFilter(tags={"croncierge/feed": name})
+                    filters=RunsFilter(tags={"croncierge/monitor": name})
                 )
                 for run in runs:
                     if run.status != DagsterRunStatus.SUCCESS:
@@ -178,17 +178,19 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
     dagster_home = tmp_path / "broker.db.dagster"
 
     async with Client(broker, extensions=[EventsClientExtension()]) as client:
-        assert "create_probe_feed" in {tool.name for tool in await client.list_tools()}
+        assert "create_probe_monitor" in {
+            tool.name for tool in await client.list_tools()
+        }
         async with push_events(client, ["first", "second"]) as (stream, pending):
             assert not dagster_home.exists(), "Dagster started with no polling feeds"
 
             write_fixture(tmp_path, "first", "1", "first sample")
             await client.call_tool(
-                "create_probe_feed",
-                {"name": "first", "fixture": "first", "inbox": True},
+                "create_probe_monitor",
+                {"name": "first", "fixture": "first"},
             )
             first = await receive(pending, "starting the first native job")
-            assert first.name == FEED_EVENT and first.data["feed"] == "first"
+            assert first.name == "web-monitors" and first.data["name"] == "first"
             assert first.data["payload"]["message"] == "first sample"
             context = first.data["payload"]["context"]
             assert context["previous_cursor"] is None
@@ -206,14 +208,14 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
 
                 write_fixture(tmp_path, "second", "1", "second sample")
                 await client.call_tool(
-                    "create_probe_feed",
-                    {"name": "second", "fixture": "second", "inbox": True},
+                    "create_probe_monitor",
+                    {"name": "second", "fixture": "second"},
                 )
                 write_fixture(tmp_path, "first", "2", "next first sample")
                 observed = {}
                 for _ in range(2):
                     event = await receive(anext(stream), "reloading native definitions")
-                    observed[event.data["feed"]] = event
+                    observed[event.data["name"]] = event
                 assert set(observed) == {"first", "second"}
                 assert (
                     observed["first"].data["payload"]["message"] == "next first sample"
@@ -241,7 +243,9 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
             ("first", [first, observed["first"]], "2"),
             ("second", [observed["second"]], "1"),
         ):
-            result = await client.call_tool("list_events", {"feed": name})
+            result = await client.call_tool(
+                "list_events", {"amenity": "web-monitors", "name": name}
+            )
             history = History.model_validate(result.structured_content)
             assert [e.event_id for e in history.events] == [e.event_id for e in pushed]
             assert [e.data.model_dump(mode="json") for e in history.events] == [
@@ -249,9 +253,13 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
             ]
             assert store.position(store.get(name)) == position
 
-        assert (await client.call_tool("delete_feed", {"name": "first"})).data is True
+        assert (
+            await client.call_tool("delete_monitor", {"name": "first"})
+        ).data is True
         os.killpg(group, 0)
-        assert (await client.call_tool("delete_feed", {"name": "second"})).data is True
+        assert (
+            await client.call_tool("delete_monitor", {"name": "second"})
+        ).data is True
         await wait_for_exit(group)
 
 
@@ -265,8 +273,8 @@ async def test_native_minute_schedule_pushes_a_scheduled_event(
     ):
         write_fixture(tmp_path, "first", "1", "initial sample")
         await client.call_tool(
-            "create_probe_feed",
-            {"name": "first", "fixture": "first", "every": 60, "inbox": True},
+            "create_probe_monitor",
+            {"name": "first", "fixture": "first", "every": 60},
         )
         first = await receive(pending, "initializing the minute feed")
         assert first.data["payload"]["message"] == "initial sample"
@@ -274,7 +282,7 @@ async def test_native_minute_schedule_pushes_a_scheduled_event(
         scheduled = await receive(
             anext(stream), "waiting for a UTC minute tick", timeout=145
         )
-        assert scheduled.name == FEED_EVENT and scheduled.data["feed"] == "first"
+        assert scheduled.name == "web-monitors" and scheduled.data["name"] == "first"
         assert scheduled.data["payload"]["message"] == "scheduled sample"
         assert scheduled.data["payload"]["context"]["previous_cursor"] == "1"
 
@@ -287,7 +295,9 @@ async def test_native_minute_schedule_pushes_a_scheduled_event(
             assert scheduled_at.tzinfo == UTC
             assert scheduled_at.second == scheduled_at.microsecond == 0
 
-        result = await client.call_tool("list_events", {"feed": "first"})
+        result = await client.call_tool(
+            "list_events", {"amenity": "web-monitors", "name": "first"}
+        )
         history = History.model_validate(result.structured_content)
         assert [item.event_id for item in history.events] == [
             first.event_id,

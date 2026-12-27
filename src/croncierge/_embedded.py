@@ -193,7 +193,7 @@ def _recover_runs(instance: DagsterInstance) -> None:
     ]
     for run in instance.get_runs(filters=RunsFilter(statuses=active)):
         if "croncierge/id" in run.tags:
-            instance.report_run_failed(run, "The embedded feed worker was interrupted.")
+            instance.report_run_failed(run, "The embedded worker was interrupted.")
 
 
 def _run(

@@ -1,56 +1,55 @@
 ---
-title: "Build a feed in Python"
-description: "Install a feed or give agents an MCP tool to create their own feeds from your Python code."
+title: "Write a monitor in Python"
+description: "Install a monitor or give agents an MCP tool to create their own monitors from your Python code."
 ---
 
-A feed is a named source of events. When you build one in Python, you choose who supplies its settings.
+A monitor checks a source and sends an event when something changes. When you write one in Python, you choose who supplies its settings.
 
-- Supply a **feed instance** in `feeds` when you know what to watch. Clients can [subscribe](/subscriptions) to it by name as soon as the server starts.
-- Register a **[feed type](#offer-a-configurable-type)** in `feed_types` when clients should choose the settings. Croncierge turns your Pydantic model into an MCP tool such as `create_wheels_feed`.
+- Pass a **monitor instance** to `WebMonitors` when you know what to watch. Clients can [subscribe](/subscriptions) to it by name as soon as the server starts.
+- Register a **[monitor type](#offer-a-configurable-type)** in `monitor_types` when clients should choose the settings. Croncierge turns your Pydantic model into an MCP tool such as `create_wheels_monitor`.
 
-In both cases, Croncierge stores the events and delivers them through [`feed.event`](/reference/event). For a [polling feed](#write-a-feed), put your definitions in a Python file that both Croncierge and its Dagster workers can load.
+In both cases, Croncierge stores the events and delivers them through the [`web-monitors` subscription](/subscriptions). For a [polling monitor](#write-a-monitor), put your definitions in a Python file that both Croncierge and its Dagster workers can load.
 
-## Install a feed
+## Start with a channel and a clock
 
-This server starts with a channel for engineering updates, a weekday clock, and an inbox that collects both.
+This server starts with a channel for engineering updates and a weekday clock.
 
 ```python
-from croncierge import Clock, Croncierge, Feed, Inbox
+from croncierge import Channel, Clock, Clocks, Croncierge, Messages
 
-engineering = Feed("engineering", retention="1h")
+engineering = Channel("engineering", retention="1h")
 handoff = Clock("handoff", when="0 9 * * 1-5", timezone="America/New_York")
-on_call = Inbox("on-call", sources=[engineering, handoff])
 
-server = Croncierge("broker.db", feeds=[engineering, handoff, on_call])
+server = Croncierge(
+    "broker.db", amenities=[Messages([engineering]), Clocks([handoff])]
+)
 
 if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 
-`engineering` accepts messages. `handoff` fires at nine on weekday mornings. `on-call` keeps an independent copy of each arrival from either feed. A worker can [subscribe](/subscriptions) to `feed.event` with `{"feeds":["on-call"]}` or read the inbox later.
+`engineering` accepts messages. `handoff` fires at nine on weekday mornings. A worker can [subscribe](/subscriptions) to both or read their history later.
 
-`Inbox` is shorthand for `Feed(..., inbox=True)`. An inbox with no sources accepts messages directly. To collect events from other feeds and accept direct messages too, use `Inbox("on-call", sources=[engineering, handoff], publishable=True)`.
+## Work with them in Python
 
-## Work with a feed in Python
-
-`server.add_feed(feed)` attaches a single instance and returns it. Once attached, a feed uses the server’s storage for publishing messages and reading history. The following calls work in an async context before the server starts accepting MCP connections.
+`server.add_channel`, `server.add_clock` and `server.add_monitor` attach a single instance and return it. Once attached, it uses the server’s storage for publishing messages and reading history. The following calls work in an async context before the server starts accepting MCP connections.
 
 ```python
 await engineering.publish("The rollout has completed.", context={"region": "eu"}, from_="deployer")
-inbox = await on_call.list_events()
-for event in inbox.events:
-    print(event.data.source, event.data.type, event.data.payload)
+history = await engineering.list_events()
+for event in history.events:
+    print(event.data.type, event.data.payload)
 ```
 
-The original entry in `engineering` expires after an hour. Its copy in `on-call` survives until a client deletes the copy or the entire inbox. In Python, `await on_call.delete_event(event.event_id)` removes the copy.
+Messages in `engineering` expire after an hour. `await engineering.delete_event(event.event_id)` removes one sooner.
 
-Run the server to start clocks, periodic checks, upstream subscriptions and delivery. Feed logic runs once per active feed regardless of how many clients are listening. Reopen the same database to recover saved settings and progress. A declaration initializes a new feed once. Reattaching a saved clock preserves its next deadline and any snooze. Use `await handoff.update(config={"when": "0 10 * * 1-5"})` to change its time. Attach Python producers again when restarting so the server has their implementation.
+Run the server to start clocks, periodic checks, upstream subscriptions and delivery. A check runs once per monitor regardless of how many clients are listening. Reopen the same database to recover saved settings and progress. A declaration initializes a new name once. Reattaching a saved clock preserves its next deadline and any snooze. Use `await handoff.update(config={"when": "0 10 * * 1-5"})` to change its time. Attach Python producers again when restarting so the server has their implementation.
 
-`await server.get_feed("on-call")` returns a handle to the saved feed. If someone deletes it and reuses its name, retrieve a new handle. The original handle cannot read or change the replacement. When attaching an inbox, Croncierge also checks that each source object still refers to the same saved feed. A string such as `sources=["engineering"]` selects the feed by name.
+`await server.get_channel("engineering")` returns a handle to the saved channel, and `get_clock` and `get_monitor` do the same for the others. If someone deletes it and reuses its name, retrieve a new handle. The original handle cannot read or change the replacement.
 
-## Write a feed
+## Write a monitor
 
-This feed watches `dist/` for new or rebuilt Python wheels. The first check records the files already there. Each later check returns a `WheelBuilt` payload for every file that appeared or changed.
+This monitor watches `dist/` for new or rebuilt Python wheels. The first check records the files already there. Each later check returns a `WheelBuilt` payload for every file that appeared or changed.
 
 Declare the event name and its Pydantic model in `event_models`. Here, `wheel.built` identifies the event and `WheelBuilt` describes the fields a subscriber receives. Save the example as `wheels.py` in the [checkout](/hosting#start-a-server). Use the file’s location to find `dist/` because a worker can run in a different directory.
 
@@ -61,7 +60,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from croncierge import Batch, Feed
+from croncierge import Batch, Monitor
 
 
 class WheelBuilt(BaseModel):
@@ -73,7 +72,7 @@ def wheels():
     return {p.name: p.stat().st_mtime_ns for p in dist.glob("*.whl")}
 
 
-class WheelFeed(Feed):
+class WheelMonitor(Monitor):
     event_models = {"wheel.built": WheelBuilt}
 
     async def poll(self, cursor: str | None) -> Batch:
@@ -89,28 +88,26 @@ class WheelFeed(Feed):
         )
 
 
-feeds = [WheelFeed("local-wheels", every=5)]
+monitors = [WheelMonitor("local-wheels", every=5)]
 ```
 
-Start the server with your file. This installs a single feed named `local-wheels` and starts [embedded Dagster](/dagster). Clients can subscribe by name. To let them create their own wheel feeds, [offer a configurable type](#offer-a-configurable-type).
+Start the server with your file. This installs a single monitor named `local-wheels` and starts [embedded Dagster](/dagster). Clients can subscribe by name. To let them create their own wheel monitors, [offer a configurable type](#offer-a-configurable-type).
 
 ```bash
-uvx croncierge --feed-module ./wheels.py --db wheels.db --port 8766
+uvx croncierge --monitor-module ./wheels.py --db wheels.db --port 8766
 ```
 
 In a second terminal, check that Croncierge has recorded the initial set of wheels.
 
 ```bash
-uvx fastmcp call http://127.0.0.1:8766/mcp get_feed name=local-wheels --json
+uvx fastmcp call http://127.0.0.1:8766/mcp get_monitor name=local-wheels --json
 ```
 
-1. Wait for `check.status` to be `ok`. The [`get_feed`](/reference/tools#get_feed) result also includes the JSON schema for `wheel.built` under `events`.
-2. Start a listener with `uvx croncierge listen local-wheels --url http://127.0.0.1:8766/mcp`.
+1. Wait for `check.status` to be `ok`. The [`get_monitor`](/reference/tools#get_monitor) result also includes the JSON schema for `wheel.built` under `events`.
+2. Start a listener with `uvx croncierge listen web-monitors local-wheels --url http://127.0.0.1:8766/mcp`.
 3. Once it prints **Listening**, run `uv build --wheel` in another terminal in the same checkout. The next check sends `wheel.built` with the filename in `data.payload.file`.
 
-When a feed declares one event type, return the Pydantic payload directly. If it declares several, wrap each payload with its name, for example `NamedEvent("wheel.built", WheelBuilt(file=name))`. Croncierge validates the payload and adds the [`feed.event` envelope](/reference/event).
-
-To accept messages alongside builds, instantiate `WheelFeed("local-wheels", every=5, publishable=True)`. The same subscription receives `wheel.built` from the producer and `message.published` from publishers. A publisher cannot impersonate a build. Use `types` in the subscription to select just one.
+When a monitor declares one event type, return the Pydantic payload directly. If it declares several, wrap each payload with its name, for example `NamedEvent("wheel.built", WheelBuilt(file=name))`. Croncierge validates the payload and adds the [event envelope](/reference/event).
 
 ## Producer checkpoints
 
@@ -121,20 +118,20 @@ To accept messages alongside builds, instantiate `WheelFeed("local-wheels", ever
 | `None` or an unchanged cursor | Wait for the next check. |
 | `Batch(cursor=next_cursor)` | Save progress without emitting anything. |
 | `Batch(cursor=next_cursor, events=items)` | Record the events and the new checkpoint together. |
-| `Batch(cursor=next_cursor, events=items, done=True)` | Record the last events and turn the feed off for good. |
+| `Batch(cursor=next_cursor, events=items, done=True)` | Record the last events and turn the monitor off for good. |
 
-Use a stable string key for each upstream item. The wheel feed combines the filename and modification time so a rebuild gets a new key and a retry sees the same one. Croncierge validates the whole batch before recording it. If a read fails, raise an exception so the next check uses the last good cursor. Clients see the exception’s type in `check.error`. Raise `croncierge.FeedError` to show them its message, and keep secrets out of it. A check in Dagster can take 40 seconds. Pass a larger `timeout` when you create the feed if yours needs longer. The producer’s checkpoint is independent of each receiving host’s [replay cursor](/subscriptions#reconnect).
+Use a stable string key for each upstream item. The wheel monitor combines the filename and modification time so a rebuild gets a new key and a retry sees the same one. Croncierge validates the whole batch before recording it. If a read fails, raise an exception so the next check uses the last good cursor. Clients see the exception’s type in `check.error`. Raise `croncierge.MonitorError` to show them its message, and keep secrets out of it. A check in Dagster can take 40 seconds. Pass a larger `timeout` when you create the monitor if yours needs longer. The producer’s checkpoint is independent of each receiving host’s [replay cursor](/subscriptions#reconnect).
 
 Keep credentials out of saved configuration, checkpoints and payloads.
 
 ## Offer a configurable type
 
-To let an agent choose the feed name and check interval, register a `FeedType`. It takes a type name, a [Pydantic](https://docs.pydantic.dev/) model for the tool arguments, and a function that builds a feed from the validated settings.
+To let an agent choose the monitor name and check interval, register a `MonitorType`. It takes a type name, a [Pydantic](https://docs.pydantic.dev/) model for the tool arguments, and a function that builds a monitor from the validated settings.
 
-Stop the server. In `wheels.py`, keep `WheelFeed` and replace the final `feeds` assignment with the following code.
+Stop the server. In `wheels.py`, keep `WheelMonitor` and replace the final `monitors` assignment with the following code.
 
 ```python
-from croncierge import FeedType
+from croncierge import MonitorType
 from pydantic import Field
 
 
@@ -144,42 +141,42 @@ class Settings(BaseModel):
     seconds: int = Field(default=60, ge=5, le=3600, description="Seconds between checks.")
 
 
-def build_wheels(settings: Settings) -> WheelFeed:
-    return WheelFeed("wheels", every=settings.seconds)
+def build_wheels(settings: Settings) -> WheelMonitor:
+    return WheelMonitor("wheels", every=settings.seconds)
 
 
-feed_types = [FeedType("wheels", Settings, build_wheels, cadence_field="seconds")]
+monitor_types = [MonitorType("wheels", Settings, build_wheels, cadence_field="seconds")]
 ```
 
-Restart with a fresh database so you can try creating a feed from scratch.
+Restart with a fresh database so you can try creating a monitor from scratch.
 
 ```bash
-uvx croncierge --feed-module ./wheels.py --db checks.db --port 8766
+uvx croncierge --monitor-module ./wheels.py --db checks.db --port 8766
 ```
 
-Croncierge adds `create_wheels_feed` to the client’s [MCP tool list](/reference/tools#discover-tools). The model’s docstring describes the tool. Its `seconds` field gives clients the default and allowed range. Checks begin when a client calls the tool.
+Croncierge adds `create_wheels_monitor` to the client’s [MCP tool list](/reference/tools#discover-tools). The model’s docstring describes the tool. Its `seconds` field gives clients the default and allowed range. Checks begin when a client calls the tool.
 
-For example, call `create_wheels_feed` to start a feed named `builds` that checks every 30 seconds.
+For example, call `create_wheels_monitor` to start a monitor named `builds` that checks every 30 seconds.
 
-```json create_wheels_feed
+```json create_wheels_monitor
 {"name": "builds", "seconds": 30}
 ```
 
-The receipt includes `config: {"seconds": 30}` and the same `wheel.built` schema as the installed instance. Subscribe to `feed.event` with `{"feeds":["builds"]}`. Each new wheel arrives with `data.feed` set to `builds`, `data.type` set to `wheel.built`, and the file name in `data.payload.file`.
+The receipt includes `config: {"seconds": 30}` and the same `wheel.built` schema as the installed instance. Subscribe to `web-monitors` with `{"monitors":["builds"]}`. Each new wheel arrives with `data.name` set to `builds`, `data.type` set to `wheel.built`, and the file name in `data.payload.file`.
 
-Setting `cadence_field="seconds"` tells Croncierge to keep the checkpoint when a client changes only `seconds` with [`update_feed`](/reference/tools#update_feed). Use it only for a setting that affects how often you check the same source.
+Setting `cadence_field="seconds"` tells Croncierge to keep the checkpoint when a client changes only `seconds` with [`update_monitor`](/reference/tools#update_monitor). Use it only for a setting that affects how often you check the same source.
 
 Croncierge can call the factory to inspect event schemas. Keep it quick and free of side effects. Do file and network access in `poll`.
 
 <Accordion title="Choose names for a custom tool">
   Use a short type name such as `wheels` for a predictable tool name. Choose a unique type name. Croncierge rejects duplicate types and reserves its built-in types. A long name, punctuation, or a conflict with a built-in tool name can give the generated tool a suffix. Use the exact name returned by `tools/list`.
 
-  Croncierge supplies `name`, `inbox`, `retention`, and `preview` on every creation tool. If your model uses one of those names, Croncierge groups the model’s fields under `config` so the two values stay separate.
+  Croncierge supplies `name`, `retention`, and `preview` on every creation tool. If your model uses one of those names, Croncierge groups the model’s fields under `config` so the two values stay separate.
 </Accordion>
 
-When a new version of a factory rejects saved settings, the feed becomes `unavailable`. Its history remains available while the operator corrects the configuration with `update_feed`.
+When a new version of a factory rejects saved settings, the monitor becomes `unavailable`. Its history remains available while the operator corrects the configuration with `update_monitor`.
 
-## Test a feed
+## Test a monitor
 
 Call `read` with a saved cursor to test the result of one check without waiting for a timer. Save this test beside `wheels.py` as `test_wheels.py` and run `uv run --locked pytest -q test_wheels.py` from the checkout.
 
@@ -190,51 +187,51 @@ import wheels
 async def test_rebuild(monkeypatch):
     files = {"example.whl": 1}
     monkeypatch.setattr(wheels, "wheels", lambda: files)
-    feed = wheels.WheelFeed("test")
+    monitor = wheels.WheelMonitor("test")
 
-    first = await feed.read(None)
+    first = await monitor.read(None)
     assert first is not None and not first.events
-    assert await feed.read(first.cursor) is None
+    assert await monitor.read(first.cursor) is None
 
     files["example.whl"] = 2
-    change = await feed.read(first.cursor)
+    change = await monitor.read(first.cursor)
     assert change is not None
     assert change.events == {"example.whl:2": wheels.WheelBuilt(file="example.whl")}
 
-    restarted = wheels.WheelFeed("test")
+    restarted = wheels.WheelMonitor("test")
     assert await restarted.read(first.cursor) == change
     assert await restarted.read(change.cursor) is None
 ```
 
 The last two assertions cover both sides of a restart. If the worker stops before Croncierge saves the batch, another worker can reproduce it. If Croncierge saved the new cursor, the same file produces no second event.
 
-## Load a feed module
+## Load a monitor module
 
-The `--feed-module` flag accepts a trusted Python file or an installed module such as `my_package.feeds`. Export `feeds` for fixed polling instances, `feed_types` for client-configurable polling feeds, or both. The operator chooses the code. MCP clients can supply only the settings you expose.
+The `--monitor-module` flag accepts a trusted Python file or an installed module such as `my_package.monitors`. Export `monitors` for fixed polling instances, `monitor_types` for client-configurable polling monitors, or both. The operator chooses the code. MCP clients can supply only the settings you expose.
 
 If you embed Croncierge in Python, pass the same file to the server.
 
 ```python
-from croncierge import Croncierge
+from croncierge import Croncierge, WebMonitors
 
-server = Croncierge("checks.db", feed_module="./wheels.py")
+server = Croncierge("checks.db", amenities=[WebMonitors(module="./wheels.py")])
 ```
 
-Embedded workers start with a limited environment. Use `--feed-env PRODUCT_PRICES` to pass an existing variable by name, as in the [price feed](/catalog/prices#connect-a-price-source). In Python, import `os` and pass `dagster_env={"PRODUCT_PRICES": os.environ["PRODUCT_PRICES"]}` to `Croncierge`. For [external workers](/dagster#connect-data-sources), install the module and set the variables there too.
+Embedded workers start with a limited environment. Use `--monitor-env PRODUCT_PRICES` to pass an existing variable by name, as in the [price monitor](/catalog/prices#connect-a-price-source). In Python, import `os` and pass `dagster_env={"PRODUCT_PRICES": os.environ["PRODUCT_PRICES"]}` to `Croncierge`. For [external workers](/dagster#connect-data-sources), install the module and set the variables there too.
 
-For tests that need an in-memory fixture, use `Croncierge("test.db", feeds=[feed], scheduler="local")`. This runs polling code in the broker process without starting Dagster.
+For tests that need an in-memory fixture, use `Croncierge("test.db", amenities=[WebMonitors([monitor])], scheduler="local")`. This runs polling code in the broker process without starting Dagster.
 
 ## Run a single check
 
-An external scheduler can call `await feed.read(cursor)` to get one validated batch. To check a [built-in source](/catalog), pass its ID to `croncierge.get_feed`. For example, `croncierge.get_feed("pypi/fastmcp", every="10m")` constructs a [PyPI producer](/catalog/pypi) with a ten-minute interval when attached to a server. Calling `read` directly performs a single check. The server method `await server.get_feed("releases")` looks up an existing feed by name.
+An external scheduler can call `await monitor.read(cursor)` to get one validated batch. To check a [built-in source](/catalog), pass its ID to `croncierge.public_monitor`. For example, `croncierge.public_monitor("pypi/fastmcp", every="10m")` constructs a [PyPI producer](/catalog/pypi) with a ten-minute interval when attached to a server. Calling `read` directly performs a single check. The server method `await server.get_monitor("releases")` looks up an existing monitor by name.
 
 Leave the producer off the running server so there is only one checker. The external worker owns its checkpoint. It can [post selected fields as a message](/messages#post-from-a-service) in a channel over MCP and save the next cursor once the post succeeds. Each call to `post` creates a new event ID, so include a stable upstream key in the context if the worker might retry.
 
 ## Forward an MCP event
 
-An `MCPFeed` subscribes to another MCP server. Its `transform` method can filter events and select which fields to forward. The implementation below turns build reports into a feed of changes ready for review. It emits `review.ready` only for branches that pass CI.
+An `MCPMonitor` subscribes to another MCP server. Its `transform` method can filter events and select which fields to forward. The implementation below turns build reports into a monitor of changes ready for review. It emits `review.ready` only for branches that pass CI.
 
-Start a separate Croncierge server on port 8765 with `uvx croncierge` and create the upstream feed once.
+Start a separate Croncierge server on port 8765 with `uvx croncierge` and create the upstream monitor once.
 
 ```bash
 uvx fastmcp call http://127.0.0.1:8765/mcp create_channel name=builds
@@ -247,14 +244,14 @@ from fastmcp import Client
 from fastmcp_events import EventOccurrence, EventsClientExtension
 from pydantic import BaseModel
 
-from croncierge import Croncierge, MCPFeed, NamedEvent
+from croncierge import Croncierge, MCPMonitor, NamedEvent, WebMonitors
 
 
 class Ready(BaseModel):
     branch: str
 
 
-class ReviewFeed(MCPFeed):
+class ReviewMonitor(MCPMonitor):
     event_models = {"review.ready": Ready}
 
     def transform(self, event: EventOccurrence) -> NamedEvent | None:
@@ -269,23 +266,23 @@ def upstream():
     return Client("http://127.0.0.1:8765/mcp", extensions=[EventsClientExtension()])
 
 
-reviews = ReviewFeed(
+reviews = ReviewMonitor(
     "passed-builds",
     client=upstream,
-    event="feed.event",
-    arguments={"feeds": ["builds"], "types": ["message.published"]},
+    event="messages",
+    arguments={"agent": "review-relay", "channels": ["builds"]},
 )
-server = Croncierge("reviews.db", feeds=[reviews])
+server = Croncierge("reviews.db", amenities=[WebMonitors([reviews])])
 
 if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8767)
 ```
 
-Run `uv run --with croncierge python reviews.py`. Subscribe on port 8767 to `feed.event` with `{"feeds":["passed-builds"]}`. Once both subscriptions are ready, post to the upstream server on port 8765.
+Run `uv run --with croncierge python reviews.py`. Subscribe on port 8767 to `web-monitors` with `{"monitors":["passed-builds"]}`. Once both subscriptions are ready, post to the upstream server on port 8765.
 
 ```bash
 uvx fastmcp call http://127.0.0.1:8765/mcp post \
   --input-json '{"channel":"builds","from":"ci","message":"Linux CI","context":{"branch":"fix/repeated-hour","status":"passed","duration":94}}' --json
 ```
 
-The downstream event has type `review.ready` and payload `{"branch":"fix/repeated-hour"}`. A failed build returns `None` from `transform`, advancing the upstream cursor without forwarding the report. Croncierge marks relayed events to prevent another `MCPFeed` from forwarding them again.
+The downstream event has type `review.ready` and payload `{"branch":"fix/repeated-hour"}`. A failed build returns `None` from `transform`, advancing the upstream cursor without forwarding the report. Croncierge marks relayed events to prevent another `MCPMonitor` from forwarding them again.

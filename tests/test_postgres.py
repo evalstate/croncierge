@@ -8,9 +8,10 @@ from importlib import import_module
 from uuid import uuid4
 
 import pytest
+from support import build_server
 
 from croncierge.definitions import Definition
-from croncierge.events import FeedEvent
+from croncierge.events import Event
 from croncierge.postgres import PostgresStore
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -56,16 +57,13 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
     feed = Definition.create(
         "news", type="catalog", config={"source": "fastmcp"}, now=NOW
     )
-    inbox = Definition.create(
-        "combined", type="aggregate", config={"sources": ["news"]}, inbox=True, now=NOW
-    )
-    broker.install([inbox, feed])
+    broker.install([feed])
     broker.schedule_polls([(feed, 60)])
     worker = PostgresStore(dsn, existing=True)
     assert worker.due_polls(NOW.timestamp(), 1) == [(feed, None)]
     start = broker.head()
-    event = FeedEvent(feed="news", type="released", payload={"version": "1"})
-    wrong = event.model_copy(update={"feed": "wrong"})
+    event = Event(name="news", type="released", payload={"version": "1"})
+    wrong = event.model_copy(update={"name": "wrong"})
     with pytest.raises(ValueError):
         worker.record(
             feed,
@@ -87,7 +85,7 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
     assert not reopened.due_polls(NOW.timestamp(), 1)
     page = reopened.read(start, count=10, now=NOW)
     assert not page.truncated
-    assert [e.data["feed"] for _, e in page.entries] == ["news", "combined"]
+    assert [e.data["name"] for _, e in page.entries] == ["news"]
     assert page.cursor == reopened.head()
     broker.replace(feed, feed.update(paused=True, now=NOW))
     assert not worker.record(
@@ -99,9 +97,6 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
         poll_retry_after=0,
     )
     assert broker.delete(feed.name, expected_id=feed.id)
-    [copy] = reopened.history("combined", now=NOW).events
-    assert copy.data.source == "news"
-    assert reopened.delete_event("combined", copy.event_id)
     assert broker.head() == page.cursor
 
 
@@ -115,7 +110,7 @@ def test_competing_workers_commit_only_one_batch_per_checkpoint(dsn):
 
     def commit(key):
         worker = PostgresStore(dsn, existing=True)
-        item = FeedEvent(feed="news", type="released", payload={"version": key})
+        item = Event(name="news", type="released", payload={"version": key})
         return worker.record(
             feed, {key: item}, previous=None, position=key, now=NOW, poll_retry_after=0
         )
@@ -189,7 +184,6 @@ async def test_detached_job_delivers_to_an_mcp_subscriber_and_saves_for_replay(
         subscribe_events,
     )
 
-    from croncierge import FEED_EVENT, Croncierge
     from croncierge._components import definitions, snapshot
     from croncierge._registrations import Registration
 
@@ -198,27 +192,27 @@ async def test_detached_job_delivers_to_an_mcp_subscriber_and_saves_for_replay(
     broker = PostgresStore(dsn)
     worker = PostgresStore(dsn, existing=True)
     script = """
-from croncierge import Batch, Feed, FeedType, Message
+from croncierge import Batch, Monitor, MonitorType, Message
 from pydantic import BaseModel
 
 class Options(BaseModel):
     station: str
 
-class Observation(Feed):
+class Observation(Monitor):
     async def poll(self, cursor):
         current = str(int(cursor or "0") + 1)
         return Batch(current, {current: Message(topic=self.name, message=current)})
 
-feed_types = [FeedType("observation", Options, lambda config: Observation(config.station, every=15))]
+monitor_types = [MonitorType("observation", Options, lambda config: Observation(config.station, every=15))]
 """
     module = tmp_path / "station.py"
     module.write_text(script)
-    monkeypatch.setenv("CRONCIERGE_FEEDS_MODULE", str(module))
-    server = Croncierge(store=broker, scheduler="dagster", feed_module=module)
-    filters = {"feeds": ["readings"]}
+    monkeypatch.setenv("CRONCIERGE_MONITORS_MODULE", str(module))
+    server = build_server(store=broker, scheduler="dagster", module=module)
+    filters = {"monitors": ["readings"]}
     async with Client(server, extensions=[EventsClientExtension()]) as subscriber:
         subscription = subscribe_events(
-            subscriber, FEED_EVENT, filters, delivery="push"
+            subscriber, "web-monitors", filters, delivery="push"
         )
         async with aclosing(aiter(subscription)) as stream, asyncio.timeout(15):
             pending = asyncio.create_task(anext(stream))
@@ -226,8 +220,8 @@ feed_types = [FeedType("observation", Options, lambda config: Observation(config
                 await asyncio.sleep(0.01)
             async with Client(server) as creator:
                 await creator.call_tool(
-                    "create_observation_feed",
-                    {"name": "readings", "station": "test", "inbox": True},
+                    "create_observation_monitor",
+                    {"name": "readings", "station": "test"},
                 )
             while not worker.registered_polls():
                 await asyncio.sleep(0.01)
@@ -236,19 +230,21 @@ feed_types = [FeedType("observation", Options, lambda config: Observation(config
             assert (await asyncio.to_thread(run.execute_in_process)).success
             event = await pending
             assert event.data["payload"]["message"] == "1"
-            cursor = (await poll_events_mcp(subscriber, FEED_EVENT, filters)).cursor
+            cursor = (await poll_events_mcp(subscriber, "web-monitors", filters)).cursor
 
     with worker._transaction(write=True) as db:
         db.execute("UPDATE feed_polls SET checked=checked-16")
     assert (await asyncio.to_thread(run.execute_in_process)).success
-    restarted = Croncierge(
-        store=PostgresStore(dsn), scheduler="dagster", feed_module=module
+    restarted = build_server(
+        store=PostgresStore(dsn), scheduler="dagster", module=module
     )
     async with Client(restarted, extensions=[EventsClientExtension()]) as subscriber:
-        result = await poll_events_mcp(subscriber, FEED_EVENT, filters, cursor=cursor)
+        result = await poll_events_mcp(
+            subscriber, "web-monitors", filters, cursor=cursor
+        )
         [new] = result.events
         assert new.data["payload"]["message"] == "2"
-        history = await restarted.list_events("readings")
+        history = await restarted.list_events("web-monitors", "readings")
         assert [e.event_id for e in history.events] == [event.event_id, new.event_id]
         assert worker.position(worker.get("readings")) == "2"
 
@@ -262,7 +258,7 @@ def test_feeds_stop_after_a_count_or_at_a_time(dsn):
     )
     store.create(once)
     store.create(month)
-    event = FeedEvent(feed="once", type="released", payload={"version": "1"})
+    event = Event(name="once", type="released", payload={"version": "1"})
     items = {"1": event, "2": event}
     assert store.record(once, items, previous=None, position="2", now=NOW)
     assert store.get("once").completed_at == NOW

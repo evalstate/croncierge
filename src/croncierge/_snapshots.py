@@ -8,8 +8,8 @@ from urllib.parse import quote
 
 from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter
 
-from .feeds import Batch, FeedUpdate
 from .models import Topic
+from .monitors import Batch, SourceUpdate
 
 Identifier = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,100}$")]
 
@@ -28,7 +28,7 @@ def position(cursor: str | None) -> _Position | None:
 def changes(
     previous: _Position | None,
     etag: str | None,
-    items: dict[str, FeedUpdate],
+    items: dict[str, SourceUpdate],
     *,
     generated: int | None = None,
     chronological: bool = False,
@@ -78,11 +78,11 @@ class _Release(BaseModel):
 _RELEASES = TypeAdapter(list[_Release])
 
 
-def github(feed: str, repo: str, body: bytes) -> dict[str, FeedUpdate]:
+def github(source: str, repo: str, body: bytes) -> dict[str, SourceUpdate]:
     releases = _RELEASES.validate_json(body)
     return {
-        str(item.id): FeedUpdate(
-            feed=feed,
+        str(item.id): SourceUpdate(
+            source=source,
             kind="release",
             title=f"{repo} {item.tag_name}",
             url=f"https://github.com/{repo}/releases/tag/{quote(item.tag_name, safe='')}",
@@ -110,13 +110,13 @@ class _History(BaseModel):
     incidents: list[_Incident]
 
 
-def incidents(feed: str, origin: str, body: bytes) -> dict[str, FeedUpdate]:
+def incidents(source: str, origin: str, body: bytes) -> dict[str, SourceUpdate]:
     # A single response may include both an investigation and its resolution.
     # Only emit explicit updates. A disappearing incident is not a resolution.
     history = _History.model_validate_json(body)
     return {
-        f"{incident.id}:{update.id}": FeedUpdate(
-            feed=feed,
+        f"{incident.id}:{update.id}": SourceUpdate(
+            source=source,
             kind=update.status,
             title=incident.name,
             url=f"{origin}/incidents/{incident.id}",
@@ -151,14 +151,14 @@ class _Report(BaseModel):
 
 
 def earthquakes(
-    feed: str, body: bytes, min_magnitude: float
-) -> tuple[int, dict[str, FeedUpdate]]:
+    source: str, body: bytes, min_magnitude: float
+) -> tuple[int, dict[str, SourceUpdate]]:
     report = _Report.model_validate_json(body)
     if report.metadata.count != len(report.features):
         raise ValueError("Incomplete USGS earthquake report.")
     return report.metadata.generated, {
-        quake.id: FeedUpdate(
-            feed=feed,
+        quake.id: SourceUpdate(
+            source=source,
             kind="earthquake",
             title=f"M{props.mag:g} {props.place or 'earthquake'}",
             url=f"https://earthquake.usgs.gov/earthquakes/eventpage/{quake.id}",

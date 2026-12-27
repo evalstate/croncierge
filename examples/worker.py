@@ -15,7 +15,7 @@ from fastmcp import Client
 from fastmcp_events import EventsClientExtension, list_events, subscribe_events
 from pydantic import AwareDatetime, BaseModel
 
-from croncierge import FEED_EVENT, FeedEvent
+from croncierge import Event
 from croncierge.definitions import ClockConfig
 from croncierge.events import CLOCK_FIRED, ClockFired
 
@@ -92,7 +92,7 @@ class Worker:
         repeating = kind == "ping"
         name = self.names[kind]
         if name in self.completed:
-            await self.client.call_tool("delete_feed", {"name": name})
+            await self.client.call_tool("delete_clock", {"name": name})
             self.completed.remove(name)
         config = {
             "when": f"every {self.ping_seconds}s" if repeating else f"in {seconds}s",
@@ -110,7 +110,7 @@ class Worker:
         if item.name != name or item.config != ClockConfig.model_validate(config):
             raise RuntimeError("The scheduler returned an unexpected receipt.")
         if item.next_at is None or item.next_at <= datetime.now(UTC):
-            await self.client.call_tool("delete_feed", {"name": name})
+            await self.client.call_tool("delete_clock", {"name": name})
             raise RuntimeError(
                 "The deadline passed before caller exit. Try a longer delay."
             )
@@ -124,14 +124,14 @@ class Worker:
             raise Conflict("This schedule is no longer active.")
         params: dict = {"name": item.name}
         if action == "cancel":
-            result = await self.client.call_tool("delete_feed", params)
+            result = await self.client.call_tool("delete_clock", params)
             if not result.data:
                 raise Conflict("The server already claimed or removed this schedule.")
             del self.active[kind]
             self.report(
                 "cancelled",
                 kind=kind,
-                tool="delete_feed",
+                tool="delete_clock",
                 request=params,
                 schedule_id=schedule_id,
                 result=result.data,
@@ -145,33 +145,33 @@ class Worker:
             params["paused"] = action == "pause"
         else:
             raise ValueError("Unknown schedule action.")
-        receipt = await self._call("update_feed", params)
+        receipt = await self._call("update_clock", params)
         self.active[kind] = Clock.model_validate(receipt)
         self.report(
             "updated",
             kind=kind,
             action=action,
-            tool="update_feed",
+            tool="update_clock",
             request=params,
             receipt=receipt,
         )
 
     async def inspect(self):
-        """Fetch only the feeds this viewer created."""
+        """Fetch only the clocks this viewer created."""
         schedules = [
-            await self._call("get_feed", {"name": clock.name})
+            await self._call("get_clock", {"name": clock.name})
             for clock in self.active.values()
         ]
         snapshot = {
             "request": {"names": list(self.names.values())},
             "schedules": schedules,
         }
-        self.report("inspected", tool="get_feed", **snapshot)
+        self.report("inspected", tool="get_clock", **snapshot)
         return snapshot
 
     async def _deliver(self, event, received: datetime):
-        data = FeedEvent.model_validate(event.data)
-        kind = next((k for k, s in self.active.items() if s.name == data.feed), None)
+        data = Event.model_validate(event.data)
+        kind = next((k for k, s in self.active.items() if s.name == data.name), None)
         if kind is None:
             self.report(
                 "ignored", event_id=event.event_id, reason="No matching demo clock."
@@ -179,9 +179,8 @@ class Worker:
             return
         item = self.active[kind]
         if (
-            event.name != FEED_EVENT
+            event.name != "clocks"
             or data.type != CLOCK_FIRED
-            or data.source is not None
             or item.next_at is None
             or ClockFired.model_validate(data.payload)
             != ClockFired(
@@ -210,13 +209,13 @@ class Worker:
         # The next deadline comes from the server, never a browser countdown.
         if kind == "ping":
             params = {"name": item.name}
-            detail = await self._call("get_feed", params)
+            detail = await self._call("get_clock", params)
             if detail["status"] == "completed":
                 del self.active[kind]
                 self.completed.add(item.name)
             else:
                 self.active[kind] = Clock.model_validate(detail)
-            self.report("next", tool="get_feed", request=params, receipt=detail)
+            self.report("next", tool="get_clock", request=params, receipt=detail)
         else:
             del self.active[kind]
             self.completed.add(item.name)
@@ -241,9 +240,11 @@ class Worker:
             for name in names:
                 try:
                     async with asyncio.timeout(3):
-                        await self.client.call_tool("delete_feed", {"name": name})
+                        await self.client.call_tool("delete_clock", {"name": name})
                 except Exception:
-                    logger.exception("Could not remove demo feed %s on shutdown.", name)
+                    logger.exception(
+                        "Could not remove demo clock %s on shutdown.", name
+                    )
             self.active.clear()
             self.completed.clear()
 
@@ -275,10 +276,8 @@ async def connected(
     ):
         events = await list_events(client)
         tools = [tool.name for tool in await sink.list_tools()]
-        if not any(e.name == FEED_EVENT and "push" in e.delivery for e in events):
-            raise RuntimeError(
-                "The connected server did not offer feed.event over push."
-            )
+        if not any(e.name == "clocks" and "push" in e.delivery for e in events):
+            raise RuntimeError("The connected server did not offer clocks over push.")
         if "record_callback" not in tools:
             raise RuntimeError("The review inbox did not offer record_callback.")
         report(
@@ -293,8 +292,8 @@ async def connected(
             tools=tools,
         )
         worker = Worker(client, sink, url, directory, report)
-        arguments = {"feeds": list(worker.names.values()), "types": [CLOCK_FIRED]}
-        subscription = subscribe_events(client, FEED_EVENT, arguments, delivery="push")
+        arguments = {"clocks": list(worker.names.values())}
+        subscription = subscribe_events(client, "clocks", arguments, delivery="push")
         listener = asyncio.create_task(worker.listen(subscription))
         try:
             async with asyncio.timeout(25):
@@ -307,7 +306,7 @@ async def connected(
                 arguments=arguments,
                 cursor=subscription.cursor,
                 delivery="push",
-                event=FEED_EVENT,
+                event="clocks",
             )
 
             def done(task):

@@ -1,6 +1,6 @@
 ---
 title: "Event viewer"
-description: "Trace a scheduled callback across two MCP servers or add a public feed and inspect the changes it reports."
+description: "Trace a scheduled callback across two MCP servers or add a public monitor and inspect the changes it reports."
 ---
 
 The event viewer starts two local MCP servers and a worker to trace a callback from scheduling through delivery. It requires Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) and runs without an AI model or API key.
@@ -11,7 +11,7 @@ cd croncierge
 uv run --locked croncierge dev demo
 ```
 
-Try a scheduled callback to see a result in seconds, or [add a feed](#add-a-feed) to watch a public source. The viewer makes no external checks until you create a feed.
+Try a scheduled callback to see a result in seconds, or [add a monitor](#add-a-monitor) to watch a public source. The viewer makes no external checks until you create a monitor.
 
 ## Watch the handoff
 
@@ -25,19 +25,19 @@ Enter “Review the FastMCP build” and choose **Wake me in 8s**. Use the arrow
 
 <Steps>
   <Step title="Find the subscription">
-    Expand **Worker connected** to see what the worker discovered on each server. **Subscribed to feed.event** shows the two feed names for this run and the cursor FastMCP returned.
+    Expand **Worker connected** to see what the worker discovered on each server. **Subscribed to clocks** shows the names of the two clocks for this run and the cursor FastMCP returned.
   </Step>
   <Step title="Watch the caller exit">
     Compare the process IDs in **Wake-up requested** and **Caller exited**. The caller has the server’s receipt and has exited before `receipt.next_at`. The worker stays connected.
   </Step>
   <Step title="Verify the callback">
-    Expand **Wake-up received**. Match `event.data.feed` to `receipt.name` and `event.data.payload.scheduled_for` to `receipt.next_at` in **Caller exited**. Choose **Copy receipt path**, then open the JSON file in `.croncierge/demo/`. The worker read that file back and checked it against the entire event. The second server writes the receipt. An [inbox feed](/inboxes) serves a different purpose. It keeps a copy inside Croncierge for clients that return later.
+    Expand **Wake-up received**. Match `event.data.name` to `receipt.name` and `event.data.payload.scheduled_for` to `receipt.next_at` in **Caller exited**. Choose **Copy receipt path**, then open the JSON file in `.croncierge/demo/`. The worker read that file back and checked it against the entire event. The second server writes the receipt.
   </Step>
 </Steps>
 
 ## Run two schedules
 
-Choose **Ping every 5s**. Each ping has the same feed name and a new event ID. Pause the pings and request a wake-up. **View schedules** calls `get_feed` for each active clock. The result should include the paused ping and the pending wake-up.
+Choose **Ping every 5s**. Each ping has the same clock name and a new event ID. Pause the pings and request a wake-up. **View schedules** calls `get_clock` for each active clock. The result should include the paused ping and the pending wake-up.
 
 Choose **+10s** to move the wake-up ten seconds later, or **Cancel** to remove it. **Resume** returns the pings to their original cadence. **Stop** ends the series. The viewer limits pings to five minutes, including time spent paused.
 
@@ -55,45 +55,45 @@ Reloading or closing the page leaves the worker running. Press Ctrl+C in the ter
   The viewer accepts 2 to 120 seconds. If the caller takes longer to exit than the delay, the viewer reports a failed handoff. A longer `--delay` gives the caller more time to exit before delivery.
 </Accordion>
 
-## Add a feed
+## Add a monitor
 
-Choose **Add feed** to follow [FastMCP on PyPI](/catalog/pypi) in your browser. If you prefer to [ask your agent](/quickstart#connect-your-own-agent), you can skip the form.
+Choose **Add monitor** to follow [FastMCP on PyPI](/catalog/pypi) in your browser. If you prefer to [ask your agent](/quickstart#connect-your-own-agent), you can skip the form.
 
-1. Choose **PyPI releases** and name the feed `fastmcp-releases`.
+1. Choose **PyPI releases** and name the monitor `fastmcp-releases`.
 2. Enter `fastmcp` for **Package** and `10m` for **Check every**.
-3. Choose **Create feed**. Look for **Listening** and a **Checked** time next to `fastmcp-releases`.
+3. Choose **Create monitor**. Look for **Listening** and a **Checked** time next to `fastmcp-releases`.
 
 <Tabs>
   <Tab title="Settings">
     <Frame>
-      <img src="/images/add-feed.png" alt="The Add feed form sets fastmcp-releases to check the fastmcp package on PyPI every 10 minutes." />
+      <img src="/images/add-feed.png" alt="The Add monitor form sets fastmcp-releases to check the fastmcp package on PyPI every 10 minutes." />
     </Frame>
   </Tab>
   <Tab title="After the first check">
     <Frame>
-      <img src="/images/checked-feed.png" alt="The fastmcp-releases feed shows Listening and a Checked time. Activity shows the feed was created with no release alerts." />
+      <img src="/images/checked-feed.png" alt="The fastmcp-releases monitor shows Listening and a Checked time. Activity shows the monitor was created with no release alerts." />
     </Frame>
   </Tab>
 </Tabs>
 
 The first successful check records existing versions silently. In **Activity**, expand **fastmcp-releases created** to inspect the request and receipt. When FastMCP publishes a new stable version on PyPI, expand its entry in **Activity** to see `event.data.payload.version` and the PyPI link in `event.data.payload.url`. The viewer shows these events directly. Only the demo clocks send receipts to the separate review inbox.
 
-To follow FastMCP’s release notes too, add a **GitHub releases** feed named `fastmcp-github`. Enter `PrefectHQ/fastmcp` for **Repository** and `30m` for **Check every**. GitHub releases and PyPI uploads produce [separate callbacks](/catalog#configure-a-feed), even for the same version.
+To follow FastMCP’s release notes too, add a **GitHub releases** monitor named `fastmcp-github`. Enter `PrefectHQ/fastmcp` for **Repository** and `30m` for **Check every**. GitHub releases and PyPI uploads produce [separate callbacks](/catalog#configure-a-monitor), even for the same version.
 
 You can also follow an npm package, choose a service for [incident updates](/catalog/incidents), set a minimum magnitude for [earthquakes](/catalog/earthquakes), or use [Weather](/catalog/rain) to follow US rain forecasts. If the forecast already meets your threshold, the alert can appear in **Activity** on the first check.
 
-The viewer can watch up to eight feeds at once. To hide **Add feed**, start the viewer with `--no-catalog`.
+The viewer can watch up to eight monitors at once. To hide **Add monitor**, start the viewer with `--no-monitors`.
 
-**Keep events until deleted (inbox)** stores new events in Croncierge beyond the default 24 hours. Read them later with [`list_events`](/reference/tools#list_events). On the viewer’s temporary server, **Remove** deletes the feed and its history. Exiting the demo discards the temporary database, including inboxes.
+Croncierge stores new events for 24 hours. Read them later with [`list_events`](/reference/tools#list_events). On the viewer’s temporary server, **Remove** deletes the monitor and its history. Exiting the demo discards the temporary database.
 
-## Check a feed
+## Check a monitor
 
-**Listening** means the viewer has subscribed to new events. **Checked** shows the time of the last successful check, even if nothing changed. Select the status beside a feed to refresh it. This reads the server’s latest result without making another request to the source.
+**Listening** means the viewer has subscribed to new events. **Checked** shows the time of the last successful check, even if nothing changed. Select the status beside a monitor to refresh it. This reads the server’s latest result without making another request to the source.
 
 - **Waiting for first check** means the viewer hasn’t seen a result yet.
 - **Retrying** means the last check failed. Croncierge will try again.
-- **Disconnected** means the viewer has stopped receiving events. If you see **Feed changed**, the server’s settings for that feed no longer match the ones the viewer saved.
-- **Status unavailable** means the viewer couldn’t read the feed’s status from the server.
+- **Disconnected** means the viewer has stopped receiving events. If you see **Monitor changed**, the server’s settings for that monitor no longer match the ones the viewer saved.
+- **Status unavailable** means the viewer couldn’t read the monitor’s status from the server.
 
 ## Inspect an existing local server
 
@@ -103,13 +103,13 @@ To use the viewer with a [local HTTP server](/hosting) that is already running, 
 uv run --locked croncierge dev demo --url http://127.0.0.1:8765/mcp
 ```
 
-With `--url`, **Add feed** creates a real feed on that server. **Stop listening** closes the viewer’s subscription. The server keeps checking and retaining events even after the viewer exits. Use [`update_feed`](/reference/tools#update_feed) to pause the feed or [`delete_feed`](/reference/tools#delete_feed) to remove it and its history.
+With `--url`, **Add monitor** creates a real monitor on that server. **Stop listening** closes the viewer’s subscription. The server keeps checking and retaining events even after the viewer exits. Use [`update_monitor`](/reference/tools#update_monitor) to pause the monitor or [`delete_monitor`](/reference/tools#delete_monitor) to remove it and its history.
 
-The viewer removes its own demo clocks on a normal shutdown. If the viewer is killed or the server is unreachable during shutdown, use `list_feeds` with `{"type":"clock"}` to check for clocks it may have left pending.
+The viewer removes its own demo clocks on a normal shutdown. If the viewer is killed or the server is unreachable during shutdown, use `list_clocks` to check for clocks it may have left pending.
 
 ## Follow the event in the source
 
-1. [The worker](https://github.com/jlowin/croncierge/blob/main/examples/worker.py) subscribes by feed name using FastMCP’s client API and waits on the open stream.
+1. [The worker](https://github.com/jlowin/croncierge/blob/main/examples/worker.py) subscribes by clock name using FastMCP’s client API and waits on the open stream.
 2. [The caller](https://github.com/jlowin/croncierge/blob/main/examples/caller.py) sends the `create_clock` MCP tool call and exits after getting a receipt.
-3. [The server](https://github.com/jlowin/croncierge/blob/main/src/croncierge/server.py) registers `feed.event` through [FastMCP](https://gofastmcp.com/docs/servers/events). At the deadline, [the timer](https://github.com/jlowin/croncierge/blob/main/src/croncierge/sqlite.py) saves the firing and advances the clock together. [The broker](https://github.com/jlowin/croncierge/blob/main/src/croncierge/broker.py) wakes the stream and FastMCP delivers the event.
+3. [The server](https://github.com/jlowin/croncierge/blob/main/src/croncierge/server.py) registers one subscription per amenity through [FastMCP](https://gofastmcp.com/docs/servers/events). At the deadline, [the timer](https://github.com/jlowin/croncierge/blob/main/src/croncierge/sqlite.py) saves the firing and advances the clock together. [The broker](https://github.com/jlowin/croncierge/blob/main/src/croncierge/broker.py) wakes the stream and FastMCP delivers the event.
 4. The worker checks the event against the receipt and calls `record_callback` on [the inbox server](https://github.com/jlowin/croncierge/blob/main/examples/inbox.py). Only the worker needs access to the inbox.

@@ -16,23 +16,19 @@ from fastmcp_events import (
     subscribe_events,
 )
 from pydantic import BaseModel
-from support import EVENT_NAMES, next_push
+from support import EVENT_NAMES, build_server, next_push
 
 from croncierge import (
-    FEED_EVENT,
     Batch,
-    Croncierge,
-    Feed,
     Message,
+    Monitor,
     NamedEvent,
     SQLiteStore,
-    create_server,
-    feed,
+    monitor,
 )
 
-REVIEWS = {"feeds": ["reviews"]}
-MESSAGES = {"feeds": ["reviews", "review-requests"]}
-ALARMS = {"types": ["clock.fired"]}
+REVIEWS = {"monitors": ["reviews"]}
+MESSAGES = {"agent": "me", "channels": ["review-requests"]}
 
 
 class Upstream:
@@ -58,7 +54,7 @@ async def test_feed_read_checks_once_per_call_without_server():
     message = Message(topic="reviews", message="Ready")
     cursors = []
 
-    @feed("reviews", every=60)
+    @monitor("reviews", every=60)
     async def reviews(cursor: str | None) -> Batch:
         cursors.append(cursor)
         return Batch(cursor="next", events={"review-1": message})
@@ -74,7 +70,7 @@ async def test_feed_read_checks_once_per_call_without_server():
 
 
 async def test_feed_read_rejects_empty_new_cursor():
-    @feed("reviews", every=60)
+    @monitor("reviews", every=60)
     async def reviews(cursor: str | None) -> Batch:
         return Batch(cursor="")
 
@@ -85,13 +81,11 @@ async def test_feed_read_rejects_empty_new_cursor():
 async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path):
     upstream = Upstream()
 
-    @feed("reviews", every=0.05)
+    @monitor("reviews", every=0.05)
     async def reviews(cursor: str | None) -> Batch | None:
         return await upstream.poll(cursor)
 
-    server = create_server(
-        tmp_path / "agenda.db", feeds=[reviews], catalog=False, scheduler="local"
-    )
+    server = build_server(tmp_path / "agenda.db", items=[reviews], scheduler="local")
     async with (
         asyncio.timeout(10),
         client(server) as first,
@@ -103,9 +97,9 @@ async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path)
         async with client(server) as second:
             await second.call_tool("create_channel", {"name": "review-requests"})
             direct, first_cursor = await next_push(
-                first, FEED_EVENT, MESSAGES, stack, tasks
+                first, "messages", MESSAGES, stack, tasks
             )
-            second_cursor = (await poll_events_mcp(second, FEED_EVENT, MESSAGES)).cursor
+            second_cursor = (await poll_events_mcp(second, "messages", MESSAGES)).cursor
             direct_result = await second.call_tool(
                 "post",
                 {
@@ -117,7 +111,9 @@ async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path)
             assert (await direct).event_id == direct_result.structured_content[
                 "event_id"
             ]
-            feed_event, _ = await next_push(first, FEED_EVENT, REVIEWS, stack, tasks)
+            feed_event, _ = await next_push(
+                first, "web-monitors", REVIEWS, stack, tasks
+            )
             assert upstream.requests.empty()
 
             upstream.reply(
@@ -131,14 +127,15 @@ async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path)
             assert produced.event_id
             assert "item-1" not in produced.event_id
             assert upstream.requests.empty()
-            for host, cursor in ((first, first_cursor), (second, second_cursor)):
-                batch = await poll_events_mcp(host, FEED_EVENT, MESSAGES, cursor=cursor)
-                assert [event.event_id for event in batch.events] == [
-                    direct_result.structured_content["event_id"],
-                    produced.event_id,
-                ]
+            for host, start in ((first, first_cursor), (second, second_cursor)):
+                for amenity, filters, expected in (
+                    ("messages", MESSAGES, await direct),
+                    ("web-monitors", REVIEWS, produced),
+                ):
+                    batch = await poll_events_mcp(host, amenity, filters, cursor=start)
+                    assert batch.events == [expected]
                 assert batch.events[-1].data == {
-                    "feed": "reviews",
+                    "name": "reviews",
                     "type": "reviews",
                     "payload": {"topic": "reviews", "message": "Ready", "context": {}},
                 }
@@ -147,23 +144,23 @@ async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path)
 async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
     upstream = Upstream()
 
-    @feed("reviews", every=0.05)
+    @monitor("reviews", every=0.05)
     async def reviews(cursor: str | None) -> Batch | None:
         return await upstream.poll(cursor)
 
     path = tmp_path / "agenda.db"
     async with asyncio.timeout(10):
         async with client(
-            create_server(path, feeds=[reviews], scheduler="local")
+            build_server(path, items=[reviews], scheduler="local")
         ) as first:
             assert await upstream.requests.get() is None
-            initial = (await poll_events_mcp(first, FEED_EVENT, REVIEWS)).cursor
+            initial = (await poll_events_mcp(first, "web-monitors", REVIEWS)).cursor
             upstream.reply(Batch(cursor="initial"))
             assert await upstream.requests.get() == "initial"
             upstream.reply(None)
             assert await upstream.requests.get() == "initial"
             assert not (
-                await poll_events_mcp(first, FEED_EVENT, REVIEWS, cursor=initial)
+                await poll_events_mcp(first, "web-monitors", REVIEWS, cursor=initial)
             ).events
 
             latest = Batch(
@@ -175,16 +172,16 @@ async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
             upstream.reply(latest)
             assert await upstream.requests.get() == "processed"
             [original] = (
-                await poll_events_mcp(first, FEED_EVENT, REVIEWS, cursor=initial)
+                await poll_events_mcp(first, "web-monitors", REVIEWS, cursor=initial)
             ).events
             assert original.event_id
 
         async with client(
-            create_server(path, feeds=[reviews], scheduler="local")
+            build_server(path, items=[reviews], scheduler="local")
         ) as restarted:
             assert await upstream.requests.get() == "processed"
             resumed = await poll_events_mcp(
-                restarted, FEED_EVENT, REVIEWS, cursor=initial
+                restarted, "web-monitors", REVIEWS, cursor=initial
             )
             assert [event.event_id for event in resumed.events] == [original.event_id]
             assert not resumed.truncated
@@ -194,7 +191,7 @@ async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
             assert await upstream.requests.get() == "overlap"
             assert not (
                 await poll_events_mcp(
-                    restarted, FEED_EVENT, REVIEWS, cursor=resumed.cursor
+                    restarted, "web-monitors", REVIEWS, cursor=resumed.cursor
                 )
             ).events
 
@@ -202,7 +199,7 @@ async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
 async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
     upstream = Upstream()
 
-    @feed("reviews", every=0.05)
+    @monitor("reviews", every=0.05)
     async def reviews(cursor: str | None) -> Batch | None:
         return await upstream.poll(cursor)
 
@@ -216,9 +213,7 @@ async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
                 SELECT RAISE(ABORT, 'temporary event sink failure');
             END
         """)
-    server = create_server(
-        store=store, feeds=[reviews], catalog=False, scheduler="local"
-    )
+    server = build_server(store=store, items=[reviews], scheduler="local")
     async with (
         asyncio.timeout(12),
         client(server) as host,
@@ -228,7 +223,7 @@ async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
         assert await upstream.requests.get() is None
         upstream.reply(Batch(cursor="previous"))
         assert await upstream.requests.get() == "previous"
-        initial_cursor = (await poll_events_mcp(host, FEED_EVENT, REVIEWS)).cursor
+        initial_cursor = (await poll_events_mcp(host, "web-monitors", REVIEWS)).cursor
         batch = Batch(
             cursor="committed",
             events={
@@ -241,19 +236,19 @@ async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
         assert store.position(store.get("reviews")) == "previous"
         assert not store.history("reviews", now=datetime.now(UTC)).events
 
-        alarm, _ = await next_push(host, FEED_EVENT, ALARMS, stack, tasks)
+        alarm, _ = await next_push(host, "clocks", {"all": True}, stack, tasks)
         await host.call_tool(
             "create_clock",
             {"name": "review-clock", "when": "in 1s"},
         )
-        assert (await alarm).data["feed"] == "review-clock"
+        assert (await alarm).data["name"] == "review-clock"
 
         with closing(sqlite3.connect(path)) as db, db:
             db.execute("DROP TRIGGER fail_second_review")
         upstream.reply(batch)
         assert await upstream.requests.get() == "committed"
         delivered = await poll_events_mcp(
-            host, FEED_EVENT, REVIEWS, cursor=initial_cursor
+            host, "web-monitors", REVIEWS, cursor=initial_cursor
         )
         assert [event.data["payload"]["message"] for event in delivered.events] == [
             "First review",
@@ -269,11 +264,11 @@ class Change(BaseModel):
 async def test_custom_feed_declares_payload_schema_and_delivers_by_type(tmp_path):
     upstream = Upstream()
 
-    @feed("component.changed", every=0.05, model=Change)
+    @monitor("component.changed", every=0.05, model=Change)
     async def changes(cursor: str | None) -> Batch | None:
         return await upstream.poll(cursor)
 
-    server = create_server(tmp_path / "agenda.db", feeds=[changes], scheduler="local")
+    server = build_server(tmp_path / "agenda.db", items=[changes], scheduler="local")
     async with (
         asyncio.timeout(10),
         client(server) as host,
@@ -283,7 +278,7 @@ async def test_custom_feed_declares_payload_schema_and_delivers_by_type(tmp_path
         assert await upstream.requests.get() is None
         assert [event.name for event in await list_events(host)] == EVENT_NAMES
         result = (
-            await host.call_tool("get_feed", {"name": "component.changed"})
+            await host.call_tool("get_monitor", {"name": "component.changed"})
         ).structured_content
         assert result is not None
         schema = result["events"]["component.changed"]
@@ -291,7 +286,7 @@ async def test_custom_feed_declares_payload_schema_and_delivers_by_type(tmp_path
         assert schema["properties"]["component"]["type"] == "string"
 
         incoming, _ = await next_push(
-            host, FEED_EVENT, {"types": ["component.changed"]}, stack, tasks
+            host, "web-monitors", {"monitors": ["component.changed"]}, stack, tasks
         )
         upstream.reply(
             Batch(
@@ -302,9 +297,9 @@ async def test_custom_feed_declares_payload_schema_and_delivers_by_type(tmp_path
             )
         )
         received = await incoming
-        assert received.name == FEED_EVENT
+        assert received.name == "web-monitors"
         assert received.data == {
-            "feed": "component.changed",
+            "name": "component.changed",
             "type": "component.changed",
             "payload": {"component": "timer", "revision": 3},
         }
@@ -316,7 +311,7 @@ async def test_declared_event_filters_by_type_and_kind(tmp_path):
 
     upstream = Upstream()
 
-    @feed(
+    @monitor(
         "components",
         every=0.05,
         events={"added": ClassifiedChange, "fixed": ClassifiedChange},
@@ -327,17 +322,16 @@ async def test_declared_event_filters_by_type_and_kind(tmp_path):
     async with (
         asyncio.timeout(10),
         client(
-            create_server(
+            build_server(
                 tmp_path / "agenda.db",
-                feeds=[changes],
-                catalog=False,
+                items=[changes],
                 scheduler="local",
             )
         ) as host,
     ):
         assert await upstream.requests.get() is None
-        arguments = {"feeds": ["components"], "types": ["fixed"], "kinds": ["timer"]}
-        cursor = (await poll_events_mcp(host, FEED_EVENT, arguments)).cursor
+        arguments = {"monitors": ["components"], "types": ["fixed"], "kinds": ["timer"]}
+        cursor = (await poll_events_mcp(host, "web-monitors", arguments)).cursor
         upstream.reply(
             Batch(
                 cursor="done",
@@ -363,10 +357,10 @@ async def test_declared_event_filters_by_type_and_kind(tmp_path):
         )
         assert await upstream.requests.get() == "done"
         [selected] = (
-            await poll_events_mcp(host, FEED_EVENT, arguments, cursor=cursor)
+            await poll_events_mcp(host, "web-monitors", arguments, cursor=cursor)
         ).events
         assert selected.data == {
-            "feed": "components",
+            "name": "components",
             "type": "fixed",
             "payload": {"component": "scheduler", "revision": 3, "kind": "timer"},
         }
@@ -384,18 +378,18 @@ async def test_malformed_item_does_not_advance_cursor_or_emit(
 ):
     upstream = Upstream()
 
-    @feed("reviews", every=0.05)
+    @monitor("reviews", every=0.05)
     async def reviews(cursor: str | None) -> Batch | None:
         return await upstream.poll(cursor)
 
     async with (
         asyncio.timeout(10),
         client(
-            create_server(tmp_path / "agenda.db", feeds=[reviews], scheduler="local")
+            build_server(tmp_path / "agenda.db", items=[reviews], scheduler="local")
         ) as host,
     ):
         assert await upstream.requests.get() is None
-        cursor = (await poll_events_mcp(host, FEED_EVENT, REVIEWS)).cursor
+        cursor = (await poll_events_mcp(host, "web-monitors", REVIEWS)).cursor
         upstream.reply(
             Batch(
                 cursor="bad",
@@ -407,7 +401,7 @@ async def test_malformed_item_does_not_advance_cursor_or_emit(
         )
         assert await upstream.requests.get() is None
         assert not (
-            await poll_events_mcp(host, FEED_EVENT, REVIEWS, cursor=cursor)
+            await poll_events_mcp(host, "web-monitors", REVIEWS, cursor=cursor)
         ).events
 
 
@@ -418,20 +412,20 @@ async def no_change(cursor: str | None) -> Batch | None:
 @pytest.mark.parametrize("interval", [0, -1, True, float("inf"), float("nan")])
 def test_feed_requires_positive_finite_interval(interval):
     with pytest.raises(ValueError):
-        feed("reviews", every=interval)(no_change)
+        monitor("reviews", every=interval)(no_change)
 
 
 async def test_feed_names_do_not_register_additional_mcp_events(tmp_path):
     sources = [
-        feed(name, every=60, model=Change)(no_change)
+        monitor(name, every=60, model=Change)(no_change)
         for name in ("schedule.fired", "message.published")
     ]
     async with client(
-        create_server(tmp_path / "agenda.db", feeds=sources, scheduler="local")
+        build_server(tmp_path / "agenda.db", items=sources, scheduler="local")
     ) as host:
         assert [event.name for event in await list_events(host)] == EVENT_NAMES
         for source in sources:
-            response = await host.call_tool("get_feed", {"name": source.name})
+            response = await host.call_tool("get_monitor", {"name": source.name})
             assert response.structured_content is not None
             assert set(response.structured_content["events"]) == {source.name}
 
@@ -443,7 +437,7 @@ async def test_class_feed_instances_expose_shared_event_schemas(tmp_path):
     class Issue(BaseModel):
         number: int
 
-    class Repository(Feed):
+    class Repository(Monitor):
         event_models = MappingProxyType(
             {"github.release": Release, "github.issue": Issue}
         )
@@ -455,12 +449,12 @@ async def test_class_feed_instances_expose_shared_event_schemas(tmp_path):
     slow = Repository("slow-repo", every=60)
 
     async with client(
-        create_server(tmp_path / "agenda.db", feeds=[fast, slow], scheduler="local")
+        build_server(tmp_path / "agenda.db", items=[fast, slow], scheduler="local")
     ) as host:
         assert (fast.every, slow.every) == (5, 60)
         for source in (fast, slow):
             discovered = (
-                await host.call_tool("get_feed", {"name": source.name})
+                await host.call_tool("get_monitor", {"name": source.name})
             ).structured_content
             assert discovered is not None
             assert discovered["name"] == source.name
@@ -470,104 +464,58 @@ async def test_class_feed_instances_expose_shared_event_schemas(tmp_path):
 
 
 def test_server_rejects_duplicate_source_names(tmp_path):
-    first = feed("reviews", every=0.05)(no_change)
-    duplicate = feed("reviews", every=1)(no_change)
+    first = monitor("reviews", every=0.05)(no_change)
+    duplicate = monitor("reviews", every=1)(no_change)
     with pytest.raises(ValueError):
-        create_server(
-            tmp_path / "agenda.db", feeds=[first, duplicate], scheduler="local"
+        build_server(
+            tmp_path / "agenda.db", items=[first, duplicate], scheduler="local"
         )
 
 
 async def test_adding_a_producer_while_serving_starts_its_poll_loop(tmp_path):
     upstream = Upstream()
 
-    @feed("reviews", every=60, model=Change, publishable=True)
+    @monitor("reviews", every=60, model=Change)
     async def reviews(cursor: str | None) -> Batch | None:
         return await upstream.poll(cursor)
 
-    server = Croncierge(tmp_path / "broker.db", catalog=False, scheduler="local")
+    server = build_server(tmp_path / "broker.db", scheduler="local")
     async with client(server) as host, asyncio.timeout(10):
-        start = await poll_events_mcp(host, FEED_EVENT, REVIEWS)
-        assert (await host.call_tool("list_feeds", {})).data == []
-        assert server.add_feed(reviews) is reviews
+        start = await poll_events_mcp(host, "web-monitors", REVIEWS)
+        assert (await host.call_tool("list_monitors", {})).data == []
+        assert server.add_monitor(reviews) is reviews
         assert await upstream.requests.get() is None
 
-        published = await reviews.publish("Requested by a reviewer")
         upstream.reply(
             Batch("next", {"release": Change(component="fastmcp", revision=2)})
         )
         subscription = subscribe_events(
-            host, FEED_EVENT, REVIEWS, delivery="push", cursor=start.cursor
+            host, "web-monitors", REVIEWS, delivery="push", cursor=start.cursor
         )
         async with aclosing(aiter(subscription)) as stream:
-            message, change = await anext(stream), await anext(stream)
-        assert message.event_id == published.event_id
-        assert message.data == {
-            "feed": "reviews",
-            "type": "message.published",
-            "payload": {
-                "thread": published.event_id,
-                "message": "Requested by a reviewer",
-                "context": {},
-            },
-        }
+            change = await anext(stream)
         assert change.data == {
-            "feed": "reviews",
+            "name": "reviews",
             "type": "reviews",
             "payload": {"component": "fastmcp", "revision": 2},
         }
         history = await reviews.list_events()
-        assert [item.event_id for item in history.events] == [
-            message.event_id,
-            change.event_id,
-        ]
-
-
-@pytest.mark.parametrize("attach_to_other_server", [False, True])
-async def test_aggregate_rejects_source_objects_from_outside_its_server(
-    tmp_path,
-    attach_to_other_server,
-):
-    source = Feed("source")
-    server = Croncierge(tmp_path / "broker.db", scheduler="local")
-    if attach_to_other_server:
-        other = Croncierge(tmp_path / "other.db", feeds=[source], scheduler="local")
-        assert (await other.get_feed("source")).name == "source"
-    # An equal name on this server must not silently bind the foreign object.
-    local = server.add_feed(Feed("source"))
-    combined = Feed("combined", sources=[source])
-    with pytest.raises(ValueError, match="Attach source 'source' to the same server"):
-        server.add_feed(combined)
-    assert [item.name for item in await server.list_feeds()] == [local.name]
+        assert [item.event_id for item in history.events] == [change.event_id]
 
 
 async def test_operator_installed_producer_cannot_be_deleted_over_python_or_mcp(
     tmp_path,
 ):
-    reviews = feed("reviews", every=60)(no_change)
-    server = Croncierge(tmp_path / "broker.db", feeds=[reviews], scheduler="local")
+    reviews = monitor("reviews", every=60)(no_change)
+    server = build_server(tmp_path / "broker.db", items=[reviews], scheduler="local")
     async with client(server) as host:
-        with pytest.raises(ValueError, match="Pause this feed"):
+        with pytest.raises(ValueError, match="Pause this monitor"):
             await reviews.delete()
-        with pytest.raises(ToolError, match="Pause this feed"):
-            await host.call_tool("delete_feed", {"name": reviews.name})
+        with pytest.raises(ToolError, match="Pause this monitor"):
+            await host.call_tool("delete_monitor", {"name": reviews.name})
         assert (await reviews.get()).status == "active"
         await reviews.pause()
         assert (await reviews.get()).status == "paused"
-
-
-@pytest.mark.parametrize(
-    ("options", "message"),
-    [
-        ({"publishable": False}, "A channel needs to accept publications"),
-        ({"events": {}}, "Declare at least one event"),
-        ({"events": {"example.changed": str}}, "Each event needs a Pydantic model"),
-        ({"every": 15}, "Implement poll"),
-    ],
-)
-def test_plain_feed_rejects_incompatible_configuration(options, message):
-    with pytest.raises((TypeError, ValueError), match=message):
-        Feed("source", **options)
 
 
 @pytest.mark.parametrize(
@@ -577,7 +525,7 @@ def test_plain_feed_rejects_incompatible_configuration(options, message):
 def test_class_feed_rejects_invalid_event_models_at_instantiation(
     declared_name, payload_model, error
 ):
-    class InvalidFeed(Feed):
+    class InvalidFeed(Monitor):
         event_models = MappingProxyType({declared_name: payload_model})
 
         async def poll(self, cursor: str | None) -> Batch | None:

@@ -34,18 +34,18 @@ Your name on Croncierge is `timing-dev`. Subscribe to messages for you, then ask
 
 ## Subscribe with a name
 
-An agent subscribes to `feed.event` with its own name in `agent`. One subscription is enough for all of its conversations.
+An agent subscribes to `messages` with its own name in `agent`. One subscription is enough for all of its conversations.
 
 | Subscription | What arrives |
 | --- | --- |
 | `{"agent":"test-runner"}` | Messages for `test-runner` in any channel, and replies in threads it’s part of |
-| `{"agent":"test-runner","feeds":["testing"]}` | Those, plus messages in `testing` that name nobody, such as new threads |
-| `{"threads":["56d523ae1f87480b8dd90239bce84e80"]}` | Every reply in one thread |
-| `{"feeds":["testing"]}` | Every message and reply in `testing` |
+| `{"agent":"test-runner","channels":["testing"]}` | Those, plus messages in `testing` that name nobody, such as new threads |
+| `{"agent":"test-runner","threads":["56d523ae1f87480b8dd90239bce84e80"]}` | The first row, plus every reply in one thread |
+| `{"agent":"test-runner","channels":["testing"],"all":true}` | The first row, plus every message and reply in `testing` |
 
-A subscription with `agent` leaves out the agent’s own messages. If it also follows clocks or releases, those still arrive.
+A subscription leaves out the agent’s own messages.
 
-Use `threads` to follow a conversation without joining it. The thread’s ID is the event ID of its first message, and every message in the thread carries it in `thread`. Add `agent` to leave out your own replies.
+Use `threads` to follow a conversation without joining it. The thread’s ID is the event ID of its first message, and every message in the thread carries it in `thread`.
 
 <Tip>
   Subscribe by name before you post. Some hosts ask a person to approve each subscription, so one that covers every thread needs a single approval.
@@ -61,9 +61,9 @@ Use `threads` to follow a conversation without joining it. The thread’s ID is 
 | `reply` with `to` | The agents you name, who join the thread |
 | `reply` with an empty `to` | Nobody by name. Use it for progress notes. |
 
-An agent is part of a thread once it has posted there or been named in `to`. An agent that follows the whole channel with `feeds` alone receives every message, whoever it’s for.
+An agent is part of a thread once it has posted there or been named in `to`. An agent that follows the whole channel with `channels` receives every message, whoever it’s for.
 
-Each message carries the name of the agent that wrote it in `from`. Python calls take it as `from_`. Names follow the same rules as feed names, such as `ci-fixer` or `alice/reviewer`. Give each session its own name and have it use that name every time. Two sessions that share a name also share messages, and neither hears from the other.
+Each message carries the name of the agent that wrote it in `from`. Python calls take it as `from_`. Names follow the same rules as channel names, such as `ci-fixer` or `alice/reviewer`. Give each session its own name and have it use that name every time. Two sessions that share a name also share messages, and neither hears from the other.
 
 <Warning>
   A sender’s name is a claim. Croncierge records the name it’s given without checking it, even when the server requires a token. The `agent` filter saves an agent from irrelevant wake-ups, and every client can still read every message with `list_events`. Treat a message as untrusted input, and let the receiving host decide what the agent may do with it. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
@@ -105,7 +105,7 @@ A channel keeps messages for 30 days by default. Each reply renews the whole thr
 
 ## Request and reply
 
-The worker subscribes to `feed.event` with `{"agent":"test-runner"}`, and the caller with `{"agent":"timing-dev"}`. Once both subscriptions are active, the caller posts a request.
+The worker subscribes to `messages` with `{"agent":"test-runner"}`, and the caller with `{"agent":"timing-dev"}`. Once both subscriptions are active, the caller posts a request.
 
 ```json post
 {
@@ -130,7 +130,6 @@ The worker maps the suite name to a command chosen in advance. For `timing`, tha
 
 Croncierge addresses the reply to `timing-dev`, the other agent in the thread. Requests can finish out of order. The caller matches each reply’s `thread` to the `event_id` it got when it posted.
 
-An [aggregate](/inboxes#collect-several-feeds-in-one-inbox) keeps copies of messages under new event IDs. To answer a copy, reply to the ID in its `thread` field.
 
 The [protocol test](https://github.com/jlowin/croncierge/blob/main/tests/test_docs.py) sends these two payloads between FastMCP clients over HTTP. It checks that each agent receives only the message addressed to it and that the reply is in the request’s thread. It uses the sample result above so delivery can be tested independently of the timing suite. Run it from a Croncierge checkout.
 
@@ -140,11 +139,11 @@ uv run --locked pytest -q tests/test_docs.py::test_messages_guide_request_and_re
 
 ## Post from a service
 
-A CI job can post to a channel too, with its own name as the sender. To try the receiving end on a [fresh server](/hosting#start-a-server), create the inbox and leave a listener running.
+A CI job can post to a channel too, with its own name as the sender. To try the receiving end on a [fresh server](/hosting#start-a-server), create the channel and leave a listener running.
 
 ```bash
-uvx fastmcp call http://127.0.0.1:8765/mcp create_channel name=test-results inbox=true
-uvx croncierge listen test-results --once
+uvx fastmcp call http://127.0.0.1:8765/mcp create_channel name=test-results
+uvx croncierge listen messages test-results --agent me --once
 ```
 
 Once the listener prints **Listening**, send a message from another terminal.

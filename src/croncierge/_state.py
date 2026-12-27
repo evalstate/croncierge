@@ -1,4 +1,4 @@
-"""Versioned feed registrations for a dedicated Dagster+ code location."""
+"""Versioned monitor registrations for a dedicated Dagster+ code location."""
 
 from pathlib import Path
 
@@ -6,12 +6,13 @@ import dagster as dg
 from dagster.components import DefsStateConfig, DefsStateConfigArgs
 
 
-class FeedLibrary(dg.StateBackedComponent):
-    """Load the last published feed library, even when the broker is offline."""
+class MonitorLibrary(dg.StateBackedComponent):
+    """Load the last published monitors, even when the broker is offline."""
 
     @property
     def defs_state_config(self) -> DefsStateConfig:
         return DefsStateConfig(
+            # The key of a published state. Deployments already use it.
             key="croncierge-feeds",
             management_type=DefsStateConfigArgs.versioned_state_storage().management_type,
             refresh_if_dev=False,
@@ -33,13 +34,13 @@ class FeedLibrary(dg.StateBackedComponent):
         project_root = context.project_root
 
         @dg.op
-        async def publish_feed_library() -> None:
+        async def publish_monitors() -> None:
             await self.refresh_state(project_root)
 
         @dg.job
         def croncierge_refresh():
             """Publish a state version. The operator then requests a location refresh."""
-            publish_feed_library()
+            publish_monitors()
 
         manifest = state_path.read_text(encoding="utf-8") if state_path else "[]"
         return dg.Definitions.merge(

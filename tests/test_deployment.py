@@ -1,14 +1,16 @@
 """Run the broker through registration and controlled code-location failures."""
 
 import asyncio
+import json
 import sys
 from contextlib import suppress
 
 import pytest
 from fastmcp import Client
 from pydantic import BaseModel
+from support import build_server
 
-from croncierge import Croncierge, DagsterDeployment, Feed, FeedType, SQLiteStore
+from croncierge import Croncierge, DagsterDeployment, Monitor, MonitorType, SQLiteStore
 from croncierge._deployment import DeploymentSync
 from croncierge._embedded import EmbeddedDagster
 from croncierge._producers import declarations
@@ -58,12 +60,14 @@ async def test_verified_mcp_create_edit_pause_and_delete_in_external_dagster(
         await asyncio.wait_for(checked.wait(), 4)
         assert not reloads
         args = {"name": "fastmcp", "package": "fastmcp", "every": "10m"}
-        receipt = (await client.call_tool("create_pypi_feed", args)).structured_content
+        receipt = (
+            await client.call_tool("create_pypi_monitor", args)
+        ).structured_content
         assert receipt and receipt["check"]["status"] == "pending"
         assert receipt["check"]["location"] == "starting"
         await eventually(lambda: len(reloads) == 1)
         info = (
-            await client.call_tool("get_feed", {"name": args["name"]})
+            await client.call_tool("get_monitor", {"name": args["name"]})
         ).structured_content
         assert info and "only-on-broker" not in str(info)
         check = info["check"]
@@ -72,17 +76,19 @@ async def test_verified_mcp_create_edit_pause_and_delete_in_external_dagster(
         assert check["trigger"] == check["job"] + "_schedule"
         await client.call_tool("create_channel", {"name": "another"})
         await client.call_tool(
-            "update_feed", {"name": args["name"], "config": {"every": "30m"}}
+            "update_monitor", {"name": args["name"], "config": {"every": "30m"}}
         )
         await eventually(lambda: len(reloads) == 2)
         assert reloads[0].isdisjoint(reloads[1])
-        await client.call_tool("update_feed", {"name": args["name"], "paused": True})
+        await client.call_tool("update_monitor", {"name": args["name"], "paused": True})
         await eventually(lambda: len(reloads) == 3)
         assert not visible
-        await client.call_tool("update_feed", {"name": args["name"], "paused": False})
+        await client.call_tool(
+            "update_monitor", {"name": args["name"], "paused": False}
+        )
         await eventually(lambda: len(reloads) == 4)
         assert visible
-        await client.call_tool("delete_feed", {"name": args["name"]})
+        await client.call_tool("delete_monitor", {"name": args["name"]})
         await eventually(lambda: len(reloads) == 5)
         assert not visible
 
@@ -164,20 +170,22 @@ async def test_deployment_outage_never_blocks_broker_or_publishes_secrets(
     monkeypatch.setattr(DagsterDeployment, "verify", verify)
     server = Croncierge(tmp_path / "offline.db", scheduler=deployment)
     async with Client(server):
-        await server.create_feed("releases", type="pypi", config={"package": "fastmcp"})
+        await server.create_monitor(
+            "releases", type="pypi", config={"package": "fastmcp"}
+        )
         async with asyncio.timeout(5):
             while not (
-                (check := (await server.get_feed("releases")).check)
+                (check := (await server.get_monitor("releases")).check)
                 and check.location == "retrying"
             ):
                 await asyncio.sleep(0.02)
-        inbox = await server.create_feed("inbox", inbox=True)
+        inbox = await server.create_channel("inbox")
         event = await inbox.publish("ready")
         assert (await inbox.list_events()).events == [event]
         recovered = True
         async with asyncio.timeout(5):
             while not (
-                (check := (await server.get_feed("releases")).check)
+                (check := (await server.get_monitor("releases")).check)
                 and check.location == "ready"
             ):
                 await asyncio.sleep(0.02)
@@ -235,11 +243,11 @@ async def test_deployment_outage_never_blocks_broker_or_publishes_secrets(
             ],
             "CRONCIERGE_POSTGRES_DSN",
         ),
-        (["--feed-env", "MISSING_CUSTOM_KEY"], "Missing feed environment"),
-        (["--feed-env", "CRONCIERGE_DAGSTER_TOKEN"], "feed-specific"),
-        (["--feed-env", "CRONCIERGE_WEBHOOK_KEY"], "feed-specific"),
-        (["--feed-env", "CRONCIERGE_TOKEN"], "feed-specific"),
-        (["--feed-env", "CRONCIERGE_POSTGRES_DSN"], "feed-specific"),
+        (["--monitor-env", "MISSING_CUSTOM_KEY"], "Missing environment"),
+        (["--monitor-env", "CRONCIERGE_DAGSTER_TOKEN"], "that a monitor needs"),
+        (["--monitor-env", "CRONCIERGE_WEBHOOK_KEY"], "that a monitor needs"),
+        (["--monitor-env", "CRONCIERGE_TOKEN"], "that a monitor needs"),
+        (["--monitor-env", "CRONCIERGE_POSTGRES_DSN"], "that a monitor needs"),
     ],
 )
 def test_invalid_cli_settings_fail_before_a_server_is_started(
@@ -273,8 +281,8 @@ def test_module_config_error_never_contains_secrets(tmp_path):
     with pytest.raises(ValueError, match="operator") as exc:
         declarations(str(script))
     assert "private-key-material" not in str(exc.value)
-    script.write_text("feed_types = ['unrecognized']")
-    with pytest.raises(ValueError, match="feed_types"):
+    script.write_text("monitor_types = ['unrecognized']")
+    with pytest.raises(ValueError, match="monitor_types"):
         declarations(str(script))
 
 
@@ -282,10 +290,10 @@ def test_cli_loads_trusted_module_and_only_passes_declared_variables(
     tmp_path, monkeypatch
 ):
     script = tmp_path / "sources.py"
-    script.write_text("""from croncierge import Feed
-class Source(Feed):
+    script.write_text("""from croncierge import Monitor
+class Source(Monitor):
     async def poll(self, cursor): return None
-feeds = [Source("test", every=600)]
+monitors = [Source("test", every=600)]
 """)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("INCLUDED", "pass")
@@ -298,11 +306,11 @@ feeds = [Source("test", every=600)]
             "croncierge",
             "--db",
             "test.db",
-            "--feed-module",
+            "--monitor-module",
             "./sources.py",
-            "--feed-env",
+            "--monitor-env",
             "INCLUDED",
-            "--allow-feed-origin",
+            "--site",
             "https://example.com",
         ],
     )
@@ -315,23 +323,24 @@ feeds = [Source("test", every=600)]
     env = runtime._environment()
     assert env["INCLUDED"] == "pass"
     assert "UNRELATED" not in env and "CRONCIERGE_TOKEN" not in env
-    assert env["CRONCIERGE_FEEDS_MODULE"] == str(script.resolve())
-    assert env["CRONCIERGE_FEED_ORIGINS"] == "https://example.com"
+    assert env["CRONCIERGE_MONITORS_MODULE"] == str(script.resolve())
+    limits = json.loads(env["CRONCIERGE_WEB_MONITORS"])
+    assert limits["sites"] == ["https://example.com"]
     assert server._broker.store.get("test")
 
 
 async def test_embedded_rejects_in_process_only_feeds_before_saving(tmp_path):
-    class Source(Feed):
+    class Source(Monitor):
         async def poll(self, cursor):
             return None
 
     class Settings(BaseModel):
         text: str
 
-    custom = FeedType("custom", Settings, lambda cfg: Source(cfg.text))
-    server = Croncierge(tmp_path / "server.db", feed_types=[custom])
-    with pytest.raises(ValueError, match="feed_module"):
-        await server.create_feed("bad", type="custom", config={"text": "watch"})
-    with pytest.raises(ValueError, match="feed_module"):
-        server.add_feed(Source("bad"))
-    assert await server.list_feeds() == []
+    custom = MonitorType("custom", Settings, lambda cfg: Source(cfg.text))
+    server = build_server(tmp_path / "server.db", types=[custom])
+    with pytest.raises(ValueError, match="module"):
+        await server.create_monitor("bad", type="custom", config={"text": "watch"})
+    with pytest.raises(ValueError, match="module"):
+        server.add_monitor(Source("bad"))
+    assert await server.list_monitors() == []

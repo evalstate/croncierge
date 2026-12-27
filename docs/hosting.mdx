@@ -1,6 +1,6 @@
 ---
 title: "Self-hosting"
-description: "Run a shared server with persistent feeds, events and optional authentication."
+description: "Run a shared server with persistent monitors, events and optional authentication."
 ---
 
 Run one Croncierge server and connect every agent to its address. The server owns the timers, so it needs to be running when a deadline arrives.
@@ -15,13 +15,13 @@ uvx croncierge
 
 The default Streamable HTTP endpoint is `http://127.0.0.1:8765/mcp`.
 
-Run `uvx croncierge feeds` to see [external feed examples](/catalog) and supported status pages. Pass `--feed` once per source at startup, for example `--feed pypi/fastmcp --feed status/github`. These feeds use the source’s default interval.
+Run `uvx croncierge sources` to see [external monitor examples](/catalog) and supported status pages. Pass `--monitor` once per source at startup, for example `--monitor pypi/fastmcp --monitor status/github`. These monitors use the source’s default interval.
 
-On a fresh server with no startup feeds, checks begin when a client creates a feed. Clients can choose public packages, repositories, and [check intervals](/catalog#change-the-interval). Add [`--no-catalog`](/amenities#turn-one-off) to turn off the built-in feeds that watch a source, including [US rain forecasts](/catalog/rain). Sources selected with `--feed` still run.
+On a fresh server with no startup monitors, checks begin when a client creates a monitor. Clients can choose public packages, repositories, and [check intervals](/catalog#change-the-interval). Add [`--disable web-monitors`](/amenities#turn-one-off) to turn all of them off.
 
-To allow [article feeds](/catalog/articles) and [web checks](/catalog/web#allow-a-site), pass `--allow-feed-origin` for each public HTTPS origin you trust clients to check. This option works independently of `--no-catalog`.
+Monitors with an address, such as [article monitors](/catalog/articles) and [web checks](/catalog/web), can read any public HTTPS site. To [allow only some sites](/catalog/web#limit-the-sites), pass `--site` for each one.
 
-On macOS and Linux, Croncierge starts [embedded Dagster](/dagster) for the first active polling feed and stops it when you pause or remove the last one. You can also [use an existing Dagster deployment](/dagster#use-your-own-dagster-deployment). Clocks, channel messages, inboxes, upstream MCP subscriptions, and event delivery run directly in Croncierge.
+On macOS and Linux, Croncierge starts [embedded Dagster](/dagster) for the first active polling monitor and stops it when you pause or remove the last one. You can also [use an existing Dagster deployment](/dagster#use-your-own-dagster-deployment). Clocks, channel messages, upstream MCP subscriptions, and event delivery run directly in Croncierge.
 
 If a host can see the tools but never responds to an alarm, check that it also supports [MCP Events](/subscriptions) and has opened a matching subscription.
 
@@ -39,17 +39,17 @@ The process holds the live push connections and a timer that wakes when an earli
 
 When the server restarts, it fires each overdue schedule once. If an hourly check was due at 09:00 and the server returns at 11:15, the event keeps its 09:00 deadline. The next check is at noon. Manual pauses survive.
 
-Feed settings, events and upstream checkpoints persist in SQLite. A [webhook lease](/webhooks) uses a separate encrypted store. A fresh subscription starts at the current position, so a client that reconnects after a recovery event needs its saved cursor or [`list_events`](/reference/tools#list_events).
+Monitor settings, events and upstream checkpoints persist in SQLite. A [webhook lease](/webhooks) uses a separate encrypted store. A fresh subscription starts at the current position, so a client that reconnects after a recovery event needs its saved cursor or [`list_events`](/reference/tools#list_events).
 
 The timer marks an unreadable clock as invalid in the `feeds` table and logs its name. Other clocks continue. Back up the database before inspecting or replacing it.
 
 <Warning>
-  Before upgrading an older scheduling server, stop it and back up the database. Croncierge imports saved schedules as clock feeds and preserves their resolved deadlines. Check their new names with `list_feeds`. Update clients to use the new [tools](/reference/tools) and open new [`feed.event` subscriptions](/subscriptions). Old subscription filters do not carry over.
+  Before upgrading an older scheduling server, stop it and back up the database. Croncierge imports saved schedules as clocks and preserves their resolved deadlines. Check their new names with `list_clocks`. Update clients to use the new [tools](/reference/tools) and open new [subscriptions](/subscriptions). Old subscription filters do not carry over.
 </Warning>
 
 ## Protect access
 
-Anyone who can access this server can inspect and manage shared feeds, including inboxes. Filters select events and provide no access control. Run separate instances with separate data directories and credentials for people who should have independent access.
+Anyone who can access this server can inspect and manage everything on it. Filters select events and provide no access control. Run separate instances with separate data directories and credentials for people who should have independent access.
 
 Set `CRONCIERGE_TOKEN` before launching the server. With OpenSSL installed, this example generates a temporary token without printing it. For a persistent service, store a stable token securely and supply it to both server and client.
 
@@ -61,7 +61,7 @@ uvx croncierge
 Configure the MCP host to send the same token in the `Authorization: Bearer <token>` header. The CLI requires this token for an external bind such as `--host 0.0.0.0`. Terminate TLS before sending bearer credentials outside the machine. Reverse proxies must allow streaming responses and long-lived requests.
 
 <Accordion title="Embed Croncierge with a FastMCP auth provider">
-  The [`Croncierge`](https://github.com/jlowin/croncierge/blob/main/src/croncierge/server.py) class accepts a [FastMCP auth provider](https://gofastmcp.com/docs/servers/auth/authentication). This example gives one trusted operator access to all feeds. Save it as `private_server.py`, set `CRONCIERGE_TOKEN`, and run it from the checkout.
+  The [`Croncierge`](https://github.com/jlowin/croncierge/blob/main/src/croncierge/server.py) class accepts a [FastMCP auth provider](https://gofastmcp.com/docs/servers/auth/authentication). This example gives one trusted operator access to everything. Save it as `private_server.py`, set `CRONCIERGE_TOKEN`, and run it from the checkout.
 
   ```bash
   uv run --with croncierge python private_server.py

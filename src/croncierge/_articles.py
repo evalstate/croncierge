@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 
 from pydantic import BaseModel, Field
 
-from .feeds import Batch
+from .monitors import Batch
 
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _MAP = "{http://www.sitemaps.org/schemas/sitemap/0.9}"

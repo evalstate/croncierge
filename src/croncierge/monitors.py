@@ -1,4 +1,5 @@
-"""Server-owned producers for periodic checks and upstream MCP push streams."""
+"""Channels, clocks and monitors declared in Python, with periodic checks and
+upstream MCP push streams."""
 
 from __future__ import annotations
 
@@ -6,7 +7,7 @@ import asyncio
 import inspect
 import math
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import MappingProxyType
@@ -28,26 +29,24 @@ from .models import Context, Topic
 from .runtime import commit
 
 if TYPE_CHECKING:
-    from .server import Croncierge, FeedDetails
+    from .server import Croncierge, Details
     from .storage import History, StoredEvent
 
-FEED_EVENT = "feed.event"
 
-
-class FeedError(ValueError):
+class MonitorError(ValueError):
     """A failed check whose message every client of the server may read."""
 
 
 def failure(error: BaseException) -> str:
-    """Upstream diagnostics can contain secrets. Only show a FeedError's message."""
+    """Upstream diagnostics can contain secrets. Only show a MonitorError's message."""
     if isinstance(error, ValidationError):
         # Pydantic wraps the errors that a settings model raises.
         causes = [item.get("ctx", {}).get("error") for item in error.errors()]
-        error = next((e for e in causes if isinstance(e, FeedError)), error)
-    return str(error)[:500] if isinstance(error, FeedError) else type(error).__name__
+        error = next((e for e in causes if isinstance(e, MonitorError)), error)
+    return str(error)[:500] if isinstance(error, MonitorError) else type(error).__name__
 
 
-class FeedCheck(BaseModel):
+class Check(BaseModel):
     """Progress of a polling producer during its current run."""
 
     status: Literal["pending", "ok", "retrying"] = "pending"
@@ -60,13 +59,13 @@ class FeedCheck(BaseModel):
     )
 
 
-class FeedUpdate(BaseModel):
-    """A change observed by a server feed. Treat upstream text as untrusted data."""
+class SourceUpdate(BaseModel):
+    """What changed in a public source. Treat upstream text as untrusted data."""
 
     model_config = ConfigDict(extra="forbid")
 
-    # This is the upstream ID. The local routing name in FeedEvent stays a Topic.
-    feed: str = Field(
+    # This is the upstream ID. An event also has the name it was given here.
+    source: str = Field(
         min_length=1, max_length=205, pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9._/-]*$"
     )
     kind: Topic
@@ -88,7 +87,7 @@ class NamedEvent:
 class Batch:
     """One successful poll. Keys are stable identifiers in the upstream source.
 
-    Set done to turn the feed off for good once these events are recorded.
+    Set done to turn the monitor off for good once these events are recorded.
     """
 
     cursor: str
@@ -99,8 +98,8 @@ class Batch:
 Poll = Callable[[str | None], Coroutine[Any, Any, Batch | None]]
 
 
-class FeedActions:
-    """Operations on one feed, whether declared in Python or retrieved by name."""
+class Handle:
+    """One channel, clock or monitor, declared in Python or looked up by name."""
 
     if TYPE_CHECKING:
         _owner: Croncierge
@@ -118,10 +117,10 @@ class FeedActions:
     def _server(self) -> Croncierge:
         server = getattr(self, "_owner", None)
         if server is None:
-            raise RuntimeError("Attach this feed to a Croncierge server first.")
+            raise RuntimeError("Add this to a Croncierge server first.")
         return server
 
-    async def get(self) -> FeedDetails:
+    async def get(self) -> Details:
         server = self._server
         saved = await asyncio.to_thread(
             server._broker.store.get, self._feed_name, expected_id=self._feed_id
@@ -137,14 +136,14 @@ class FeedActions:
         retention: str | None = None,
         stop_n: int | None = None,
         stop_at: str | None = None,
-    ) -> FeedDetails:
+    ) -> Details:
         server = self._server
         broker = server._broker
         old = await asyncio.to_thread(
             broker.store.get, self._feed_name, expected_id=self._feed_id
         )
         if old.type in broker.amenities and (config or stop_n or stop_at):
-            raise ValueError(f"A {old.type} feed takes paused and retention only.")
+            raise ValueError("Only paused and retention can change here.")
         now = datetime.now(UTC)
         updated = old.update(
             models=broker.models,
@@ -162,13 +161,13 @@ class FeedActions:
         )
         return result
 
-    async def pause(self) -> FeedDetails:
+    async def pause(self) -> Details:
         return await self.update(paused=True)
 
-    async def resume(self) -> FeedDetails:
+    async def resume(self) -> Details:
         return await self.update(paused=False)
 
-    async def snooze(self, until: str) -> FeedDetails:
+    async def snooze(self, until: str) -> Details:
         return await self.update(snooze_until=until)
 
     async def publish(
@@ -213,9 +212,18 @@ class FeedActions:
 
     async def delete(self) -> bool:
         server = self._server
-        if self._feed_name in server._broker.installed:
+        broker = server._broker
+        if (
+            self._feed_name in broker.installed
+            and (
+                await asyncio.to_thread(
+                    broker.store.get, self._feed_name, expected_id=self._feed_id
+                )
+            ).type
+            == "installed"
+        ):
             raise ValueError(
-                "Pause this feed or remove it from the server configuration."
+                "Pause this monitor, or remove it from the server's Python code."
             )
         return await commit(
             server._changed,
@@ -226,22 +234,15 @@ class FeedActions:
 
 
 @dataclass(frozen=True)
-class _Source(FeedActions, ABC):
+class _Source(Handle, ABC):
     """A producer controls its logical event names and payload schemas."""
 
     name: str
-    inbox: bool = field(default=False, kw_only=True)
-    publishable: bool | None = field(default=None, kw_only=True)
     retention: str | None = field(default=None, kw_only=True)
     events: Mapping[str, type[BaseModel]] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         TypeAdapter(Topic).validate_python(self.name)
-        if self.publishable is None:
-            channel = (
-                isinstance(self, Feed) and not self.polling and self.sources is None
-            )
-            object.__setattr__(self, "publishable", channel)
         # Validate the effective declaration, including subclass event_models.
         models = self.event_models
         if not models:
@@ -262,39 +263,43 @@ class _Source(FeedActions, ABC):
         return self.name
 
     def named_event(self, item: BaseModel | NamedEvent) -> NamedEvent:
-        """Single-event feeds can return their payload directly."""
+        """With one event type, poll can return their payload directly."""
         models = self.event_models
         if isinstance(item, NamedEvent):
             event = item
         elif len(models) == 1:
             event = NamedEvent(next(iter(models)), item)
         else:
-            raise ValueError(f"Feed {self.name} must return a NamedEvent.")
+            raise ValueError(f"Monitor {self.name} must return a NamedEvent.")
         if models.get(event.name) is not type(event.payload):
-            raise ValueError(f"Invalid event in feed {self.name}.")
+            raise ValueError(f"Invalid event in monitor {self.name}.")
         if (
-            isinstance(event.payload, FeedUpdate)
-            and event.payload.feed != self.source_id
+            isinstance(event.payload, SourceUpdate)
+            and event.payload.source != self.source_id
         ):
-            raise ValueError(f"Invalid source for feed {self.name}.")
+            raise ValueError(f"Invalid source for monitor {self.name}.")
         return event
 
 
 @dataclass(frozen=True)
-class Feed(_Source):
-    """A channel by default. Supply sources to collect feeds, or implement poll."""
+class Channel(Handle):
+    """A channel of the message board, for a server that opens one in Python."""
+
+    name: str
+    retention: str | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        TypeAdapter(Topic).validate_python(self.name)
+
+
+@dataclass(frozen=True)
+class Monitor(_Source):
+    """Check something on a schedule. Implement poll to say what's new."""
 
     every: float = 60
     model: type[BaseModel] = Message
-    sources: Sequence[_Source | FeedDetails | str] | None = field(
-        default=None, kw_only=True
-    )
     # The most seconds one check can take in a Dagster worker.
     timeout: float = field(default=40, kw_only=True)
-
-    @property
-    def polling(self) -> bool:
-        return type(self).poll is not Feed.poll
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -303,36 +308,24 @@ class Feed(_Source):
             or not math.isfinite(self.every)
             or self.every <= 0
         ):
-            raise ValueError("Feed interval must be positive and finite.")
+            raise ValueError("A monitor's interval must be positive and finite.")
         if not math.isfinite(self.timeout) or self.timeout <= 0:
-            raise ValueError("Feed timeout must be positive and finite.")
-        if not self.polling and self.sources is None and not self.publishable:
-            raise ValueError("A channel needs to accept publications.")
-        if self.sources is not None:
-            object.__setattr__(self, "sources", tuple(self.sources))
-        if self.polling and self.sources is not None:
-            raise ValueError("A polling feed cannot also collect other feeds.")
-        if not self.polling and (
-            self.events is not None or self.model is not Message or self.every != 60
-        ):
-            raise ValueError(
-                "Implement poll() on a Feed subclass to configure a polling source."
-            )
+            raise ValueError("A monitor's timeout must be positive and finite.")
         if self.events is not None and self.model is not Message:
             raise ValueError("Declare events or a single model, not both.")
         if not inspect.iscoroutinefunction(self.poll):
-            raise TypeError("A feed needs an async poll function.")
+            raise TypeError("A monitor needs an async poll function.")
 
     @property
     def event_models(self) -> Mapping[str, type[BaseModel]]:
         return self.events if self.events is not None else {self.name: self.model}
 
+    @abstractmethod
     async def poll(self, cursor: str | None) -> Batch | None:
         """Return new items with the next cursor, or None when unchanged."""
-        raise TypeError("Only polling feeds implement poll().")
 
     async def _next_batch(
-        self, cursor: str | None, *, check: FeedCheck | None = None
+        self, cursor: str | None, *, check: Check | None = None
     ) -> Batch | None:
         return await self.read(cursor)
 
@@ -343,51 +336,41 @@ class Feed(_Source):
             return None
         if not isinstance(batch.cursor, str) or not batch.cursor:
             raise ValueError("Provide a nonempty string cursor for a new batch.")
-        # Validate the whole batch before emitting even the first item. A feed
+        # Validate the whole batch before emitting even the first item. A monitor
         # can only publish its declared type, never another source's events.
         for key, data in batch.events.items():
             if not isinstance(key, str) or not key:
-                raise ValueError(f"Invalid event in feed {self.name}.")
+                raise ValueError(f"Invalid event in monitor {self.name}.")
             self.named_event(data)
         return batch
 
 
 @dataclass(frozen=True)
-class Inbox(Feed):
-    """A feed that keeps each event until explicitly deleted."""
-
-    inbox: bool = field(default=True, init=False)
-    retention: str | None = field(default=None, init=False)
-
-
-@dataclass(frozen=True)
-class _FunctionFeed(Feed):
+class _FunctionMonitor(Monitor):
     function: Poll = field(kw_only=True)
 
     async def poll(self, cursor: str | None) -> Batch | None:
         return await self.function(cursor)
 
 
-def feed(
+def monitor(
     name: str,
     *,
     every: float,
     model: type[BaseModel] = Message,
     events: Mapping[str, type[BaseModel]] | None = None,
-    publishable: bool = False,
-) -> Callable[[Poll], Feed]:
+) -> Callable[[Poll], Monitor]:
     """Check an upstream source every N seconds. Return None if unchanged."""
 
-    def register(poll: Poll) -> Feed:
+    def register(poll: Poll) -> Monitor:
         if not inspect.iscoroutinefunction(poll):
-            raise TypeError("A feed needs an async poll function.")
-        return _FunctionFeed(
+            raise TypeError("A monitor needs an async poll function.")
+        return _FunctionMonitor(
             name=name,
             every=every,
             function=poll,
             model=model,
             events=events,
-            publishable=publishable,
         )
 
     return register
@@ -395,7 +378,7 @@ def feed(
 
 @dataclass(frozen=True)
 class Clock(_Source):
-    """A one-shot or recurring clock feed."""
+    """A one-shot or recurring clock."""
 
     when: str
     timezone: str | None = None
@@ -418,8 +401,8 @@ _FORWARDED = "io.croncierge/forwarded"
 
 
 @dataclass(frozen=True)
-class MCPFeed(_Source):
-    """Project one upstream MCP push subscription onto a local feed."""
+class MCPMonitor(_Source):
+    """Project one upstream MCP push subscription onto a local monitor."""
 
     client: Callable[[], Client] = field(repr=False)
     event: str
@@ -428,11 +411,11 @@ class MCPFeed(_Source):
     def __post_init__(self) -> None:
         super().__post_init__()
         if not self.event.strip():
-            raise ValueError("An MCP feed needs an upstream event name.")
+            raise ValueError("An MCP monitor needs an upstream event name.")
         if inspect.iscoroutinefunction(self.transform) or inspect.isasyncgenfunction(
             self.transform
         ):
-            raise TypeError("MCPFeed.transform must be synchronous.")
+            raise TypeError("MCPMonitor.transform must be synchronous.")
 
     @abstractmethod
     def transform(self, event: EventOccurrence) -> BaseModel | NamedEvent | None:
@@ -453,7 +436,7 @@ class MCPFeed(_Source):
         try:
             return self.named_event(item)
         except ValueError:
-            raise ProjectionError(f"Invalid event in feed {self.name}.") from None
+            raise ProjectionError(f"Invalid event in monitor {self.name}.") from None
 
 
 class ProjectionError(ValueError):
