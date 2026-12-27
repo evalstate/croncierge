@@ -340,8 +340,9 @@ async def test_its_feeds_can_be_paused_and_deleted(store):
         with pytest.raises(ToolError, match="paused and retention only"):
             await call(client, "update_feed", name="w", stop_n=3)
         await call(client, "create_channel", name="builds")
-        with pytest.raises(ToolError, match="already a feed of type channel"):
-            await call(client, "save_note", book="builds", key="b", text="", from_="a")
+        await call(client, "create_aggregate", name="all", sources=["builds"])
+        with pytest.raises(ToolError, match="already a feed of type aggregate"):
+            await call(client, "save_note", book="all", key="b", text="", from_="a")
         assert await call(client, "delete_feed", name="w") is True
         assert await call(client, "delete_feed", name="w") is False
         assert await call(client, "notes_in", book="w") == []

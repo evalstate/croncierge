@@ -294,6 +294,12 @@ class MessageBoard(Amenity):
             None, message, context=context, from_=from_, to=to, in_reply_to=message_id
         )
 
+    def receiver(self, name: str) -> str | None:
+        """The ID of the feed that gets messages sent to this name."""
+        with self.transaction(write=False) as tx:
+            feed = tx._feed(name)
+            return feed.id if feed else None
+
     def publish(
         self,
         channel: str | None,

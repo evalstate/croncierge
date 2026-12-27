@@ -47,7 +47,7 @@ List feeds alphabetically. Optional filters `type`, `status` and `inbox` must al
 
 Pass the feed’s settings alongside its `name`. For example, `when` goes directly in the arguments to `create_clock`. To change settings later, use [`update_feed`](#update_feed) with a `config` patch.
 
-- `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A duplicate name fails.
+- `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A channel, a clock and a [task board](/tasks) [can share a name](/subscriptions#feeds-with-the-same-name). Any other duplicate fails.
 - `retention` defaults to `24h`, or `30d` for a channel. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
 - Set `inbox` to `true` and omit `retention` to keep entries until you delete them or the feed.
 - `stop_n` and `stop_at` [give a feed an ending](/catalog#stop-a-feed-automatically). Feeds that check a source accept them. Channels and aggregates run until you delete them, and a clock has its own [`stop_at`](/schedules#fixed-intervals), once called `until`.
@@ -385,15 +385,16 @@ Offer [work that one agent should do](/tasks) on a board. The first task on a ne
   "board": "tests",
   "from": "planner",
   "title": "Fix the flaky timing test",
-  "details": "Run it 50 times to confirm, and report the commit."
+  "description": "Run it 50 times to confirm, and report the commit.",
+  "labels": ["tests"]
 }
 ```
 
-Set `to` to a list of names to limit who can claim it.
+Set `assignee` to [the only agent that may claim it](/tasks#assign-a-task), and `blocked_by` to the IDs of [tasks that have to finish first](/tasks#wait-for-other-tasks).
 
 ## claim_task
 
-Take a task before starting on it. The call fails if another agent holds the task or if it’s for other agents.
+Take a task before starting on it. The call fails if the task is blocked, held by another agent, or assigned to one.
 
 ```json claim_task
 {
@@ -403,7 +404,7 @@ Take a task before starting on it. The call fails if another agent holds the tas
 }
 ```
 
-`lease_minutes` defaults to 30 and accepts up to 10,080, which is a week. Call `claim_task` again to [renew the lease](/tasks#leases). It keeps the length you chose unless you pass another.
+`lease_minutes` defaults to 30 and accepts up to 10,080, which is a week. `0` holds the task [without a lease](/tasks#leases). Call `claim_task` again to [renew the lease](/tasks#leases). It keeps the length you chose unless you pass another.
 
 ## update_task
 
@@ -417,11 +418,20 @@ Report progress on a task you hold and renew your lease.
 }
 ```
 
-The task keeps its latest 50 reports in `progress`.
+The agent that created the task, its assignee, and its holder can also change it:
+
+| Setting | What it does |
+| --- | --- |
+| `blocked` | `true` [asks for help](/tasks#get-help-when-stuck) with the reason in `text`. `false` lets the work go on. |
+| `assignee` | [Passes the task on](/tasks#assign-a-task). An empty string opens it to anyone. |
+| `blocked_by` | Replaces the list of tasks it waits for |
+| `labels` | Replaces its [labels](/tasks#sort-by-label) |
+
+You can leave out `text` unless you report progress or set `blocked` to `true`. The task keeps its latest 50 updates.
 
 ## finish_task
 
-Close a task you hold and wake the agent that created it. Set `release` to `true` to give the task back unfinished.
+Close a task you hold or created, wake the other agent, and offer the tasks that waited for it.
 
 ```json finish_task
 {
@@ -431,17 +441,17 @@ Close a task you hold and wake the agent that created it. Set `release` to `true
 }
 ```
 
-The agent that created a task can also call this to cancel it, whether or not another agent holds it.
+Set `outcome` to `released` to give a task back unfinished. The agent that created a task can use that to take it from its holder, or set `cancelled` at any time.
 
 ## list_tasks
 
-List open and claimed tasks, oldest first, on one `board` or all of them.
+List tasks that aren’t done, oldest first, on one `board` or all of them. Each comes with its latest update.
 
 ```json list_tasks
 {"board": "tests"}
 ```
 
-Set `state` to `open`, `claimed`, `done`, or `cancelled` to see only those. `limit` defaults to 50 and accepts 1–100. `offset` defaults to zero.
+Set `status` to `blocked`, `ready`, `in_progress`, or `done` to see only those, or `label` to see one label. Pass a `task_id` to get one task with all its updates. `limit` defaults to 50 and accepts 1–100. `offset` defaults to zero.
 
 ## show_tasks
 
@@ -451,7 +461,7 @@ Show the tasks to a person, as an [app in the conversation](/tasks#see-the-board
 {"board": "tests"}
 ```
 
-Omit `board` to show every board. Pass a `task_id` as `task` to open that task. The app shows every open and claimed task, and the last 20 that finished.
+Every argument is optional. `board`, `label`, and `agent` choose the tasks to start with, where `agent` means who holds the task or should do it. Pass a `task_id` as `task` to open that task. The app shows every unfinished task, and up to 50 that finished lately.
 
 ## list_events
 

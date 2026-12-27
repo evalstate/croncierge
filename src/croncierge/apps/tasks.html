@@ -1,16 +1,35 @@
 <div id="app">
+  <nav aria-label="Boards, labels and agents">
+    <ul id="all"></ul>
+    <h2>Boards</h2>
+    <ul id="boards"></ul>
+    <h2>Labels</h2>
+    <ul id="labels"></ul>
+    <h2>Agents</h2>
+    <ul id="agents"></ul>
+  </nav>
   <main>
     <header>
-      <h1>Tasks</h1>
+      <button id="back" class="icon" type="button" aria-label="Back" title="Back" hidden>
+        <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+      </button>
+      <h1 id="title">All tasks</h1>
       <select id="board" class="field" aria-label="Board"></select>
+      <select id="agent" class="field" aria-label="Agent"></select>
+      <select id="label" class="field" aria-label="Label"></select>
+      <input id="search" class="field" type="search" placeholder="Search" aria-label="Search tasks" maxlength="256">
+      <button id="columns" class="icon toggle" type="button" aria-label="Columns" title="Columns">
+        <svg viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v11h-4zM16 4h4v7h-4z"/></svg>
+      </button>
       <button id="expand" class="icon" type="button" aria-label="Full screen" title="Full screen" hidden>
         <svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
       </button>
     </header>
     <p id="notice" class="notice" role="status" hidden></p>
-    <div id="scroll" class="scroll">
+    <div id="list" class="scroll">
       <div id="groups"></div>
-      <p id="empty" class="empty" hidden>No tasks yet.</p>
+      <p id="empty" class="empty" hidden></p>
     </div>
+    <div id="task" class="scroll" hidden></div>
   </main>
 </div>

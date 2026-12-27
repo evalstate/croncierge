@@ -30,7 +30,10 @@ from .sqlite import (
     _definitions,
     _delete,
     _delete_event,
-    _lookup,
+    _exclusive,
+    _key,
+    _named,
+    _receiver,
     _refusal,
     _save,
     _valid_number,
@@ -189,11 +192,19 @@ class Transaction:
 
     def feeds(self) -> list[str]:
         """Name every feed that this amenity can send to."""
-        return [f.name for f in _definitions(self._db) if self._amenity._accepts(f)]
+        accepted = filter(self._amenity._accepts, _definitions(self._db))
+        return list(dict.fromkeys(feed.name for feed in accepted))
+
+    def _feed(self, name: str) -> Definition | None:
+        """The feed of this amenity with this name. Others can use the name too."""
+        return _receiver(_named(self._db, name), self._amenity._accepts)
 
     def retention(self, feed: str) -> timedelta | None:
         """How long a feed keeps events. None if it keeps them until deletion."""
-        return _lookup(self._db, feed).lifetime
+        found = self._feed(feed)
+        if found is None:
+            raise ValueError(f"{self._amenity.name} has no feed named {feed!r}.")
+        return found.lifetime
 
     def event(self, event_id: str) -> StoredEvent | None:
         """Read one event from any feed's history. None if it's absent or has expired."""
@@ -215,41 +226,42 @@ class Transaction:
             raise ValueError(
                 f"Declare {type(event).__name__} with @{amenity.name}.event first."
             )
-        if not db.execute(
-            "SELECT 1 FROM feeds WHERE name=? OR catalog=? LIMIT 1", (feed, feed)
-        ).fetchone():
+        definition = self._feed(feed)
+        if definition is None and (other := _exclusive(db, feed)):
+            if name == MESSAGE_EVENT:
+                raise ValueError(_refusal(other, allowed=False))
+            raise ValueError(
+                f"{feed!r} is already a feed of type {other.type}. "
+                f"Choose another name for {amenity.name}."
+            )
+        if definition is None:
             definition = Definition(
                 name=feed,
                 type=amenity._feed_type,
                 config={},
                 retention=amenity.retention,
             )
-            _save(db, definition, new=True)
-        definition = _lookup(db, feed)
-        allowed = amenity._accepts(definition)
-        if not allowed and name != MESSAGE_EVENT:
-            raise ValueError(
-                f"{feed!r} is already a feed of type {definition.type}. "
-                f"Choose another name for {amenity.name}."
-            )
-        if not allowed or definition.paused or definition.completed_at:
-            raise ValueError(_refusal(definition, allowed))
+            _save(db, definition, new=True, group=amenity._feed_type)
+        if definition.paused or definition.completed_at:
+            raise ValueError(_refusal(definition, allowed=True))
         item = StoredEvent(
             event_id=event_id or uuid4().hex,
             timestamp=self.now,
             data=FeedEvent.wrap(feed, NamedEvent(name, event)),
         )
-        if not _append(db, item):
+        if not _append(db, item, _key(db, definition)):
             raise ValueError(f"An event with the ID {item.event_id!r} already exists.")
         return item
 
     def delete_event(self, feed: str, event_id: str) -> bool:
         """Remove an event from a feed's history. False if absent. Copies in other feeds
         stay, and agents may have received it."""
-        if not self._amenity._accepts(_lookup(self._db, feed)):
+        found = self._feed(feed)
+        if found is None:
             raise ValueError(f"{feed!r} isn't a feed of {self._amenity.name}.")
         result = self._writable().execute(
-            "DELETE FROM entries WHERE feed=? AND event_id=?", (feed, event_id)
+            "DELETE FROM entries WHERE feed=? AND event_id=?",
+            (_key(self._db, found), event_id),
         )
         return result.rowcount == 1
 
@@ -418,6 +430,8 @@ class Amenity(LocalProvider):
             broker.events.event(name)(model)
             if issubclass(model, Addressed):
                 broker.events.addressed.add(name)
+        if isinstance(broker.store, SQLStore):
+            broker.store.group_feeds(self._feed_type)
         self._broker = broker
         broker.amenities[self.name] = self
 

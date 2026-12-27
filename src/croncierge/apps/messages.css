@@ -1,84 +1,3 @@
-#app {
-  display: flex;
-  height: 100%;
-}
-
-nav {
-  width: 200px;
-  flex: none;
-  padding: 10px 8px;
-  border-right: 1px solid var(--border);
-  background: var(--sidebar);
-  overflow-y: auto;
-}
-
-nav ul {
-  padding: 0;
-  list-style: none;
-}
-
-nav h2 {
-  padding: 18px 8px 4px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-nav button {
-  --face: 20px;
-  display: flex;
-  width: 100%;
-  height: 30px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-  border-radius: var(--radius);
-  color: var(--muted-foreground);
-  font-size: 13px;
-  text-align: left;
-}
-
-nav button .name {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-nav button[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--foreground);
-  font-weight: 500;
-}
-
-@media (hover: hover) {
-  nav button:hover {
-    background: var(--accent);
-    color: var(--foreground);
-  }
-}
-
-header select {
-  display: none;
-}
-
-#search {
-  width: 200px;
-}
-
-.toggle[aria-pressed="true"] {
-  background: var(--accent);
-  font-weight: 500;
-}
-
-#back {
-  margin-left: -8px;
-}
-
-.reading :is(#search, #unread) {
-  display: none;
-}
-
 /* One row per thread */
 #threads {
   padding: 0;
@@ -204,37 +123,6 @@ header select {
   background: color-mix(in oklab, var(--mention) 40%, var(--background));
 }
 
-.post {
-  display: flex;
-  gap: 12px;
-}
-
-.post > div {
-  min-width: 0;
-  flex: 1;
-}
-
-.byline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 8px;
-}
-
-.byline strong {
-  font-weight: 600;
-}
-
-.byline time,
-.byline .muted {
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-
-.mention {
-  color: var(--mention);
-}
-
 .labels {
   display: flex;
   flex-wrap: wrap;
@@ -267,25 +155,6 @@ summary {
 }
 
 @media (max-width: 639px) {
-  nav,
-  main:not(.reading) h1 {
-    display: none;
-  }
-
-  header select {
-    display: block;
-    flex: 1 1 0;
-  }
-
-  .reading header select {
-    display: none;
-  }
-
-  #search {
-    width: 100%;
-    order: 1;
-  }
-
   .row {
     padding: 12px 14px 12px 20px;
   }

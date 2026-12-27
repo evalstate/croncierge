@@ -131,43 +131,69 @@ async def test_an_agent_sees_what_others_sent_it(client):
 
 
 async def test_show_tasks_groups_work_and_opens_one_task(client):
-    ids = {}
-    for title in ("held", "waiting", "finished", "dropped"):
+    async def create(title, **more):
         task = await call(
-            client, "create_task", board="tests", title=title, from_="planner"
+            client, "create_task", board="tests", title=title, from_="planner", **more
         )
-        ids[title] = task.structured_content["task_id"]
-    for title in ("held", "finished"):
-        await call(client, "claim_task", task_id=ids[title], from_="fixer")
-    for note in ("first note", "second note"):
-        await call(client, "update_task", task_id=ids["held"], text=note, from_="fixer")
+        return task.structured_content["task_id"]
+
+    held, stuck, dropped = [await create(t) for t in ("held", "stuck", "dropped")]
+    waiting = await create("waiting", blocked_by=[held])
+    await create("ready", assignee="writer")
+    for task_id in (held, stuck):
+        await call(client, "claim_task", task_id=task_id, from_="fixer")
+    for text in ("first note", "second note"):
+        await call(client, "update_task", task_id=held, text=text, from_="fixer")
     await call(
-        client, "finish_task", task_id=ids["finished"], result="ok", from_="fixer"
+        client,
+        "update_task",
+        task_id=stuck,
+        text="Needs a key",
+        blocked=True,
+        from_="fixer",
     )
     await call(
-        client, "finish_task", task_id=ids["dropped"], result="no", from_="planner"
+        client,
+        "finish_task",
+        task_id=dropped,
+        result="no",
+        outcome="cancelled",
+        from_="planner",
     )
 
     board = await call(client, "show_tasks")
     shown = board.structured_content
     assert shown["boards"] == ["tests"]
-    states = [(task["title"], task["state"]) for task in shown["tasks"]]
-    assert states == [
-        ("held", "claimed"),
-        ("waiting", "open"),
-        ("dropped", "cancelled"),
-        ("finished", "done"),
-    ]
-    assert [note["text"] for note in shown["tasks"][0]["progress"]] == ["second note"]
-    assert shown["tasks"][0]["finished_at"] is None and shown["tasks"][2]["finished_at"]
+    assert {task["title"]: task["status"] for task in shown["tasks"]} == {
+        "held": "in_progress",
+        "stuck": "blocked",
+        "waiting": "blocked",
+        "ready": "ready",
+        "dropped": "done",
+    }
+    [first] = [task for task in shown["tasks"] if task["title"] == "held"]
+    assert [update["text"] for update in first["updates"]] == ["second note"]
     text = board.content[0].text
     assert "In progress (1)\n- held" in text
     assert "held by fixer, 29 min left on the lease" in text
+    assert ": Needs a key" in text and ": waits for held" in text
+    assert "assigned to writer" in text
 
-    opened = await call(client, "show_tasks", task=ids["held"])
-    notes = opened.structured_content["open"]["progress"]
-    assert [note["text"] for note in notes] == ["first note", "second note"]
+    opened = await call(client, "show_tasks", task=held)
+    updates = opened.structured_content["open"]["updates"]
+    assert [update["text"] for update in updates] == ["first note", "second note"]
     assert "first note" in opened.content[0].text
+    opened = await call(client, "show_tasks", task=waiting)
+    assert "Waits for held (in_progress)" in opened.content[0].text
+
+    async def titles(**filters):
+        found = await call(client, "show_tasks", **filters)
+        return {task["title"] for task in found.structured_content["tasks"]}
+
+    await call(client, "update_task", task_id=waiting, labels=["docs"], from_="planner")
+    assert await titles(label="docs") == {"waiting"}
+    assert await titles(agent="fixer") == {"held", "stuck"}
+    assert await titles(agent="writer") == {"ready"}
 
     empty = await call(client, "show_tasks", board="elsewhere")
     assert empty.structured_content["tasks"] == []

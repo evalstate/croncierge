@@ -84,6 +84,21 @@ async def claim(client, task, name, **options):
     )
 
 
+async def update(client, task, name, text=None, **options):
+    return await call(
+        client,
+        "update_task",
+        task_id=task["task_id"],
+        from_=name,
+        **({} if text is None else {"text": text}),
+        **options,
+    )
+
+
+async def listed(client, **options):
+    return await call(client, "list_tasks", **options)
+
+
 async def finish(client, task, name, result="Done", **options):
     return await call(
         client,
@@ -97,7 +112,7 @@ async def finish(client, task, name, result="Done", **options):
 
 async def test_one_agent_gets_the_task_and_the_creator_hears_the_result(client):
     lead, fixer, rival = await agents(client)
-    task = await create(client, details="Check the retry fix.")
+    task = await create(client, description="Check the retry fix.")
     assert await lead.hears() == []
     assert await fixer.hears() == await rival.hears() == ["task.available"]
 
@@ -112,7 +127,7 @@ async def test_one_agent_gets_the_task_and_the_creator_hears_the_result(client):
     assert all("holds this task until" in reason for reason in refused)
 
     done = await finish(client, task, winners.pop(), "Approved.")
-    assert (done["state"], done["result"], done["lease_until"]) == (
+    assert (done["status"], done["result"], done["lease_until"]) == (
         "done",
         "Approved.",
         None,
@@ -137,8 +152,8 @@ async def test_the_holder_is_warned_and_then_the_task_is_offered_again(client, c
     await advance(client, clock, 5)
     await rival.waits_for("task.available")
     await fixer.waits_for("task.available")
-    (offered,) = await call(client, "list_tasks", state="open")
-    assert (offered["holder"], offered["lease_until"]) == ("fixer", None)
+    (offered,) = await call(client, "list_tasks", status="ready")
+    assert (offered["holder"], offered["lease_until"]) == (None, None)
     assert await lead.hears() == []
 
 
@@ -152,7 +167,7 @@ async def test_renewing_or_reporting_progress_restarts_the_lease(client, clock, 
     renewed = await call(client, tool, task_id=task["task_id"], from_="fixer", **text)
     # Without another length, the one chosen first applies.
     assert renewed["lease_minutes"] == 60
-    assert [note["text"] for note in renewed["progress"]] == list(text.values())
+    assert [note["text"] for note in renewed["updates"]] == list(text.values())
     await advance(client, clock, 40)
     await call(client, "create_task", board="reviews", title="Next", from_="lead")
     assert await fixer.hears() == await rival.hears() == ["task.available"] * 2
@@ -164,11 +179,11 @@ async def test_a_busy_agent_can_finish_late_unless_another_has_the_task(client, 
     for task in (late, lost):
         await claim(client, task, "fixer")
     await advance(client, clock, 31)
-    await until(lambda: call(client, "list_tasks", state="claimed"), [])
+    await until(lambda: call(client, "list_tasks", status="in_progress"), [])
 
     with pytest.raises(ToolError, match="Claim this task first"):
         await finish(client, late, "rival")
-    assert (await finish(client, late, "fixer"))["state"] == "done"
+    assert (await finish(client, late, "fixer"))["status"] == "done"
 
     await claim(client, lost, "rival")
     with pytest.raises(ToolError, match="rival holds this task"):
@@ -186,9 +201,9 @@ async def test_a_task_can_be_given_back(client, clock):
     task = await create(client)
     await claim(client, task, "fixer")
     await fixer.hears(), await rival.hears()
-    back = await finish(client, task, "fixer", "I can't reach CI.", release=True)
-    assert (back["state"], back["holder"]) == ("open", None)
-    assert back["progress"][-1]["text"] == "I can't reach CI."
+    back = await finish(client, task, "fixer", "I can't reach CI.", outcome="released")
+    assert (back["status"], back["holder"]) == ("ready", None)
+    assert back["updates"][-1]["text"] == "I can't reach CI."
     assert await rival.hears() == ["task.available"]
     assert await fixer.hears() == await lead.hears() == []
     # The old lease can't end a claim made after it.
@@ -199,38 +214,275 @@ async def test_a_task_can_be_given_back(client, clock):
     assert await rival.hears() == ["task.available"]
 
 
-async def test_the_creator_can_cancel(client):
+async def test_the_creator_can_cancel_or_finish(client):
     lead, fixer, _ = await agents(client)
     task, unclaimed = await create(client), await create(client)
     await claim(client, task, "fixer")
     await fixer.hears()
-    with pytest.raises(ToolError, match="Only the agent that holds"):
-        await finish(client, task, "lead", release=True)
-    assert (await finish(client, task, "lead", "Not needed"))["state"] == "cancelled"
+    with pytest.raises(ToolError, match="Only lead, who created it, can cancel"):
+        await finish(client, task, "fixer", outcome="cancelled")
+    gone = await finish(client, task, "lead", "Not needed", outcome="cancelled")
+    assert (gone["status"], gone["cancelled"]) == ("done", True)
     assert await fixer.hears() == ["task.finished"]
-    await finish(client, unclaimed, "lead", "Not needed")
+    done = await finish(client, unclaimed, "lead", "I did it")
+    assert (done["status"], done["cancelled"]) == ("done", False)
     assert await fixer.hears() == await lead.hears() == []
 
 
-async def test_a_task_can_be_for_named_agents(client):
-    _, fixer, rival = await agents(client)
-    elsewhere = Agent(client, "elsewhere")
-    await elsewhere.hears()
-    task = await create(client, to=["fixer", "elsewhere"])
-    assert await fixer.hears() == await elsewhere.hears() == ["task.available"]
-    assert await rival.hears() == []
-    with pytest.raises(ToolError, match="for fixer, elsewhere"):
+async def test_only_the_assignee_can_claim_and_it_comes_back_to_them(client, clock):
+    lead, fixer, rival = await agents(client)
+    task = await create(client, assignee="fixer")
+    assert (task["assignee"], task["holder"]) == ("fixer", None)
+    assert (await fixer.hears(), await rival.hears()) == (["task.available"], [])
+    with pytest.raises(ToolError, match="assigned to fixer"):
         await claim(client, task, "rival")
+    await claim(client, task, "fixer", lease_minutes=6)
+    await advance(client, clock, 7)
+    await fixer.waits_for("task.available")
+    assert await rival.hears() == await lead.hears() == []
+
+
+async def test_reassigning_moves_the_task_and_tells_the_holder(client, clock):
+    _, fixer, rival = await agents(client)
+    task = await create(client)
+    await claim(client, task, "fixer")
+    await fixer.hears(), await rival.hears()
+    with pytest.raises(ToolError, match="fixer holds this task"):
+        await update(client, task, "rival", "Mine", assignee="rival")
+    moved = await update(client, task, "lead", "You know CI", assignee="rival")
+    assert (moved["status"], moved["assignee"], moved["holder"]) == (
+        "ready",
+        "rival",
+        None,
+    )
+    assert await rival.hears() == ["task.available"]
+    assert await fixer.hears() == ["task.lease_ending"]
+    with pytest.raises(ToolError, match="assigned to rival"):
+        await update(client, task, "fixer", "Still going")
+    # The assignee can pass it on, and an empty name opens it to anyone.
+    await update(client, task, "rival", "Not me", assignee="")
+    assert await fixer.hears() == ["task.available"]
+    assert (await claim(client, task, "fixer"))["holder"] == "fixer"
+
+
+async def test_a_task_waits_for_every_task_that_blocks_it(client):
+    _, fixer, rival = await agents(client)
+    first, second = await create(client), await create(client)
+    ids = [first["task_id"], second["task_id"]]
+    last = await create(client, blocked_by=ids, assignee="fixer")
+    assert last["status"] == "blocked"
+    assert [d["status"] for d in last["blocked_by"]] == ["ready", "ready"]
+    assert await fixer.hears() == ["task.available"] * 2
+    await rival.hears()
+    with pytest.raises(ToolError, match="It waits for 'Review', 'Review'"):
+        await claim(client, last, "fixer")
+    await claim(client, first, "rival")
+    await finish(client, first, "rival")
+    assert await fixer.hears() == []
+    # Finishing the last one wakes the assignee, even if it was the one who did it.
+    await claim(client, second, "fixer")
+    await finish(client, second, "fixer")
+    assert await fixer.hears() == ["task.available"]
+    assert await rival.hears() == []
+    assert (await claim(client, last, "fixer"))["status"] == "in_progress"
+    assert [t["task_id"] for t in await listed(client, status="done")] == ids
+
+
+async def test_a_stated_blocker_stops_the_lease_and_keeps_the_place(client, clock):
+    lead, fixer, rival = await agents(client)
+    task = await create(client)
+    await claim(client, task, "fixer")
+    await fixer.hears(), await rival.hears()
+    stuck = await update(client, task, "fixer", "I need an API key", blocked=True)
+    assert (stuck["status"], stuck["holder"], stuck["lease_until"]) == (
+        "blocked",
+        "fixer",
+        None,
+    )
+    assert (stuck["blocker"]["agent"], stuck["blocker"]["text"]) == (
+        "fixer",
+        "I need an API key",
+    )
+    assert await lead.hears() == ["task.blocked"]
+    await advance(client, clock, 600)
+    await create(client)
+    assert await fixer.hears() == await rival.hears() == ["task.available"]
+    with pytest.raises(ToolError, match="blocked. I need an API key"):
+        await claim(client, task, "rival")
+
+    back = await update(client, task, "lead", "It's in the vault", blocked=False)
+    assert (back["status"], back["holder"], back["blocker"]) == (
+        "in_progress",
+        "fixer",
+        None,
+    )
+    assert await fixer.hears() == ["task.available"]
+    assert await rival.hears() == []
+    # A holder that never comes back loses the task like any other.
+    await advance(client, clock, 31)
+    await rival.waits_for("task.available")
+
+
+async def test_a_holder_can_wait_for_a_task_it_found_on_the_way(client):
+    lead, fixer, rival = await agents(client)
+    task = await create(client)
+    await claim(client, task, "fixer")
+    found = await create(client)
+    await fixer.hears(), await rival.hears()
+    waiting = await update(
+        client, task, "fixer", "Needs this", blocked_by=[found["task_id"]]
+    )
+    assert (waiting["status"], waiting["holder"]) == ("blocked", "fixer")
+    assert await lead.hears() == []
+    await claim(client, found, "rival")
+    await finish(client, found, "rival")
+    assert (await fixer.hears(), await rival.hears()) == (["task.available"], [])
+    (resumed,) = await listed(client, status="in_progress")
+    assert (resumed["task_id"], resumed["holder"]) == (task["task_id"], "fixer")
+
+
+async def test_the_holder_hears_when_someone_else_blocks_its_task(client, clock):
+    _, fixer, _ = await agents(client)
+    task = await create(client)
+    await claim(client, task, "fixer")
+    await fixer.hears()
+    await update(client, task, "lead", "Hold on", blocked=True)
+    assert await fixer.hears() == ["task.blocked"]
+    await update(client, task, "lead", "Go on", blocked=False)
+    await advance(client, clock, 31)
+    await until(lambda: listed(client, status="in_progress"), [])
+    # An agent whose lease ended has no place left to keep.
+    await update(client, task, "lead", "Hold on", blocked=True)
+    await update(client, task, "lead", "Go on", blocked=False)
+    assert [t["status"] for t in await listed(client)] == ["ready"]
+
+
+async def test_a_task_can_be_held_without_a_lease(client, clock):
+    _, fixer, rival = await agents(client)
+    task = await create(client)
+    held = await claim(client, task, "fixer", lease_minutes=0)
+    assert (held["status"], held["holder"]) == ("in_progress", "fixer")
+    assert (held["lease_minutes"], held["lease_until"]) == (None, None)
+    await fixer.hears(), await rival.hears()
+    await advance(client, clock, 60 * 24 * 7)
+    await create(client)
+    assert await fixer.hears() == await rival.hears() == ["task.available"]
+    with pytest.raises(ToolError, match="fixer holds this task.$"):
+        await claim(client, task, "rival")
+    assert (await update(client, task, "fixer", "Halfway"))["lease_until"] is None
+
+    # Its creator can take it back from an agent that never returns.
+    with pytest.raises(ToolError, match="fixer holds this task"):
+        await finish(client, task, "rival", outcome="released")
+    back = await finish(client, task, "lead", "No answer", outcome="released")
+    assert (back["status"], back["holder"]) == ("ready", None)
+    assert await fixer.hears() == ["task.lease_ending", "task.available"]
+    assert await rival.hears() == ["task.available"]
+    with pytest.raises(ToolError, match="Nobody holds"):
+        await finish(client, task, "lead", outcome="released")
+    # The next holder starts from the default lease.
+    assert (await claim(client, task, "rival"))["lease_minutes"] == 30
+
+
+async def test_a_claim_can_change_between_a_lease_and_none(client, clock):
+    task = await create(client)
+    await claim(client, task, "fixer")
+    await claim(client, task, "fixer", lease_minutes=0)
+    await advance(client, clock, 60)
+    await create(client)
+    (held,) = await listed(client, status="in_progress")
+    assert held["holder"] == "fixer"
+    leased = await claim(client, task, "fixer", lease_minutes=5)
+    assert (leased["lease_minutes"], leased["lease_until"] is None) == (5, False)
+
+
+async def test_labels_sort_tasks_and_events(client):
+    filters = {"label": "docs"}
+    cursor = (await poll_events_mcp(client, "task.available", filters)).cursor
+    docs = await create(client, labels=["docs", "urgent", "docs"])
+    bug = await create(client, labels=["bug"])
+    assert docs["labels"] == ["docs", "urgent"]
+    assert await listed(client, label="docs") == [docs]
+    batch = await poll_events_mcp(client, "task.available", filters, cursor=cursor)
+    assert [event.data["task_id"] for event in batch.events] == [docs["task_id"]]
+    changed = await update(client, bug, "lead", labels=["docs"])
+    assert (changed["labels"], changed["update_count"]) == (["docs"], 0)
+    assert len(await listed(client, label="docs")) == 2
+    for options in ({}, {"blocked": True}):
+        with pytest.raises(ToolError, match="Say what happened"):
+            await update(client, bug, "lead", **options)
+    with pytest.raises(ToolError, match="Claim this task first"):
+        await update(client, bug, "rival", labels=[])
+
+
+async def test_circles_and_unknown_tasks_are_refused(client):
+    first = await create(client)
+    second = await create(client, blocked_by=[first["task_id"]])
+    third = await create(client, blocked_by=[second["task_id"]])
+    for blocker in (first, third):
+        with pytest.raises(ToolError, match="wait for each other"):
+            await update(client, first, "lead", "Oops", blocked_by=[blocker["task_id"]])
+    with pytest.raises(ToolError, match="not found"):
+        await create(client, blocked_by=["nope"])
+    # A refused change leaves nothing behind.
+    assert (await listed(client))[0] == first
+    # A finished task blocks nothing, so it can't close a circle.
+    await finish(client, first, "lead")
+    reopened = await create(client, blocked_by=[first["task_id"]])
+    assert reopened["status"] == "ready"
+
+
+@pytest.mark.parametrize("how", ["cancelled", "deleted"])
+async def test_losing_a_dependency_asks_the_creator_to_decide(client, how):
+    lead, fixer, _ = await agents(client)
+    needed = await call(
+        client, "create_task", board="other", title="Build", from_="ops"
+    )
+    task = await create(client, blocked_by=[needed["task_id"]], assignee="fixer")
+    if how == "cancelled":
+        await finish(client, needed, "ops", "No budget", outcome="cancelled")
+    else:
+        await call(client, "delete_feed", name="other")
+    assert (await lead.hears(), await fixer.hears()) == (["task.blocked"], [])
+    (stuck,) = await listed(client)
+    assert (stuck["status"], stuck["blocked_by"]) == ("blocked", [])
+    assert stuck["blocker"]["text"].startswith(f"Build was {how}")
+    await update(client, task, "lead", "Go without it", blocked=False)
+    assert await fixer.hears() == ["task.available"]
+
+
+async def test_a_list_shows_the_latest_update_and_one_task_shows_them_all(client):
+    task = await create(client)
+    await claim(client, task, "fixer")
+    for text in ("One", "Two"):
+        await update(client, task, "fixer", text)
+
+    async def updates(**options):
+        (found,) = await listed(client, **options)
+        return [u["text"] for u in found["updates"]], found["update_count"]
+
+    assert await updates() == (["Two"], 2)
+    assert await updates(task_id=task["task_id"]) == (["One", "Two"], 2)
+    assert await listed(client, task_id="nope") == []
 
 
 async def test_events_advertise_their_filters(client):
     offered = {event.name: event for event in await list_events(client)}
-    for name in ("task.available", "task.lease_ending", "task.finished"):
-        assert set(offered[name].input_schema["properties"]) == {"board", "agent"}
+    for name in (
+        "task.available",
+        "task.blocked",
+        "task.lease_ending",
+        "task.finished",
+    ):
+        assert set(offered[name].input_schema["properties"]) == {
+            "board",
+            "label",
+            "agent",
+        }
     filters = {"board": "reviews", "agent": "fixer"}
     cursor = (await poll_events_mcp(client, "task.available", filters)).cursor
     task = await create(client)
-    await create(client, to=["rival"])
+    await create(client, assignee="rival")
     await call(client, "create_task", board="other", title="No", from_="lead")
     batch = await poll_events_mcp(client, "task.available", filters, cursor=cursor)
     assert [event.data["task_id"] for event in batch.events] == [task["task_id"]]
@@ -251,7 +503,7 @@ async def test_listing_and_deleting_a_board(client):
     assert await ids() == [first, second, other["task_id"]]
     assert await ids(board="reviews") == [first, second]
     assert await ids(board="reviews", limit=1, offset=1) == [second]
-    assert await ids(state="done") == [third]
+    assert await ids(status="done") == [third]
     assert await call(client, "delete_feed", name="reviews") is True
     assert await ids() == [other["task_id"]]
 

@@ -8,7 +8,6 @@ const looked = new Map(); // Thread ID to its latest activity when someone opene
 const drawn = new Set(); // Rows and messages on show before, to highlight only new ones.
 
 const latest = (times) => times.reduce((a, b) => (b && b > a ? b : a), "");
-const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function show(change) {
   Object.assign(view, { limit: PAGE, thread: "" }, change);
@@ -57,15 +56,6 @@ function row({ thread, unread }) {
   const mark = thread.thread + thread.last_activity;
   if (thread.last_activity > started && !drawn.has(mark)) node.classList.add("new");
   drawn.add(mark);
-  return el("li", "", node);
-}
-
-function item({ label, on, change, agent }) {
-  const node = button("", "", () => show(change));
-  if (agent) node.append(face(agent));
-  node.append(el("span", "name", label));
-  node.title = label;
-  node.setAttribute("aria-pressed", String(on));
   return el("li", "", node);
 }
 
@@ -157,8 +147,8 @@ function draw() {
     on: agent === name,
     change: { agent: agent === name ? "" : name },
   }));
-  reconcile($("channels"), channels.map((c) => [c.label, c]), item);
-  reconcile($("agents"), agents.map((a) => [a.label, a]), item);
+  sidebar($("channels"), channels, show);
+  sidebar($("agents"), agents, show);
   options($("channel"), [["", ["", "All channels"]], ...board.channels.map((c) => [c.channel, [c.channel, "#" + c.channel]])], channel);
   options($("agent"), [["", ["", "All agents"]], ...agents.map((a) => [a.label, [a.label, a.label]])], agent);
   if (document.activeElement !== $("search")) $("search").value = text;
@@ -212,9 +202,6 @@ $("back").onclick = leave;
 $("list").onscroll = ({ target }) => {
   if (!target.hidden) target.place = target.scrollTop;
 };
-addEventListener("keydown", ({ key }) => {
-  if (key === "Escape" && view.thread) leave();
-});
 $("older").onclick = () => {
   view.limit = Math.min(view.limit + PAGE, 100);
   readNow();

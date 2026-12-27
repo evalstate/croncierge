@@ -28,6 +28,16 @@ Values in one list are alternatives. Each supplied list must match. `feeds` sele
 
 Find feeds with [`list_feeds`](/reference/tools#list_feeds). [`get_feed`](/reference/tools#get_feed) returns a ready-to-use subscription and a schema for each type of payload.
 
+### Feeds with the same name
+
+A channel, a clock and a task board can all be called `builds`. A subscription to `{"feeds":["builds"]}` receives events from all three. Add `types` to choose one:
+
+```json
+{"feeds": ["builds"], "types": ["message.published"]}
+```
+
+Tools that take a feed’s name, such as [`get_feed`](/reference/tools#get_feed), ask for its `type` when several feeds share it. Use the type that `list_feeds` shows, such as `channel`, `clock` or `tasks`. A feed that watches a source and an aggregate need a name that nothing else uses, so other clients can’t send events under it.
+
 ## Catch the first alert
 
 A short timer can fire while a client connects. A [rain forecast](/catalog/rain) can already meet your threshold on the first check. To catch either one, subscribe to the feed name **before** [creating the feed](/reference/tools#creating-feeds). Wait until the host confirms the subscription is active.

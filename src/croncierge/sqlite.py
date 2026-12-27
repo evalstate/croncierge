@@ -62,14 +62,67 @@ def _refusal(feed: Definition, allowed: bool) -> str:
     return f"Feed {feed.name!r} is paused. Resume it with update_feed and paused=false."
 
 
-def _lookup(db: Transaction, name: str, expected_id: str | None = None) -> Definition:
+def _group(kind: str) -> str:
+    """Names are unique within a group. Channels, clocks and each amenity's feeds are
+    groups that can share a name. Every other feed needs a name that nothing else has, so
+    that no message or note reaches subscribers under the name of a source they trust."""
+    return kind if kind in ("channel", "clock") else "feed"
+
+
+def _exclusive(db: Transaction, name: str) -> Definition | None:
+    """The feed with this name, if it doesn't share it."""
     row = db.execute(
-        "SELECT id,body FROM feeds WHERE name=? AND state!='invalid'", (name,)
+        "SELECT id,body FROM feeds WHERE title=? AND grouping='feed'", (name,)
     ).fetchone()
-    if row is None:
+    return _parse(name, *row) if row else None
+
+
+def _named(db: Transaction, name: str) -> list[Definition]:
+    """Every readable feed with this name. Different groups can use the same one."""
+    rows = db.execute(
+        "SELECT id,body FROM feeds WHERE title=? AND state!='invalid' ORDER BY grouping",
+        (name,),
+    ).fetchall()
+    feeds, unreadable = [], None
+    for row in rows:
+        try:
+            feeds.append(_parse(name, *row))
+        except ValueError as error:
+            unreadable = error
+    if unreadable and not feeds:
+        raise unreadable
+    return feeds
+
+
+def _choose(name: str, feeds: list[Definition]) -> Definition:
+    if len(feeds) > 1:
+        kinds = ", ".join(sorted(f.type for f in feeds))
+        raise ValueError(
+            f"Several feeds are named {name!r}. Pass type to choose one: {kinds}."
+        )
+    return feeds[0]
+
+
+def _lookup(
+    db: Transaction,
+    name: str,
+    expected_id: str | None = None,
+    *,
+    group: str | None = None,
+) -> Definition:
+    if group is None:
+        feeds = _named(db, name)
+    else:
+        rows = db.execute(
+            """SELECT id,body FROM feeds WHERE title=? AND grouping=?
+            AND state!='invalid'""",
+            (name, group),
+        ).fetchall()
+        feeds = [_parse(name, *row) for row in rows]
+    if not feeds:
         alias = db.execute(
-            "SELECT name FROM feeds WHERE state!='invalid' AND "
-            "(catalog=? OR substr(catalog,1,?)=?) ORDER BY name LIMIT 1",
+            "SELECT title FROM feeds WHERE state!='invalid' AND "
+            "(catalog=? OR substr(catalog,1,?)=?) ORDER BY title LIMIT 1",
             (name, len(name) + 1, name + ":"),
         ).fetchone()
         if alias:
@@ -79,12 +132,25 @@ def _lookup(db: Transaction, name: str, expected_id: str | None = None) -> Defin
         raise ValueError(
             f"Feed {name!r} not found. Call list_feeds for existing names."
         )
-    if expected_id is not None and expected_id != row[0]:
-        raise ValueError(f"Feed {name!r} has been replaced. Get the new feed first.")
-    return _parse(name, *row)
+    if expected_id is None:
+        return _choose(name, feeds)
+    for feed in feeds:
+        if feed.id == expected_id:
+            return feed
+    raise ValueError(f"Feed {name!r} has been replaced. Get the new feed first.")
 
 
-def _save(db: Transaction, feed: Definition, *, new: bool = False) -> None:
+def _key(db: Transaction, feed: Definition) -> str:
+    """Events and routes refer to a feed by this key. It equals the name unless another
+    group was already using that name."""
+    (key,) = db.execute("SELECT name FROM feeds WHERE id=?", (feed.id,)).fetchone()
+    return key
+
+
+def _save(
+    db: Transaction, feed: Definition, *, new: bool = False, group: str | None = None
+) -> None:
+    """Pass a group when an amenity creates a feed of its own type."""
     deadline = (
         feed.clock.next_at.timestamp() if feed.clock and not feed.paused else None
     )
@@ -102,39 +168,80 @@ def _save(db: Transaction, feed: Definition, *, new: bool = False) -> None:
         catalog = source.key
         if seconds != source.default_seconds:
             catalog += f":{float(seconds)}"
-    fields = (feed.id, feed.model_dump_json(), state, deadline, ttl, catalog, feed.name)
+    fields = (feed.id, feed.model_dump_json(), state, deadline, ttl, catalog)
     # Writers are serialized on both backends. Check catalog collisions before
     # updating, since an integrity error aborts the transaction on PostgreSQL.
     if catalog is not None:
         existing = db.execute(
-            "SELECT name FROM feeds WHERE catalog=?", (catalog,)
+            "SELECT title,id FROM feeds WHERE catalog=?", (catalog,)
         ).fetchone()
-        if existing and (new or existing[0] != feed.name):
+        if existing and (new or existing[1] != feed.id):
             raise ValueError(
                 f"Catalog source {catalog.partition(':')[0]!r} already has a feed named "
                 f"{existing[0]!r}. Call get_feed for its subscription."
             )
     if new:
-        if not db.execute(
-            "INSERT INTO feeds(id,body,state,deadline,ttl,catalog,name) "
-            "VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-            fields,
-        ).rowcount:
+        group = group or _group(feed.type)
+        others = {
+            other
+            for (other,) in db.execute(
+                "SELECT grouping FROM feeds WHERE title=?", (feed.name,)
+            ).fetchall()
+        }
+        conflict = others if group == "feed" else others & {"feed", group}
+        # ':' is never part of a name, so this can't match another feed's key.
+        taken = db.execute("SELECT 1 FROM feeds WHERE name=?", (feed.name,)).fetchone()
+        key = f"{group}:{feed.name}" if taken else feed.name
+        if (
+            conflict
+            or not db.execute(
+                "INSERT INTO feeds(id,body,state,deadline,ttl,catalog,name,title,grouping) "
+                "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                (*fields, key, feed.name, group),
+            ).rowcount
+        ):
             raise ValueError(
                 f"Feed {feed.name!r} already exists. Call get_feed or choose a different name."
             )
     else:
         db.execute(
-            "UPDATE feeds SET id=?,body=?,state=?,deadline=?,ttl=?,catalog=? WHERE name=?",
-            fields,
+            "UPDATE feeds SET id=?,body=?,state=?,deadline=?,ttl=?,catalog=? WHERE id=?",
+            (*fields, feed.id),
         )
 
 
+def _receiver(
+    feeds: list[Definition], accepts: Callable[[Definition], bool]
+) -> Definition | None:
+    """The feed that takes messages. A channel goes before a clock with its name."""
+    allowed = sorted(filter(accepts, feeds), key=lambda f: f.type != "channel")
+    return allowed[0] if allowed else None
+
+
+def _source(db: Transaction, name: str) -> Definition:
+    if len(_named(db, name)) > 1:
+        raise ValueError(
+            f"Several feeds are named {name!r}, so an aggregate can't tell which to "
+            "use. Give the one you want a name of its own."
+        )
+    return _lookup(db, name)
+
+
 def _set_sources(db: Transaction, feed: Definition) -> None:
-    db.execute("DELETE FROM routes WHERE target=?", (feed.name,))
-    for source in feed.sources:
-        _lookup(db, source)
-        db.execute("INSERT INTO routes(source,target) VALUES(?,?)", (source, feed.name))
+    target = _key(db, feed)
+    # A source that is already connected stays the same one, even if another group has
+    # started to use its name.
+    connected = dict(
+        db.execute(
+            """SELECT title,source FROM routes JOIN feeds ON feeds.name=source
+            WHERE target=? AND state!='invalid'""",
+            (target,),
+        ).fetchall()
+    )
+    db.execute("DELETE FROM routes WHERE target=?", (target,))
+    for name in feed.sources:
+        source = connected.get(name) or _key(db, _source(db, name))
+        db.execute("INSERT INTO routes(source,target) VALUES(?,?)", (source, target))
     # UNION visits a node once even if several routes lead to it.
     if db.execute(
         """
@@ -143,13 +250,15 @@ def _set_sources(db: Transaction, feed: Definition) -> None:
             UNION SELECT target FROM routes JOIN downstream ON source=downstream.name
         ) SELECT 1 FROM downstream WHERE name=?
     """,
-        (feed.name, feed.name),
+        (target, target),
     ).fetchone():
         raise ValueError("Aggregate feeds cannot form a cycle.")
 
 
-def _append(db: Transaction, item: StoredEvent, *, forwarded: bool = False) -> bool:
-    """Record each destination once. Every copy has its own expiry and identity.
+def _append(
+    db: Transaction, item: StoredEvent, key: str, *, forwarded: bool = False
+) -> bool:
+    """Record each destination once, starting with the feed that has this key. Every copy has its own expiry and identity.
     False if the source has already recorded this event."""
     if db.execute(
         "SELECT 1 FROM entries WHERE event_id=?", (item.event_id,)
@@ -164,20 +273,21 @@ def _append(db: Transaction, item: StoredEvent, *, forwarded: bool = False) -> b
             UNION
             SELECT target FROM routes JOIN receivers ON source=receivers.name
             JOIN feeds ON feeds.name=target WHERE state='active'
-        ) SELECT name,id,ttl FROM receivers JOIN feeds USING(name) ORDER BY name!=?,name
+        ) SELECT name,title,id,ttl FROM receivers JOIN feeds USING(name)
+        ORDER BY name!=?,name
     """,
-        (data.feed, data.feed),
-    )
-    for name, identity, ttl in targets:
+        (key, key),
+    ).fetchall()
+    for name, title, identity, ttl in targets:
         event = item
-        if name != data.feed:
+        if name != key:
             # An inbox may outlive the source's deduplication window.
             copy_id = f"{identity}:{sha256(item.event_id.encode()).hexdigest()}"
             if db.execute(
                 "SELECT 1 FROM entries WHERE event_id=?", (copy_id,)
             ).fetchone():
                 continue
-            copy = data.model_copy(update={"feed": name, "source": data.feed})
+            copy = data.model_copy(update={"feed": title, "source": data.feed})
             event = StoredEvent(event_id=copy_id, timestamp=item.timestamp, data=copy)
         db.execute(
             "INSERT INTO entries(feed,event_id,expires,body,forwarded) VALUES(?,?,?,?,?)",
@@ -195,7 +305,8 @@ def _append(db: Transaction, item: StoredEvent, *, forwarded: bool = False) -> b
 def _definitions(db: Transaction) -> list[Definition]:
     feeds = []
     for name, identity, body in db.execute(
-        "SELECT name,id,body FROM feeds WHERE state!='invalid' ORDER BY name"
+        """SELECT title,id,body FROM feeds WHERE state!='invalid'
+        ORDER BY title,grouping"""
     ).fetchall():
         try:
             feeds.append(_parse(name, identity, body))
@@ -205,10 +316,15 @@ def _definitions(db: Transaction) -> list[Definition]:
 
 
 def _delete(db: Transaction, name: str, expected_id: str | None) -> bool:
+    if expected_id is None:
+        rows = db.execute("SELECT id FROM feeds WHERE title=?", (name,)).fetchall()
+        if len(rows) > 1:
+            expected_id = _lookup(db, name).id
+        elif rows:
+            expected_id = rows[0][0]
     return (
         db.execute(
-            "DELETE FROM feeds WHERE name=? AND (CAST(? AS TEXT) IS NULL OR id=?)",
-            (name, expected_id, expected_id),
+            "DELETE FROM feeds WHERE title=? AND id=?", (name, expected_id)
         ).rowcount
         == 1
     )
@@ -224,7 +340,8 @@ def _delete_event(
         )
     return (
         db.execute(
-            "DELETE FROM entries WHERE feed=? AND event_id=?", (name, event_id)
+            "DELETE FROM entries WHERE feed=? AND event_id=?",
+            (_key(db, feed), event_id),
         ).rowcount
         == 1
     )
@@ -252,7 +369,7 @@ def _page(
     rows = db.execute(
         f"""SELECT seq,body FROM entries WHERE feed=? AND seq>?
         AND (expires IS NULL OR expires>?) {where} ORDER BY seq LIMIT ?""",
-        (feed.name, start, now.timestamp(), *params, limit + 1),
+        (_key(db, feed), start, now.timestamp(), *params, limit + 1),
     ).fetchall()
     return History(
         events=[StoredEvent.model_validate_json(body) for _, body in rows[:limit]],
@@ -267,7 +384,9 @@ def _legacy_schedule(db: Transaction, schedule: Schedule) -> Definition:
         TypeAdapter(Topic).validate_python(name)
     except ValueError:
         name = f"clock-{schedule.id}"
-    while db.execute("SELECT 1 FROM feeds WHERE name=?", (name,)).fetchone():
+    while db.execute(
+        "SELECT 1 FROM feeds WHERE title=? AND grouping='clock'", (name,)
+    ).fetchone():
         name = f"clock-{uuid4().hex}"
     rule = schedule.rule
     config = ClockConfig(
@@ -292,7 +411,7 @@ _SCHEMA = """
         CREATE TABLE IF NOT EXISTS feeds (
             name TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, body TEXT NOT NULL,
             state TEXT NOT NULL, deadline DOUBLE PRECISION, ttl DOUBLE PRECISION, catalog TEXT UNIQUE,
-            position TEXT
+            position TEXT, title TEXT, grouping TEXT
         );
         CREATE INDEX IF NOT EXISTS feed_due ON feeds(deadline) WHERE deadline IS NOT NULL;
         CREATE INDEX IF NOT EXISTS feed_complete ON feeds(state) WHERE state='complete';
@@ -334,6 +453,22 @@ _SCHEMA = """
     """
 
 
+def _name_feeds(db: Transaction) -> None:
+    """Databases from before groups have one feed per name, which is also its key. Fill
+    in the new columns there, and leave events and routes as they are."""
+    for key, body in db.execute(
+        "SELECT name,body FROM feeds WHERE title IS NULL"
+    ).fetchall():
+        try:
+            kind = Definition.model_validate_json(body).type
+        except ValueError:
+            kind = ""
+        db.execute(
+            "UPDATE feeds SET title=?,grouping=? WHERE name=?", (key, _group(kind), key)
+        )
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS feed_names ON feeds(title,grouping)")
+
+
 class SQLStore(ABC):
     """Common single-operator broker. Reads use a snapshot, writes serialize."""
 
@@ -370,11 +505,13 @@ class SQLStore(ABC):
             tables = self._legacy_tables(db)
             new_routes = []
             for feed in definitions:
+                group = _group(feed.type)
                 old = db.execute(
-                    "SELECT 1 FROM feeds WHERE name=?", (feed.name,)
+                    "SELECT 1 FROM feeds WHERE title=? AND grouping=?",
+                    (feed.name, group),
                 ).fetchone()
                 if old:
-                    previous = _lookup(db, feed.name)
+                    previous = _lookup(db, feed.name, group=group)
                     if (
                         previous.type != feed.type
                         or previous.inbox != feed.inbox
@@ -415,15 +552,19 @@ class SQLStore(ABC):
                         else feed.name
                     )
                     db.execute(
-                        "UPDATE feeds SET position=(SELECT position FROM feed_positions WHERE name=?) WHERE name=?",
-                        (source, feed.name),
+                        "UPDATE feeds SET position=(SELECT position FROM feed_positions WHERE name=?) WHERE id=?",
+                        (source, feed.id),
                     )
                     db.execute("DELETE FROM feed_positions WHERE name=?", (source,))
             # Keep completion even after the last event expires. Otherwise the
             # same Python declaration schedules a new alarm on every restart.
             db.executemany(
                 "INSERT INTO declared_clocks(name) VALUES(?) ON CONFLICT DO NOTHING",
-                ((f.name,) for f in definitions if f.type == "clock"),
+                [
+                    (_key(db, _lookup(db, f.name, group="clock")),)
+                    for f in definitions
+                    if f.type == "clock"
+                ],
             )
             # All sources exist before connecting them, in any insertion order.
             for feed in new_routes:
@@ -437,7 +578,19 @@ class SQLStore(ABC):
                         continue
                     _save(db, item, new=True)
                     db.execute("DELETE FROM schedules WHERE id=?", (key,))
-            return [_lookup(db, f.name) for f in definitions]
+            return [_lookup(db, f.name, group=_group(f.type)) for f in definitions]
+
+    def group_feeds(self, kind: str) -> None:
+        """Give an amenity's feeds their own group, for databases from before groups."""
+        old = f"grouping='feed' AND {self._field_equals}"
+        params = ("type", json.dumps(kind))
+        with self._transaction() as db:
+            if not db.execute(
+                f"SELECT 1 FROM feeds WHERE {old} LIMIT 1", params
+            ).fetchone():
+                return
+        with self._transaction(write=True) as db:
+            db.execute(f"UPDATE feeds SET grouping=? WHERE {old}", (kind, *params))
 
     def create(self, definition: Definition, *, preview: bool = False) -> Definition:
         with self._transaction(write=True) as db:
@@ -458,7 +611,7 @@ class SQLStore(ABC):
         ):
             raise ValueError("Feed identity, type and inbox mode are fixed.")
         with self._transaction(write=True) as db:
-            if _lookup(db, previous.name) != previous:
+            if _lookup(db, previous.name, previous.id) != previous:
                 raise ValueError(
                     "This feed changed concurrently. Read it again and retry."
                 )
@@ -466,9 +619,7 @@ class SQLStore(ABC):
             if previous.sources != updated.sources:
                 _set_sources(db, updated)
             if previous.checkpoint_config != updated.checkpoint_config:
-                db.execute(
-                    "UPDATE feeds SET position=NULL WHERE name=?", (updated.name,)
-                )
+                db.execute("UPDATE feeds SET position=NULL WHERE id=?", (updated.id,))
                 db.execute("DELETE FROM feed_polls WHERE id=?", (updated.id,))
         return updated
 
@@ -502,11 +653,11 @@ class SQLStore(ABC):
                 AND NOT EXISTS(SELECT 1 FROM declared_clocks WHERE name=feeds.name)
                 AND NOT EXISTS(SELECT 1 FROM entries WHERE feed=feeds.name)""")
             rows = db.execute(
-                f"""SELECT name,id,body FROM feeds WHERE deadline<=? {active}
+                f"""SELECT name,title,id,body FROM feeds WHERE deadline<=? {active}
                 ORDER BY deadline,name LIMIT 128""",
                 (now.timestamp(), *kind),
             ).fetchall()
-            for name, identity, body in rows:
+            for key, name, identity, body in rows:
                 try:
                     feed = _parse(name, identity, body)
                     if feed.stop_at:
@@ -531,11 +682,11 @@ class SQLStore(ABC):
                 except (ValueError, OverflowError):
                     db.execute(
                         "UPDATE feeds SET state='invalid',deadline=NULL WHERE name=?",
-                        (name,),
+                        (key,),
                     )
                     logger.error("Quarantining unreadable clock %s", name)
                     continue
-                _append(db, item)
+                _append(db, item, key)
                 _save(db, following)
                 count += 1
             (deadline,) = db.execute(
@@ -577,11 +728,13 @@ class SQLStore(ABC):
             data=FeedEvent.wrap(name, NamedEvent(MESSAGE_EVENT, payload)),
         )
         with self._transaction(write=True) as db:
-            feed = _lookup(db, name, expected_id)
-            allowed = can_publish(feed) if can_publish is not None else feed.publishable
+            accepts = can_publish or (lambda feed: feed.publishable)
+            feed = _receiver(_named(db, name), accepts) if expected_id is None else None
+            feed = feed or _lookup(db, name, expected_id)
+            allowed = accepts(feed)
             if not allowed or feed.paused or feed.completed_at:
                 raise ValueError(_refusal(feed, allowed))
-            _append(db, event)
+            _append(db, event, _key(db, feed))
         return event
 
     def schedule_polls(self, active: list[tuple[Definition, float]]) -> None:
@@ -602,7 +755,7 @@ class SQLStore(ABC):
         """Snapshot enabled checks. Only their identities and timing leave the store."""
         with self._transaction() as db:
             rows = db.execute(
-                """SELECT name,id,body,revision,cadence FROM feeds JOIN feed_polls USING(id)
+                """SELECT title,id,body,revision,cadence FROM feeds JOIN feed_polls USING(id)
                    WHERE state='active' AND revision IS NOT NULL"""
                 + (" AND checked IS NULL" if pending else "")
                 + " ORDER BY id"
@@ -624,7 +777,7 @@ class SQLStore(ABC):
         """Fence outdated Dagster definitions before doing any upstream I/O."""
         with self._transaction() as db:
             row = db.execute(
-                """SELECT name,body,position,checked,retry_after
+                """SELECT title,body,position,checked,retry_after
                    FROM feeds JOIN feed_polls USING(id)
                    WHERE id=? AND state='active' AND revision=? AND cadence=?""",
                 (identity, revision, every),
@@ -639,7 +792,7 @@ class SQLStore(ABC):
     def due_polls(self, now: float, limit: int) -> list[tuple[Definition, str | None]]:
         with self._transaction() as db:
             rows = db.execute(
-                """SELECT name,id,body,position,revision FROM feeds JOIN feed_polls USING(id)
+                """SELECT title,id,body,position,revision FROM feeds JOIN feed_polls USING(id)
                    WHERE state='active' AND revision IS NOT NULL AND retry_after<=?
                    AND (checked IS NULL OR checked+cadence<=?)
                    ORDER BY checked+cadence NULLS FIRST,id""",
@@ -712,7 +865,7 @@ class SQLStore(ABC):
         """Compare the source state after I/O so a stale poll cannot publish."""
         with self._transaction(write=True) as db:
             row = db.execute(
-                "SELECT body,position,state FROM feeds WHERE name=? AND id=?",
+                "SELECT body,position,state,name FROM feeds WHERE title=? AND id=?",
                 (definition.name, definition.id),
             ).fetchone()
             if (
@@ -766,7 +919,7 @@ class SQLStore(ABC):
                 event = StoredEvent(
                     event_id=f"{definition.id}:{digest}", timestamp=now, data=data
                 )
-                sent += _append(db, event, forwarded=forwarded)
+                sent += _append(db, event, row[3], forwarded=forwarded)
                 if sent == limit:
                     done = True
                     break
@@ -785,7 +938,7 @@ class SQLStore(ABC):
                     # Reattaching the same declaration must not start it again.
                     db.execute(
                         "INSERT INTO declared_clocks(name) VALUES(?) ON CONFLICT DO NOTHING",
-                        (definition.name,),
+                        (row[3],),
                     )
         return True
 
@@ -878,6 +1031,7 @@ class SQLiteStore(SQLiteFile, SQLStore):
                     sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)
                 ) as db:
                     db.execute("SELECT revision FROM feed_polls LIMIT 0")
+                    db.execute("SELECT title FROM feeds LIMIT 0")
                     (self.epoch,) = db.execute("SELECT epoch FROM broker").fetchone()
             except (sqlite3.Error, TypeError, ValueError):
                 raise ValueError(
@@ -885,7 +1039,12 @@ class SQLiteStore(SQLiteFile, SQLStore):
                 ) from None
             return
         super().__init__(path)
-        with self._transaction() as db:
+        with self._transaction(write=True) as db:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(feeds)")}
+            for column in ("title", "grouping"):
+                if column not in columns:
+                    db.execute(f"ALTER TABLE feeds ADD COLUMN {column} TEXT")
+            _name_feeds(db)
             (self.epoch,) = db.execute("SELECT epoch FROM broker").fetchone()
 
     def _legacy_tables(self, db: Transaction) -> set[str]:

@@ -113,7 +113,10 @@ async def test_standalone_tool_surface(client):
             "retention",
             "stop_n",
             "stop_at",
+            "type",
         },
+        "get_feed": {"name", "type"},
+        "delete_feed": {"name", "type"},
         "list_feeds": {"type", "status", "inbox", "limit", "offset"},
         "post": {"channel", "message", "context", "from", "to"},
         "reply": {"message_id", "message", "context", "from", "to"},
@@ -142,8 +145,8 @@ async def test_standalone_tool_surface(client):
         "edit_message": {"message_id", "message", "from"},
         "label_message": {"message_id", "add", "remove", "from"},
         "mark_read": {"message_ids", "from"},
-        "list_events": {"feed", "limit", "after"},
-        "delete_event": {"feed", "event_id"},
+        "list_events": {"feed", "limit", "after", "type"},
+        "delete_event": {"feed", "event_id", "type"},
     }.items():
         assert set(tools[name].input_schema["properties"]) == fields
 
@@ -205,8 +208,13 @@ async def test_aggregate_preview_checks_dependencies_without_creating_a_feed(cli
     assert [feed["name"] for feed in await listing(client)] == ["source"]
 
 
-async def test_preview_rejects_duplicate_feed_name_without_overwriting_it(client):
-    await call(client, "create_channel", name="original")
+@pytest.mark.parametrize("kind", ["clock", "aggregate"])
+async def test_preview_rejects_duplicate_feed_name_without_overwriting_it(client, kind):
+    await call(client, "create_channel", name="source")
+    if kind == "clock":
+        await clock(client, "original", when="in 2h")
+    else:
+        await call(client, "create_aggregate", name="original", sources=["source"])
     with pytest.raises(ToolError):
         await call(
             client,
@@ -215,9 +223,9 @@ async def test_preview_rejects_duplicate_feed_name_without_overwriting_it(client
             when="in 1h",
             preview=True,
         )
-    [original] = await listing(client)
+    [original, _] = await listing(client)
     assert original["name"] == "original"
-    assert original["type"] == "channel"
+    assert original["type"] == kind
 
 
 async def test_one_shot_receipt_has_only_its_deadline(client):
@@ -239,8 +247,8 @@ async def test_one_shot_receipt_has_only_its_deadline(client):
 
 async def test_name_collision_keeps_existing_definition(client):
     original = await clock(client, when="in 1h")
-    with pytest.raises(ToolError):
-        await call(client, "create_channel", name="release-review")
+    with pytest.raises(ToolError, match="already exists"):
+        await clock(client, when="in 2h")
     saved = await call(client, "get_feed", name="release-review")
     assert saved["type"] == "clock"
     assert saved["next_at"] == original["next_at"]
@@ -393,6 +401,7 @@ async def test_instructions_name_only_tools_the_server_offers(tmp_path, catalog)
 
 
 async def test_publishing_to_the_wrong_feed_points_to_a_channel(client):
-    await clock(client, "bell", when="in 1h")
+    await call(client, "create_channel", name="builds")
+    await call(client, "create_aggregate", name="all", sources=["builds"])
     with pytest.raises(ToolError, match="Post to a channel"):
-        await call(client, "post", **{"from": "ci"}, channel="bell", message="Hello")
+        await call(client, "post", **{"from": "ci"}, channel="all", message="Hello")
