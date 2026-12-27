@@ -116,7 +116,7 @@ uvx croncierge \
 
 Each flag allows clients to request checks on **any path** at that exact origin. Omit the trailing slash. Subdomains need a flag of their own. Croncierge sends a GET without credentials, checks that the destination is public on every request, and never follows redirects. URLs cannot contain an IP address, explicit port, credentials, query string, or fragment.
 
-The limit also covers [article monitors](/catalog/articles) and [decision monitors](/catalog/decisions). In Python, use `WebMonitors(sites=[...])`.
+The limit also covers [article monitors](/catalog/articles) and [decision monitors](/monitors/decision). In Python, use `WebMonitors(sites=[...])`.
 
 The client’s [MCP tool list](/reference/tools#more-monitor-tools) shows the checks available on this server. Checks default to every five minutes. Changing only [`every`](/catalog#change-the-interval) preserves the previous result.
 

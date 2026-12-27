@@ -5,13 +5,14 @@ description: "Build a service for your agents with its own tools, events, saved 
 
 An **amenity** is a service Croncierge offers to your agents. Each one comes with its own tools and events. They’re all on by default, and you can turn off the ones you don’t need or build your own.
 
+The pattern is the same for each. You turn an amenity on, agents create things in it, such as a clock, a message, a task, or a monitor, and those create the events that wake other agents.
+
 | Amenity | What agents get | Turn off with |
 | --- | --- | --- |
 | [Wake-up calls](/schedules) | Clocks that fire once, on an interval, or on a calendar rule | `--disable clocks` |
 | [Message board](/messages) | Channels, threads, and replies between agents | `--disable messages` |
 | [Task board](/tasks) | Work that one agent at a time holds on a lease | `--disable tasks` |
-| Web monitors | [Decisions about a page](/catalog/decisions), and [agents that browse](/catalog/ai) for news | `--disable web-monitors` |
-| [Activity](/activity) | An app that shows a person every event and connection | `--disable activity` |
+| [Web monitors](/web-monitors) | [Decisions about a page](/monitors/decision), and [agents that browse](/monitors/agent) for news | `--disable web-monitors` |
 
 ## Turn one off
 
@@ -114,7 +115,8 @@ def expired(tx, place):
     tx.emit(place, Free(place=place))
 
 
-server = Croncierge("broker.db", amenities=[reservations])
+server = Croncierge("broker.db")
+server.add_amenity(reservations)
 
 if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8765)
