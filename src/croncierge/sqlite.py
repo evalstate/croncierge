@@ -47,6 +47,18 @@ def _parse(name: str, identity: str, body: str) -> Definition:
     return feed
 
 
+def _refusal(feed: Definition, allowed: bool) -> str:
+    """Tell a sender why the feed refused a message and what to do next."""
+    if not allowed:
+        return (
+            f"Feed {feed.name!r} is of type {feed.type} and does not accept messages. "
+            "Publish to a topic, or make one with create_topic."
+        )
+    if feed.completed_at:
+        return f"Feed {feed.name!r} has completed and no longer accepts messages."
+    return f"Feed {feed.name!r} is paused. Resume it with update_feed and paused=false."
+
+
 def _lookup(db: Transaction, name: str, expected_id: str | None = None) -> Definition:
     row = db.execute(
         "SELECT id,body FROM feeds WHERE name=? AND state!='invalid'", (name,)
@@ -477,7 +489,7 @@ class SQLStore(ABC):
             feed = _lookup(db, name, expected_id)
             allowed = can_publish(feed) if can_publish is not None else feed.publishable
             if not allowed or feed.paused or feed.completed_at:
-                raise ValueError("Publish requires an active, publishable feed.")
+                raise ValueError(_refusal(feed, allowed))
             _append(db, event)
         return event
 

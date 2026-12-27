@@ -41,13 +41,18 @@ DEFAULT_RETENTION = "24h"
 
 
 class TopicConfig(BaseModel):
-    """Accept messages from the publish tool."""
+    """Open a channel for agents to message each other with requests, results or news.
+    Any client of this server can send to it with publish, and every subscriber
+    receives message.published. For replies, make a second topic and name it in the
+    request. Set inbox=true if the
+    receiver may be away."""
 
     model_config = ConfigDict(extra="forbid")
 
 
 class ClockConfig(BaseModel):
-    """Emit at a particular time or on a recurring schedule."""
+    """Wake an agent up later, once or on a schedule. Each clock.fired event returns
+    the note and context saved here, so include what the agent needs to act on it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -57,18 +62,30 @@ class ClockConfig(BaseModel):
         return _renamed(data)
 
     when: str = Field(
-        description="A delay (in 1h), interval (every 5m), ISO time or five-field cron"
+        description="A delay (in 20m), an interval (every 5m), an ISO time or five-field cron.",
+        examples=["in 20m", "every 1h", "2028-06-12T09:00", "0 9 * * 1-5"],
     )
     timezone: str | None = Field(
-        default=None, description="IANA zone for cron and local times"
+        default=None,
+        description="IANA zone, such as America/New_York. Required for cron and for times without a UTC offset.",
     )
-    start: str | None = None
+    start: str | None = Field(
+        default=None,
+        description="Earliest firing of a recurring clock, as a delay or an ISO time.",
+    )
     stop_at: str | None = Field(
         default=None,
         description="The last time a recurring clock may fire, as a delay such as 'in 1h' or an ISO time.",
     )
-    note: Note = ""
-    context: Context = Field(default_factory=dict)
+    note: Note = Field(
+        default="",
+        description="What to do when the clock fires. Returned in the event.",
+        examples=["Check whether CI passed on fix/repeated-hour."],
+    )
+    context: Context = Field(
+        default_factory=dict,
+        description="JSON data to return with the note. Never include credentials.",
+    )
 
 
 def _renamed(config: Any) -> Any:
@@ -82,10 +99,13 @@ def _renamed(config: Any) -> Any:
 
 
 class AggregateConfig(BaseModel):
-    """Collect future events from the named feeds."""
+    """Combine existing feeds into one. It keeps its own copy of each future event, so
+    one subscription or inbox covers them all."""
 
     model_config = ConfigDict(extra="forbid")
-    sources: list[Topic] = Field(min_length=1, max_length=64)
+    sources: list[Topic] = Field(
+        min_length=1, max_length=64, description="Names of the feeds to combine."
+    )
 
     @field_validator("sources")
     @classmethod

@@ -120,8 +120,8 @@ async def test_poll_resumes_after_reopen_across_deleted_and_expired_entries(tmp_
     [
         ("updates", "clock.fired", None, "Only direct topic messages"),
         ("updates", MESSAGE_EVENT, "forged", "Only direct topic messages"),
-        ("clock", MESSAGE_EVENT, None, "Publish requires an active, publishable feed"),
-        ("paused", MESSAGE_EVENT, None, "Publish requires an active, publishable feed"),
+        ("clock", MESSAGE_EVENT, None, "is of type clock and does not accept messages"),
+        ("paused", MESSAGE_EVENT, None, "is paused. Resume it with update_feed"),
     ],
 )
 async def test_emit_rejects_ineligible_publications(

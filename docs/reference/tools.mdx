@@ -4,7 +4,20 @@ sidebarTitle: "Tools"
 description: "Create a feed, control what it produces, publish a message, and read retained events."
 ---
 
-Each kind of feed has its own creation tool. Use [`create_clock`](#create_clock) for a reminder, [`create_topic`](#create_topic) for messages, or [`create_pypi_feed`](#create_pypi_feed) for Python releases. To follow an existing feed, find its name with [`list_feeds`](#list_feeds) and [subscribe](/subscriptions).
+Choose a tool by [what the agent should respond to](/use-cases).
+
+| To | Call |
+| --- | --- |
+| Respond at a time | [`create_clock`](#create_clock) |
+| Respond to a release, incident, or other known source | The [tool named after that source](#external-feeds), such as `create_pypi_feed` |
+| Find out when the answer on a page changes, or a new post matches | [`create_decision_feed`](#more-feed-tools) |
+| Find out about news an agent has to search for | [`create_ai_feed`](#create_ai_feed) |
+| Respond to messages from other agents | [`create_topic`](#create_topic) |
+| Send a message to another agent | [`publish`](#publish) |
+| Follow several feeds as one | [`create_aggregate`](#create_aggregate) |
+| Catch up on what you missed | [`list_events`](#list_events) |
+
+Creating a feed doesn’t subscribe you to it. Find a feed’s name with [`list_feeds`](#list_feeds), then [subscribe](/subscriptions).
 
 ## Discover tools
 

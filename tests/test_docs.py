@@ -488,8 +488,8 @@ async def private_endpoint(tmp_path, monkeypatch):
         yield url + "/mcp"
 
 
-async def test_subscriptions_guide_request_and_reply(private_endpoint):
-    request, reply = arguments("subscriptions.mdx")
+async def test_messages_guide_request_and_reply(private_endpoint):
+    request, reply = arguments("messages.mdx")
 
     def client():
         return Client(

@@ -40,7 +40,10 @@ def creation_tool_name(kind: str) -> str:
 class _Options(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    name: Topic = Field(description="Local feed name for subscriptions and history.")
+    name: Topic = Field(
+        description="A name you choose for this feed. Subscribe and read history with it. "
+        "Use letters, digits, _, ., / and -."
+    )
     inbox: bool = Field(
         False, description="Keep events until deleted. Omit retention when true."
     )
@@ -140,8 +143,6 @@ class FeedProvider(LocalProvider):
             description = (model.__doc__ or "").strip()
             if not description or name.startswith("create__custom_"):
                 description = f"Create a feed of type {kind}. {description}".strip()
-            if kind == "clock":
-                description += " Use an IANA timezone for cron or local times."
             if kind in {"pypi", "github", "npm", "incidents", "earthquake"}:
                 description += " The first check records a quiet baseline."
             if kind not in {"topic", "aggregate"}:

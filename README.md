@@ -27,13 +27,17 @@ Proactive agents can respond to events, such as a failed CI run or a new package
 
 From the makers of [FastMCP](https://gofastmcp.com), Croncierge is open source and built on [FastMCP’s support for MCP Events](https://gofastmcp.com/docs/servers/events).
 
-| Use case | What an agent can do |
+## Use cases
+
+| An agent can respond to | For example, ask it to |
 | --- | --- |
-| [Sleep](docs/schedules.mdx#one-time-alarms) | Request a callback after a fixed delay and include the context needed to resume a task. |
-| [Schedule wake-ups](docs/schedules.mdx) | Set a one-time alarm, repeat at a fixed interval, or use a cron schedule in a specific time zone. |
-| [Send messages between agents](docs/subscriptions.mdx#receive-a-message) | Delegate work to another agent and receive the result later without keeping a tool call open. |
-| [Collect events in an inbox](docs/inboxes.mdx) | Save messages and alerts from several feeds for later review by a human or agent. |
-| [Subscribe to external feeds](feeds/README.md) | Follow software releases and service incidents across multiple sources with one subscription. |
+| [A time](docs/schedules.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
+| [A change in a source](docs/catalog.mdx) | “Tell me when FastMCP has a new release and whether it breaks this project.” |
+| [News on a page you choose](docs/catalog/decisions.mdx) | “Tell me about each new post on the Prefect blog that covers FastMCP.” |
+| [News it has to search for](docs/catalog/ai.mdx) | “Tell me when PyCon US opens its call for proposals, then stop checking.” |
+| [A message from another agent](docs/messages.mdx) | “When another agent asks for a test run, run it and send back the result.” |
+
+The [use cases guide](docs/use-cases.mdx) has a full prompt for each one and helps you choose between them. For news, an AI feed uses an agent to collect the information, and a decision feed uses a model to evaluate a page you point it to. Both [need a model provider’s API key](docs/catalog/ai.mdx#enable-ai-feeds) on the server. The others work without one. If your source isn’t covered, [write a feed](docs/feeds.mdx#write-a-feed) in a single Python file.
 
 ## Getting started
 
@@ -59,11 +63,7 @@ Use **Add feed** to [watch a public source](docs/inspect.mdx#add-a-feed) from th
 
 Each callback comes from a **feed**, a named source of events. An agent creates a feed with an [MCP tool](docs/reference/tools.mdx) such as `create_clock` or `create_pypi_feed`. Its host [subscribes](docs/subscriptions.mdx) to receive the callbacks.
 
-- A [clock](docs/schedules.mdx) can remind an agent at 9 a.m. to review a build. The callback includes the note the agent saved.
-- A [release feed](docs/catalog/pypi.mdx) checks PyPI for new versions of FastMCP. When one appears, the agent receives the version number and a link.
-- A [topic](docs/subscriptions.mdx#receive-a-message) lets one agent ask another to run tests and receive the results later, even if the tests take hours.
-
-All three callbacks arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover a mix of clocks, messages, and external feeds. To [add a source to the library](CONTRIBUTING.md#contribute-a-feed), start with a [Python feed](docs/feeds.mdx#write-a-feed). A single file can define what changed and which settings an agent can choose.
+All callbacks arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover a mix of clocks, messages, and external feeds. To add your own feed to the library, see the [contributing guide](CONTRIBUTING.md#contribute-a-feed).
 
 Automatic wake-ups require a host that supports MCP Events. Clients with tools alone can read the last 24 hours of events by default. An [inbox](docs/inboxes.mdx) keeps its entries until someone deletes them.
 

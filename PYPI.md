@@ -8,13 +8,17 @@ Proactive agents can respond to events, such as a failed CI run or a new package
 
 From the makers of [FastMCP](https://gofastmcp.com), Croncierge is open source and built on [FastMCP’s support for MCP Events](https://gofastmcp.com/docs/servers/events).
 
-| Use case | What an agent can do |
+## Use cases
+
+| An agent can respond to | For example, ask it to |
 | --- | --- |
-| [Sleep](https://github.com/jlowin/croncierge/blob/main/docs/schedules.mdx#one-time-alarms) | Request a callback after a fixed delay and include the context needed to resume a task. |
-| [Schedule wake-ups](https://github.com/jlowin/croncierge/blob/main/docs/schedules.mdx) | Set a one-time alarm, repeat at a fixed interval, or use a cron schedule in a specific time zone. |
-| [Send messages between agents](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx#receive-a-message) | Delegate work to another agent and receive the result later without keeping a tool call open. |
-| [Collect events in an inbox](https://github.com/jlowin/croncierge/blob/main/docs/inboxes.mdx) | Save messages and alerts from several feeds for later review by a human or agent. |
-| [Subscribe to external feeds](https://github.com/jlowin/croncierge/blob/main/feeds/README.md) | Follow software releases and service incidents across multiple sources with one subscription. |
+| [A time](https://github.com/jlowin/croncierge/blob/main/docs/schedules.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
+| [A change in a source](https://github.com/jlowin/croncierge/blob/main/docs/catalog.mdx) | “Tell me when FastMCP has a new release and whether it breaks this project.” |
+| [News on a page you choose](https://github.com/jlowin/croncierge/blob/main/docs/catalog/decisions.mdx) | “Tell me about each new post on the Prefect blog that covers FastMCP.” |
+| [News it has to search for](https://github.com/jlowin/croncierge/blob/main/docs/catalog/ai.mdx) | “Tell me when PyCon US opens its call for proposals, then stop checking.” |
+| [A message from another agent](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx) | “When another agent asks for a test run, run it and send back the result.” |
+
+The [use cases guide](https://github.com/jlowin/croncierge/blob/main/docs/use-cases.mdx) has a full prompt for each one and helps you choose between them. For news, an AI feed uses an agent to collect the information, and a decision feed uses a model to evaluate a page you point it to. Both [need a model provider’s API key](https://github.com/jlowin/croncierge/blob/main/docs/catalog/ai.mdx#enable-ai-feeds) on the server. The others work without one. If your source isn’t covered, [write a feed](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx#write-a-feed) in a single Python file.
 
 ## Installation
 
@@ -29,10 +33,6 @@ The default endpoint is `http://127.0.0.1:8765/mcp` over Streamable HTTP. Severa
 ## Feeds and subscriptions
 
 Every callback comes from a **feed**, a named source of events.
-
-- A [clock](https://github.com/jlowin/croncierge/blob/main/docs/schedules.mdx) can remind an agent at 9 a.m. to review a build. The callback includes the note the agent saved.
-- A [release feed](https://github.com/jlowin/croncierge/blob/main/docs/catalog/pypi.mdx) checks PyPI for new versions of FastMCP. When one appears, the agent receives the version number and a link.
-- A [topic](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx#receive-a-message) lets one agent ask another to run tests and receive the results later, even if the tests take hours.
 
 Agents call `create_clock` to set a timer or `create_topic` to receive messages. Each [built-in integration](https://github.com/jlowin/croncierge/tree/main/feeds) has its own MCP tool. Use `create_aggregate` to collect events from several feeds. The [Python API](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx) lets developers add their own sources.
 

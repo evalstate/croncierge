@@ -17,6 +17,19 @@ def test_relative_alarm_and_interval():
     assert every.after(NOW + timedelta(minutes=16)) == NOW + timedelta(minutes=20)
 
 
+@pytest.mark.parametrize(
+    ("words", "short"),
+    [
+        ("in 20 minutes", "in 20m"),
+        ("in 1 hour", "in 1h"),
+        ("every 30 secs", "every 30s"),
+        ("Every 2 Days", "every 2d"),
+    ],
+)
+def test_spelled_out_units_match_the_short_form(words, short):
+    assert resolve(words, now=NOW).first == resolve(short, now=NOW).first
+
+
 def test_interval_inclusive_bounds_and_old_anchor():
     rule = resolve(
         "every 5m", start="2026-12-22T16:10Z", until="2026-12-22T16:15Z", now=NOW
@@ -51,6 +64,7 @@ def test_cron_and_dst():
     ("when", "kwargs"),
     [
         ("in 0s", {}),
+        ("in 2 months", {}),
         ("every 0m", {}),
         ("every -2h", {}),
         ("every 5m", {"until": "2026-12-22T16:04Z"}),

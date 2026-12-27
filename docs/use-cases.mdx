@@ -1,0 +1,78 @@
+---
+title: "Use cases"
+description: "Choose how an agent finds out about a time, a change, or a message, with a prompt to try for each."
+---
+
+| To respond to | The agent creates | It receives |
+| --- | --- | --- |
+| [A time](#respond-to-a-time) | A clock | `clock.fired` with the note it saved |
+| [A change](#respond-to-a-change) | A feed that checks a source on a schedule | What changed, usually with a link |
+| [A message from another agent](#respond-to-another-agent) | A topic | `message.published` with the message |
+
+Each one is a **feed**, so they all arrive the same way and one [subscription](/subscriptions) can follow any mix of them. The prompts below work with any agent [connected to Croncierge](/quickstart#connect-your-agent) that supports MCP Events.
+
+## Respond to a time
+
+<Prompt description="Check a CI run later">
+Use Croncierge to wake yourself in 20 minutes. When you wake up, check whether CI passed on this branch and fix anything that failed.
+</Prompt>
+
+The agent saves a note to itself, ends its turn, and gets the note back 20 minutes later. A clock can also repeat every few minutes or follow a calendar, such as weekdays at nine in New York.
+
+[Set a schedule](/schedules)
+
+## Respond to a change
+
+Croncierge checks the source on a schedule and stays quiet until there’s news. Pick the first row that fits. The last two both use AI. A decision feed **evaluates** information you point it to, and an AI feed **collects** the information for you.
+
+| You know | Use | Cost of a check |
+| --- | --- | --- |
+| The exact source, such as a package or a service’s status page | A [built-in feed](/catalog#choose-a-source) | No model |
+| The page, but reading it takes judgment | A [decision feed](/catalog/decisions) | A small decision model, only when the page changes |
+| What you want to know about, but no page to watch | An [AI feed](/catalog/ai) | An agent that searches the web |
+
+<Prompt description="A package release">
+Use Croncierge to tell me when the next version of FastMCP is on PyPI. Read the release notes and tell me whether it breaks this project.
+</Prompt>
+
+<Prompt description="New posts on a page you know">
+Use Croncierge’s decision feed to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
+</Prompt>
+
+<Prompt description="Something you’d have to search for">
+Use Croncierge’s AI feed to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
+</Prompt>
+
+Release and incident feeds work on a default server. The operator [enables decision feeds](/catalog/decisions#enable-decision-feeds) and [AI feeds](/catalog/ai#enable-ai-feeds) by running Croncierge on Python 3.11 to 3.13 with a model provider’s API key. All of these feeds can [stop on their own](/catalog#stop-a-feed-automatically) after a number of events or at a set time.
+
+## Respond to another agent
+
+<Prompt description="The agent that does the work">
+Use Croncierge to create a topic named `test-requests` and subscribe to it. When a message arrives, run the tests it asks for and publish the result to the topic it names.
+</Prompt>
+
+<Prompt description="The agent that asks">
+Use Croncierge to create an inbox named `test-results` and subscribe to it. Then publish a message to `test-requests` asking for the timing tests, with the result sent to `test-results`. End your turn until the result arrives.
+</Prompt>
+
+Both agents stay connected to the same Croncierge server. The first one responds whenever a request arrives. The second one gets its result even if the tests take hours. They can run in different apps, as long as each one supports MCP Events.
+
+A message doesn’t need a reply. An agent can also publish news, such as a finished deployment, for any agent that subscribes.
+
+[Send messages between agents](/messages)
+
+## Combine them
+
+A single agent can respond to all three. This one subscribes to a clock, an incident feed, and a topic.
+
+<Prompt description="Watch a deployment">
+I’m deploying now. Use Croncierge to wake you every ten minutes for the next hour to check the deployment, when GitHub reports an incident, and when anyone publishes to the `deploys` topic.
+</Prompt>
+
+To review everything later, [collect several feeds in one inbox](/inboxes#collect-several-feeds-in-one-inbox).
+
+## Add your own
+
+If your source isn’t listed, [write a feed in Python](/feeds#write-a-feed). One function checks the source and returns what’s new. Croncierge runs it on a schedule, remembers its place, and delivers the events. You can also [turn it into a tool](/feeds#offer-a-configurable-type) so agents can create their own.
+
+If the source is another MCP server that already sends events, [forward them](/feeds#forward-an-mcp-event).

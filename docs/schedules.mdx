@@ -1,10 +1,14 @@
 ---
-title: "Scheduled callbacks"
+title: "Wake up at a time"
 sidebarTitle: "Schedules"
 description: "Choose between a delay, a local time, a fixed interval, and a calendar rule."
 ---
 
 A **clock** is a feed that sends a callback at a time you choose, once or on a recurring schedule. Each [`clock.fired` event](/reference/event#clock-firing) includes the scheduled time and any note or context the caller saved with the clock.
+
+<Prompt description="Check a CI run later">
+Use Croncierge to wake yourself in 20 minutes. When you wake up, check whether CI passed on this branch and fix anything that failed.
+</Prompt>
 
 For recurring callbacks, choose an interval for **elapsed time** and cron for **local time**. An interval of 24 hours keeps callbacks evenly spaced. A daily cron schedule for 09:00 keeps them at nine in the chosen time zone, even when daylight saving time begins or ends.
 
@@ -56,7 +60,7 @@ To check a build at 09:00, 09:10, and 09:20, use an inclusive end time. Once the
 }
 ```
 
-Both `in` and `every` accept a positive whole number with one unit. Use `s` for seconds, `m` for minutes, `h` for hours, or `d` for 24-hour days. The longest duration is 366 days. Write an hour and a half as `90m`.
+Both `in` and `every` accept a positive whole number with one unit. Use `s` for seconds, `m` for minutes, `h` for hours, or `d` for 24-hour days. Full words such as `in 20 minutes` work too. The longest duration is 366 days. Write an hour and a half as `90m`.
 
 ## Calendar rules
 
