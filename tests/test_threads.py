@@ -532,3 +532,103 @@ async def test_messages_can_be_followed_by_their_own_event_type(client):
     assert await read("mine") == ["For bob"]
     assert await read("every") == ["For bob", "For all"]
     assert await read("every", thread=sent["event_id"]) == ["For bob"]
+
+
+async def test_an_agent_catches_up_on_what_it_has_not_read(client):
+    async def unread(**filters):
+        page = await call(client, "read_board", unread_by="bob", **filters)
+        return {
+            thread["message"]["message"]: thread["unread_count"]
+            for thread in page["threads"]
+        }
+
+    async def mark(*events):
+        ids = [event["event_id"] for event in events]
+        return (await call(client, "mark_read", message_ids=ids, from_="bob"))["result"]
+
+    async def reply(event, message, from_):
+        return await call(
+            client, "reply", message_id=event["event_id"], message=message, from_=from_
+        )
+
+    red = await call(client, "post", channel="builds", message="Red", from_="ci")
+    ship = await call(client, "post", channel="deploys", message="Ship?", from_="al")
+    await call(client, "post", channel="deploys", message="Mine", from_="bob")
+    first = await reply(red, "Looking", "al")
+    last = await reply(red, "Fixed", "al")
+    assert await unread() == {"Red": 3, "Ship?": 1}
+
+    assert await mark(first, ship) == 3
+    assert await unread() == {"Red": 1}
+    # Reading an older message again changes nothing.
+    assert await mark(red) == 0
+    assert await unread() == {"Red": 1}
+    # An answer covers the message it answers, and nothing that came after it.
+    await reply(first, "Thanks", "bob")
+    assert await unread() == {"Red": 1}
+    await reply(last, "Great", "bob")
+    assert await unread() == {}
+    await reply(ship, "Yes", "al")
+    assert await unread(agent="bob") == {}
+    assert await unread() == {"Ship?": 1}
+
+    plain = await call(client, "read_board")
+    assert all("unread_count" not in thread for thread in plain["threads"])
+    with pytest.raises(ToolError, match="not found"):
+        await call(client, "mark_read", message_ids=["missing"], from_="bob")
+
+
+async def test_the_sender_can_edit_a_message(client):
+    sent = await call(client, "post", channel="a", message="Teh plan", from_="ann")
+    await call(client, "post", channel="a", message="Later", from_="ann")
+    opened = await listeners(client, everyone={"all": True})
+    edit = {"message_id": sent["event_id"], "message": "The plan"}
+    with pytest.raises(ToolError, match="Only ann"):
+        await call(client, "edit_message", **edit, from_="bob")
+    edited = await call(client, "edit_message", **edit, from_="ann")
+    assert (edited["message"], edited["from"]) == ("The plan", "ann")
+    assert datetime.fromisoformat(edited["edited_at"]).tzinfo
+    # It keeps its place on the board and wakes nobody.
+    page = await call(client, "read_channel", channel="a")
+    assert [t["message"]["message"] for t in page["threads"]] == ["Later", "The plan"]
+    assert "edited_at" not in page["threads"][0]["message"]
+    assert await heard(opened) == {}
+    await call(client, "delete_event", feed="a", event_id=sent["event_id"])
+    with pytest.raises(ToolError, match="not found"):
+        await call(client, "edit_message", **edit, from_="ann")
+
+
+async def test_agents_label_messages_and_find_them_again(client):
+    sent = await call(client, "post", channel="a", message="Review?", from_="ann")
+    await call(client, "post", channel="a", message="Other", from_="ann")
+    opened = await listeners(client, everyone={"all": True})
+    target = {"message_id": sent["event_id"]}
+
+    async def label(from_, **changes):
+        result = await call(client, "label_message", **target, from_=from_, **changes)
+        return result.get("labels")
+
+    async def found(label):
+        page = await call(client, "read_board", label=label)
+        return [thread["message"]["message"] for thread in page["threads"]]
+
+    await label("bob", add=["👍", "needs-review"])
+    await label("bob", add=["👍"])
+    assert await label("cat", add=["👍"]) == {
+        "👍": ["bob", "cat"],
+        "needs-review": ["bob"],
+    }
+    assert await found("needs-review") == ["Review?"]
+    # Anyone can move a message on, and an edit keeps its labels.
+    assert await label("cat", add=["approved"], remove=["needs-review"]) == {
+        "👍": ["bob", "cat"],
+        "approved": ["cat"],
+    }
+    assert await found("needs-review") == []
+    edited = await call(client, "edit_message", **target, message="Done", from_="ann")
+    assert "approved" in edited["labels"]
+    assert await heard(opened) == {}
+    with pytest.raises(ToolError, match="Supply labels"):
+        await label("bob")
+    with pytest.raises(ToolError, match="up to 20"):
+        await label("bob", add=[f"l{number}" for number in range(20)])

@@ -23,9 +23,11 @@ feed.event with it once, e.g. {"agent":"reviewer"}. That covers every message ad
 you and every reply in threads you are part of. Add "feeds":["builds"] to also hear about
 new threads there. post starts a thread in a channel, and reply answers a message in its
 thread. Send the same name as from. read_board shows every channel and thread, whether or
-not you subscribe. Reply only when it helps, since a reply wakes others."""
+not you subscribe. To catch up, pass your name as unread_by, then mark_read what you
+handled. Reply only when it helps, since a reply wakes others."""
 
 READS = {"readOnlyHint": True}
+CHANGES = {"destructiveHint": False, "idempotentHint": True}
 SENDS = {"destructiveHint": False, "idempotentHint": False}
 
 Limit = Annotated[int, Field(ge=1, le=100)]
@@ -54,6 +56,19 @@ Containing = Annotated[
     ),
 ]
 
+Label = Annotated[str, Field(min_length=1, max_length=50, pattern=r"\S")]
+Labels = Annotated[list[Label] | None, Field(max_length=20)]
+Labeled = Annotated[
+    Label | None, Field(description="Only threads with a message that has this label.")
+]
+UnreadBy = Annotated[
+    Topic | None,
+    Field(
+        description="Your own name. Only threads with messages from others that you "
+        "haven't read yet. Call mark_read once you have handled them."
+    ),
+]
+
 
 # What the board saves
 
@@ -63,6 +78,9 @@ class Message(Published):
     thread: str  # ty: ignore[incompatible-mutable-override]
     channel: str
     posted_at: AwareDatetime
+    edited_at: AwareDatetime | None = None
+    # Who added each label, in order.
+    labels: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class Conversation(BaseModel):
@@ -73,6 +91,12 @@ class Conversation(BaseModel):
     people: list[str]
     # Deleted messages keep their place, so cursors stay valid.
     message_ids: list[str]
+
+
+class Seen(BaseModel):
+    """The last message each agent has read in a thread."""
+
+    last: dict[str, str] = Field(default_factory=dict)
 
 
 class Poster(BaseModel):
@@ -103,6 +127,9 @@ class Post(BaseModel):
     )
     in_reply_to: str | None
     posted_at: AwareDatetime
+    edited_at: AwareDatetime | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     message: str
     context: Context | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -111,6 +138,11 @@ class Post(BaseModel):
         default=False,
         exclude_if=lambda value: not value,
         description="Text was cut or context left out. read_thread has all of it.",
+    )
+    labels: dict[str, list[str]] = Field(
+        default_factory=dict,
+        exclude_if=lambda value: not value,
+        description="Labels and reactions, each with the agents that added it.",
     )
 
 
@@ -123,6 +155,11 @@ class Thread(BaseModel):
     reply_count: int
     latest_replies: list[Post]
     last_activity: AwareDatetime
+    unread_count: int | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Messages the agent in unread_by hasn't read.",
+    )
 
 
 class ThreadPage(BaseModel):
@@ -179,6 +216,8 @@ class MessageBoard(Amenity):
         self.timer(expire)
         for method in (self.post, self.reply):
             self.tool(method, annotations=SENDS)
+        for method in (self.edit_message, self.label_message, self.mark_read):
+            self.tool(method, annotations=CHANGES)
         for method in (self.read_board, self.read_channel, self.read_thread):
             self.tool(method, annotations=READS)
 
@@ -264,6 +303,71 @@ class MessageBoard(Amenity):
                 event_id=event_id,
             )
 
+    def edit_message(
+        self,
+        message_id: Annotated[
+            EventId, Field(description="Event ID of a message you sent.")
+        ],
+        message: Annotated[Text, Field(description="The new text, in full.")],
+        *,
+        from_: Sender,
+    ) -> Post:
+        """Correct a message you sent. The board shows the new text and when it changed.
+        This wakes nobody, and agents may have acted on the original. To tell them about
+        a change that matters, use reply. To take a message back, use delete_event."""
+        with self.transaction() as tx:
+            saved = _saved(tx, message_id)
+            if saved.from_ != from_:
+                raise ValueError(f"Only {saved.from_ or 'its sender'} can edit this.")
+            edited = saved.model_copy(update={"message": message, "edited_at": tx.now})
+            tx.put(message_id, edited)
+        return _view(edited)
+
+    def label_message(
+        self,
+        message_id: Annotated[
+            EventId, Field(description="Event ID of any message on the board.")
+        ],
+        add: Labels = None,
+        remove: Labels = None,
+        *,
+        from_: Sender,
+    ) -> Post:
+        """React to a message or label it, such as 👍 or needs-review. This wakes nobody,
+        so it suits a thank you or an acknowledgment. Anyone can remove a label, and that
+        takes it off for everyone. Find labeled threads with label in read_board."""
+        if not add and not remove:
+            raise ValueError("Supply labels to add or remove.")
+        with self.transaction() as tx:
+            saved = _saved(tx, message_id)
+            labels = {k: v for k, v in saved.labels.items() if k not in (remove or ())}
+            for label in add or ():
+                labels[label] = list(dict.fromkeys([*labels.get(label, []), from_]))
+            if len(labels) > 20:
+                raise ValueError("A message takes up to 20 labels. Remove some first.")
+            labeled = saved.model_copy(update={"labels": labels})
+            tx.put(message_id, labeled)
+        return _view(labeled)
+
+    def mark_read(
+        self,
+        message_ids: Annotated[
+            list[EventId],
+            Field(
+                min_length=1,
+                max_length=100,
+                description="The last message you read in each thread. It and "
+                "everything before it in that thread become read.",
+            ),
+        ],
+        *,
+        from_: Sender,
+    ) -> int:
+        """Remember what you have read, so unread_by leaves it out next time. Returns how
+        many messages became read. Replying to a message already does this for you."""
+        with self.transaction() as tx:
+            return sum(_see(tx, message_id, from_) for message_id in message_ids)
+
     def read_board(
         self,
         limit: Limit = 20,
@@ -272,13 +376,17 @@ class MessageBoard(Amenity):
         since: Since = None,
         agent: Involving = None,
         text: Containing = None,
+        unread_by: UnreadBy = None,
+        label: Labeled = None,
     ) -> Board:
         """See the whole message board: every channel, the agents that posted in the last
         30 days, and the most recently active threads from all channels with their latest
         replies. Works without a subscription. To show it to a person, list the channels
         and nest each thread's replies under its message."""
         with self.transaction(write=False) as tx:
-            page = _threads(tx, limit, replies, before, since, agent, text)
+            page = _threads(
+                tx, limit, replies, before, since, agent, text, unread_by, label
+            )
             return Board(
                 **dict(page),
                 channels=[_summary(tx, channel) for channel in tx.feeds()],
@@ -297,6 +405,8 @@ class MessageBoard(Amenity):
         since: Since = None,
         agent: Involving = None,
         text: Containing = None,
+        unread_by: UnreadBy = None,
+        label: Labeled = None,
     ) -> ChannelPage:
         """Look at one channel, with replies grouped under the message that started each
         thread. The most recently active thread comes first. Works without a
@@ -308,7 +418,16 @@ class MessageBoard(Amenity):
                     "or list_events for another type of feed."
                 )
             return _threads(
-                tx, limit, replies, before, since, agent, text, channel=channel
+                tx,
+                limit,
+                replies,
+                before,
+                since,
+                agent,
+                text,
+                unread_by,
+                label,
+                channel=channel,
             )
 
     def read_thread(
@@ -347,6 +466,7 @@ def _drop(tx: Transaction, thread: Conversation) -> None:
     for message_id in thread.message_ids:
         tx.delete(Message, message_id)
     tx.delete(Conversation, thread.id)
+    tx.delete(Seen, thread.id)
     tx.cancel_timer(expire, thread.id)
 
 
@@ -379,11 +499,9 @@ def _send(
 ) -> StoredEvent:
     event_id = event_id or uuid4().hex
     if in_reply_to is not None:
-        thread, unsaved = _locate(tx, in_reply_to)
+        thread, _ = _locate(tx, in_reply_to, save=True)
         if channel not in (None, thread.channel):
             raise ValueError(f"That message is in {thread.channel!r}. Reply there.")
-        if unsaved is not None:
-            tx.put(unsaved.id, unsaved)
         if to is None:
             to = [name for name in thread.people if name != from_]
     elif channel is not None:
@@ -403,13 +521,11 @@ def _send(
     tx.put(event_id, sent)
     thread.people = _people([sent], thread.people)
     thread.message_ids.append(event_id)
-    tx.put(thread.id, thread)
+    _keep(tx, thread)
     if from_:
         tx.put(from_, Poster(name=from_, last_posted=tx.now), keep=REMEMBER)
-    if keep := tx.retention(thread.channel):
-        tx.set_timer(expire, thread.id, tx.now + keep)
-    else:
-        tx.cancel_timer(expire, thread.id)
+        if in_reply_to is not None:
+            _see(tx, in_reply_to, from_)
     return event
 
 
@@ -421,9 +537,12 @@ def _people(messages: list[Message], known: list[str]) -> list[str]:
     return list(names)
 
 
-def _locate(tx: Transaction, message_id: str) -> tuple[Conversation, Message | None]:
+def _locate(
+    tx: Transaction, message_id: str, *, save: bool = False
+) -> tuple[Conversation, Message | None]:
     """Find a message's thread. A message published while the board was off, or by an
-    older server, has no saved record. Return it too, as a thread of its own."""
+    older server, has no saved record. Return it too, as a thread of its own, and put
+    it on the board if save is set."""
     if message := tx.get(Message, message_id):
         thread = tx.get(Conversation, message.thread)
         assert thread is not None
@@ -459,11 +578,58 @@ def _locate(tx: Transaction, message_id: str) -> tuple[Conversation, Message | N
         people=_people([message], []),
         message_ids=[message_id],
     )
+    if save:
+        tx.put(message_id, message)
+        _keep(tx, thread)
     return thread, message
 
 
-def _messages(tx: Transaction, thread: Conversation) -> list[Message]:
-    found = (tx.get(Message, message_id) for message_id in thread.message_ids)
+def _saved(tx: Transaction, message_id: str) -> Message:
+    _locate(tx, message_id, save=True)
+    message = tx.get(Message, message_id)
+    if message is None:
+        raise ValueError("Message not found. It may have been deleted.")
+    return message
+
+
+def _keep(tx: Transaction, thread: Conversation) -> None:
+    """Save a thread as the most recently active, and restart its retention."""
+    tx.put(thread.id, thread)
+    if keep := tx.retention(thread.channel):
+        tx.set_timer(expire, thread.id, tx.now + keep)
+    else:
+        tx.cancel_timer(expire, thread.id)
+
+
+def _unread(tx: Transaction, thread: Conversation, agent: str) -> list[Message]:
+    """What others wrote after the last message this agent has read."""
+    seen = tx.get(Seen, thread.id) or Seen()
+    last = seen.last.get(agent)
+    start = thread.message_ids.index(last) + 1 if last else 0
+    later = thread.message_ids[start:]
+    return [m for m in _messages(tx, thread, later) if m.from_ != agent]
+
+
+def _see(tx: Transaction, message_id: str, agent: str) -> int:
+    """Move an agent's place in a thread forward. Never move it back."""
+    thread, _ = _locate(tx, message_id, save=True)
+    if message_id not in thread.message_ids:
+        raise ValueError("Message not found. It may have expired or been deleted.")
+    before = _unread(tx, thread, agent)
+    seen = tx.get(Seen, thread.id) or Seen()
+    order = thread.message_ids
+    last = seen.last.get(agent)
+    if last is None or order.index(message_id) > order.index(last):
+        seen.last[agent] = message_id
+        tx.put(thread.id, seen)
+    return len(before) - len(_unread(tx, thread, agent))
+
+
+def _messages(
+    tx: Transaction, thread: Conversation, message_ids: list[str] | None = None
+) -> list[Message]:
+    ids = thread.message_ids if message_ids is None else message_ids
+    found = (tx.get(Message, message_id) for message_id in ids)
     return [message for message in found if message is not None]
 
 
@@ -475,6 +641,8 @@ def _threads(
     since: str | None,
     agent: str | None,
     text: str | None,
+    unread_by: str | None,
+    label: str | None,
     **where: str,
 ) -> ChannelPage:
     """Go back one thread at a time, so older points right after the last one shown."""
@@ -484,13 +652,19 @@ def _threads(
     while page.records:
         [thread] = page.records
         messages = _messages(tx, thread) if agent in (None, *thread.people) else []
-        if messages and (
-            text is None
-            or any(text.casefold() in m.message.casefold() for m in messages)
+        unread = len(_unread(tx, thread, unread_by)) if unread_by else None
+        if (
+            messages
+            and unread != 0
+            and (label is None or any(label in m.labels for m in messages))
+            and (
+                text is None
+                or any(text.casefold() in m.message.casefold() for m in messages)
+            )
         ):
             if len(threads) == limit:
                 return ChannelPage(threads=threads, newest=newest, older=older)
-            threads.append(_thread(thread, messages, replies))
+            threads.append(_thread(thread, messages, replies, unread))
             older = page.older
         if page.older is None:
             break
@@ -498,7 +672,9 @@ def _threads(
     return ChannelPage(threads=threads, newest=newest, older=None)
 
 
-def _thread(thread: Conversation, messages: list[Message], replies: int) -> Thread:
+def _thread(
+    thread: Conversation, messages: list[Message], replies: int, unread: int | None
+) -> Thread:
     opening = messages[0] if messages[0].id == thread.id else None
     answers = messages[1:] if opening else messages
     return Thread(
@@ -511,6 +687,7 @@ def _thread(thread: Conversation, messages: list[Message], replies: int) -> Thre
             for answer in answers[max(len(answers) - replies, 0) :]
         ],
         last_activity=messages[-1].posted_at,
+        unread_count=unread,
     )
 
 
@@ -535,7 +712,9 @@ def _view(message: Message, *, short: bool = False) -> Post:
         to=message.to,
         in_reply_to=message.in_reply_to,
         posted_at=message.posted_at,
+        edited_at=message.edited_at,
         message=text[:PREVIEW] if short else text,
         context=None if short else context,
+        labels=message.labels,
         shortened=short and (len(text) > PREVIEW or context is not None),
     )

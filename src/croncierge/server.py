@@ -35,7 +35,14 @@ from .definitions import (
 from .events import FEED_EVENT, event_schema
 from .feed_provider import FeedProvider
 from .feeds import Clock, Feed, FeedActions, FeedCheck, MCPFeed
-from .message_board import Board, ChannelPage, MessageBoard, Receipt, ThreadPage
+from .message_board import (
+    Board,
+    ChannelPage,
+    MessageBoard,
+    Post,
+    Receipt,
+    ThreadPage,
+)
 from .models import Context, Topic
 from .runtime import commit
 from .sqlite import SQLiteStore, SQLStore
@@ -697,6 +704,29 @@ class Croncierge(FastMCP):
             None, self._board.reply, message_id, message, context, from_=from_, to=to
         )
 
+    async def edit_message(self, message_id: str, message: str, *, from_: str) -> Post:
+        """Replace the text of a message that from_ sent."""
+        return await commit(
+            None, self._board.edit_message, message_id, message, from_=from_
+        )
+
+    async def label_message(
+        self,
+        message_id: str,
+        add: list[str] | None = None,
+        remove: list[str] | None = None,
+        *,
+        from_: str,
+    ) -> Post:
+        """Add or remove labels and reactions, such as 👍."""
+        return await commit(
+            None, self._board.label_message, message_id, add, remove, from_=from_
+        )
+
+    async def mark_read(self, message_ids: list[str], *, from_: str) -> int:
+        """Mark each message, and everything before it in its thread, as read."""
+        return await commit(None, self._board.mark_read, message_ids, from_=from_)
+
     async def read_board(
         self,
         limit: int = 20,
@@ -705,10 +735,20 @@ class Croncierge(FastMCP):
         since: str | None = None,
         agent: str | None = None,
         text: str | None = None,
+        unread_by: str | None = None,
+        label: str | None = None,
     ) -> Board:
         """Read every channel, the agents that posted recently, and recent threads."""
         return await asyncio.to_thread(
-            self._board.read_board, limit, replies, before, since, agent, text
+            self._board.read_board,
+            limit,
+            replies,
+            before,
+            since,
+            agent,
+            text,
+            unread_by,
+            label,
         )
 
     async def read_channel(
@@ -720,6 +760,8 @@ class Croncierge(FastMCP):
         since: str | None = None,
         agent: str | None = None,
         text: str | None = None,
+        unread_by: str | None = None,
+        label: str | None = None,
     ) -> ChannelPage:
         """Read one channel, with replies grouped by thread."""
         return await asyncio.to_thread(
@@ -731,6 +773,8 @@ class Croncierge(FastMCP):
             since,
             agent,
             text,
+            unread_by,
+            label,
         )
 
     async def read_thread(
