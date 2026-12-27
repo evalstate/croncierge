@@ -20,8 +20,19 @@ from pydantic_core import to_json
 from .definitions import DEFAULT_RETENTION, PUBLIC_TYPES, Definition
 from .events import Addressed, FeedEvent
 from .feeds import NamedEvent
+from .messages import MESSAGE_EVENT
 from .models import Topic
-from .sqlite import SQLStore, _append, _lookup, _save, _valid_number
+from .sqlite import (
+    SQLStore,
+    _append,
+    _definitions,
+    _delete,
+    _delete_event,
+    _lookup,
+    _refusal,
+    _save,
+    _valid_number,
+)
 from .sqlite import Transaction as Connection
 from .storage import StoredEvent
 
@@ -32,6 +43,9 @@ logger = logging.getLogger(__name__)
 Record = TypeVar("Record", bound=BaseModel)
 Handler = TypeVar("Handler", bound=Callable[["Transaction", str], None])
 DeleteHandler = TypeVar("DeleteHandler", bound=Callable[["Transaction", str], None])
+EventDeleteHandler = TypeVar(
+    "EventDeleteHandler", bound=Callable[["Transaction", str, str], bool]
+)
 
 RETRY = timedelta(minutes=1)
 # An escaped NUL in JSON, as opposed to an escaped backslash before u0000.
@@ -171,8 +185,28 @@ class Transaction:
         )
         return result.rowcount == 1
 
-    def emit(self, feed: str, event: BaseModel) -> StoredEvent:
-        """Send an event through a feed. The first event to a new name creates it."""
+    def feeds(self) -> list[str]:
+        """Name every feed that this amenity can send to."""
+        return [f.name for f in _definitions(self._db) if self._amenity._accepts(f)]
+
+    def retention(self, feed: str) -> timedelta | None:
+        """How long a feed keeps events. None if it keeps them until deletion."""
+        return _lookup(self._db, feed).lifetime
+
+    def event(self, event_id: str) -> StoredEvent | None:
+        """Read one event from any feed's history. None if it's absent or has expired."""
+        row = self._db.execute(
+            """SELECT body FROM entries WHERE event_id=?
+            AND (expires IS NULL OR expires>?)""",
+            (event_id, self.now.timestamp()),
+        ).fetchone()
+        return StoredEvent.model_validate_json(row[0]) if row else None
+
+    def emit(
+        self, feed: str, event: BaseModel, *, event_id: str | None = None
+    ) -> StoredEvent:
+        """Send an event through a feed. The first event to a new name creates it. Choose
+        a unique event_id when the event or a record has to contain it."""
         db, amenity = self._writable(), self._amenity
         name = amenity._names.get(type(event))
         if name is None:
@@ -183,31 +217,34 @@ class Transaction:
             "SELECT 1 FROM feeds WHERE name=? OR catalog=? LIMIT 1", (feed, feed)
         ).fetchone():
             definition = Definition(
-                name=feed, type=amenity.name, config={}, retention=amenity.retention
+                name=feed,
+                type=amenity._feed_type,
+                config={},
+                retention=amenity.retention,
             )
             _save(db, definition, new=True)
         definition = _lookup(db, feed)
-        if definition.type != amenity.name:
+        allowed = amenity._accepts(definition)
+        if not allowed and name != MESSAGE_EVENT:
             raise ValueError(
                 f"{feed!r} is already a feed of type {definition.type}. "
                 f"Choose another name for {amenity.name}."
             )
-        if definition.paused:
-            raise ValueError(
-                f"Feed {feed!r} is paused. Resume it with update_feed and paused=false."
-            )
+        if not allowed or definition.paused or definition.completed_at:
+            raise ValueError(_refusal(definition, allowed))
         item = StoredEvent(
-            event_id=uuid4().hex,
+            event_id=event_id or uuid4().hex,
             timestamp=self.now,
             data=FeedEvent.wrap(feed, NamedEvent(name, event)),
         )
-        _append(db, item)
+        if not _append(db, item):
+            raise ValueError(f"An event with the ID {item.event_id!r} already exists.")
         return item
 
     def delete_event(self, feed: str, event_id: str) -> bool:
         """Remove an event from a feed's history. False if absent. Copies in other feeds
         stay, and agents may have received it."""
-        if _lookup(self._db, feed).type != self._amenity.name:
+        if not self._amenity._accepts(_lookup(self._db, feed)):
             raise ValueError(f"{feed!r} isn't a feed of {self._amenity.name}.")
         result = self._writable().execute(
             "DELETE FROM entries WHERE feed=? AND event_id=?", (feed, event_id)
@@ -266,10 +303,12 @@ class Amenity(LocalProvider):
         # Reject a bad retention period here, before an agent sends an event.
         Definition(name="check", type=name, config={}, retention=retention)
         self.retention = retention
+        self._feed_type = getattr(type(self), "_feed_type", self.name)
         self.events: dict[str, type[BaseModel]] = {}
         self._names: dict[type[BaseModel], str] = {}
         self._timers: dict[str, Callable[[Transaction, str], None]] = {}
         self._deleted: Callable[[Transaction, str], None] | None = None
+        self._event_deleted: Callable[[Transaction, str, str], bool] | None = None
         self._broker: Broker | None = None
 
     def event(self, name: str) -> Callable[[type[Record]], type[Record]]:
@@ -301,6 +340,19 @@ class Amenity(LocalProvider):
         _plain(handler)
         self._deleted = handler
         return handler
+
+    def on_delete_event(self, handler: EventDeleteHandler) -> EventDeleteHandler:
+        """Declare a function to call with a feed's name and an event ID when someone
+        deletes that event. Return whether it deleted anything."""
+        _plain(handler)
+        self._event_deleted = handler
+        return handler
+
+    def _accepts(self, feed: Definition) -> bool:
+        """Its own feeds, and for messages, every feed that takes them."""
+        if MESSAGE_EVENT in self.events and self._broker is not None:
+            return self._broker.can_publish(feed)
+        return feed.type == self._feed_type
 
     @property
     def _store(self) -> SQLStore:
@@ -353,15 +405,21 @@ class Amenity(LocalProvider):
         self._broker = broker
         broker.amenities[self.name] = self
 
-    def _delete_feed(self, feed: Definition) -> bool:
+    def _delete_feed(self, name: str, expected_id: str | None) -> bool:
         """Delete a feed along with whatever the amenity keeps for it."""
         with self.transaction() as tx:
-            deleted = tx._db.execute(
-                "DELETE FROM feeds WHERE name=? AND id=?", (feed.name, feed.id)
-            ).rowcount
+            deleted = _delete(tx._db, name, expected_id)
             if deleted and self._deleted:
-                self._deleted(tx, feed.name)
-        return deleted == 1
+                self._deleted(tx, name)
+        return deleted
+
+    def _delete_from(self, name: str, event_id: str, expected_id: str | None) -> bool:
+        """Delete one event along with whatever the amenity keeps for it."""
+        with self.transaction() as tx:
+            deleted = _delete_event(tx._db, name, event_id, expected_id)
+            if self._event_deleted:
+                deleted |= self._event_deleted(tx, name, event_id)
+        return deleted
 
 
 def _load(model: type[Record], body: str) -> Record:

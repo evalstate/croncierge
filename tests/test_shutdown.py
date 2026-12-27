@@ -149,15 +149,20 @@ async def test_subscriber_receives_committed_event_after_caller_cancellation(
             committed.set()
             return result
 
-        def publish(self, name: str | None, message: str, **kwargs: Any):
-            before_write()
-            result = super().publish(name, message, **kwargs)
-            committed.set()
-            return result
-
     store = BlockedStore(tmp_path / "broker.db")
     feeds = [Feed("handoff")] if operation == "publish" else []
     server = Croncierge(store=store, feeds=feeds, catalog=False, scheduler="local")
+    board = server._broker.board
+    assert board is not None
+    store_post = board.post
+
+    def blocked_post(*args: Any, **kwargs: Any):
+        before_write()
+        result = store_post(*args, **kwargs)
+        committed.set()
+        return result
+
+    monkeypatch.setattr(board, "post", blocked_post)
     timer = server._broker.timer
     log = server._broker.log
     timer_idle = asyncio.Event()

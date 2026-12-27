@@ -13,7 +13,13 @@ from fastmcp_events import subscribe_events
 from croncierge import FEED_EVENT
 
 # What a server advertises with every built-in amenity on.
-EVENT_NAMES = [FEED_EVENT, "task.available", "task.finished", "task.lease_ending"]
+EVENT_NAMES = [
+    FEED_EVENT,
+    "message.published",
+    "task.available",
+    "task.finished",
+    "task.lease_ending",
+]
 
 
 def skip_ahead(monkeypatch, delay):

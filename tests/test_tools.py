@@ -362,6 +362,7 @@ async def test_core_tools_explain_the_settings_an_agent_must_fill_in(client):
     assert "talk to each other" in tools["create_channel"].description
     assert "Start a thread" in tools["post"].description
     assert "in its thread" in tools["reply"].description
+    assert tools["read_board"].annotations.model_dump(by_alias=True)["readOnlyHint"]
     for name in ("create_clock", "create_channel", "create_aggregate", "post", "reply"):
         for field, schema in tools[name].input_schema["properties"].items():
             assert schema.get("description"), f"{name}.{field}"
