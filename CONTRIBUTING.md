@@ -46,7 +46,7 @@ Run [Publish to PyPI](https://github.com/jlowin/croncierge/actions/workflows/pub
 ## Publish to PyPI
 
 1. Verify [Trusted Publishing](https://docs.pypi.org/trusted-publishers/) for project `croncierge`, repository `jlowin/croncierge`, workflow `publish.yml`, and environment `pypi`. A pending publisher does **not** reserve a name. Check the project on PyPI before the first upload. Only the upload job has permission to request an OIDC token.
-2. Merge the version in `pyproject.toml` and updated `uv.lock` into `main`. Check the release commit’s tests and artifacts. Publishing a stable GitHub release with the matching tag, for example `v0.1.0`, starts the public PyPI upload workflow, even from a private repository. A tag push, draft, or GitHub prerelease does not upload the package.
+2. Merge the version in `pyproject.toml` and updated `uv.lock` into `main`. Check the release commit’s tests and artifacts. Publishing a GitHub release with the matching tag, for example `v0.1.0`, starts the public PyPI upload workflow, even from a private repository. A GitHub prerelease with a matching tag, such as `v0.1.0a1`, uploads too. A tag push or draft does not upload the package.
 3. Check that **Upload to PyPI** succeeded. If the workflow fails, inspect the logs and the files already on PyPI before retrying. PyPI does not allow replacing an uploaded file.
 4. For each wheel and source archive, check the SHA-256 digest against the built artifact and [verify the attestation](https://docs.pypi.org/attestations/consuming-attestations/) against this repository. Confirm that the publishing workflow and commit match the release. Use the actual filenames on PyPI.
 

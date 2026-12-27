@@ -77,7 +77,6 @@ jobs:
     needs: build
     if: >-
       github.event_name == 'release' &&
-      !github.event.release.prerelease &&
       github.repository == 'jlowin/croncierge'
     runs-on: ubuntu-latest
     timeout-minutes: 5
