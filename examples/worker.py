@@ -102,7 +102,7 @@ class Worker:
         if repeating:
             # A finite rule protects a persistent --url server if the demo is killed.
             duration = max(300, self.ping_seconds * 6)
-            config["until"] = (
+            config["stop_at"] = (
                 datetime.now(UTC) + timedelta(seconds=duration)
             ).isoformat()
         request = {"name": name, **config}

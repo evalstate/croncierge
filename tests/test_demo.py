@@ -163,7 +163,7 @@ async def test_viewer_is_scoped_to_its_own_schedules_and_plan(viewer):
     schedule = trace["exit"]["receipt"]
     assert trace["state"]["interval"] == 5
     assert schedule["config"]["when"] == "every 5s"
-    assert datetime.fromisoformat(schedule["config"]["until"]) <= (
+    assert datetime.fromisoformat(schedule["config"]["stop_at"]) <= (
         datetime.fromisoformat(trace["exit"]["at"]) + timedelta(minutes=5)
     )
     current = {"kind": "ping", "schedule_id": schedule["config"]["context"]["run_id"]}

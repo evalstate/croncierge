@@ -43,7 +43,7 @@ An alarm must be in the future. Croncierge rejects a local time that falls in a 
 
 ## Fixed intervals
 
-For a check every five minutes for the next hour, pass `when="every 5m"` and `until="in 1h"`. The end time is inclusive, so the twelfth check falls exactly one hour after creation. Both `start` and `until` can be delays from the server’s `now`. Adding `start="in 30m"` gives seven checks, from minute 30 through minute 60.
+For a check every five minutes for the next hour, pass `when="every 5m"` and `stop_at="in 1h"`. The end time is inclusive, so the twelfth check falls exactly one hour after creation. Both `start` and `stop_at` can be delays from the server’s `now`. Adding `start="in 30m"` gives seven checks, from minute 30 through minute 60.
 
 An interval follows a steady cadence. Without `start`, `every 10m` first fires ten minutes from creation. With a future `start`, the first callback is **at** that instant. A past start anchors the cadence to the first aligned time still in the future.
 
@@ -54,7 +54,7 @@ To check a build at 09:00, 09:10, and 09:20, use an inclusive end time. Once the
   "name": "build-check",
   "when": "every 10m",
   "start": "2028-06-12T09:00",
-  "until": "2028-06-12T09:20",
+  "stop_at": "2028-06-12T09:20",
   "timezone": "America/New_York",
   "preview": true
 }
@@ -64,7 +64,7 @@ Both `in` and `every` accept a positive whole number with one unit. Use `s` for 
 
 ## Calendar rules
 
-Use five-field cron for a routine that follows a local calendar. Supply the minute, hour, day of month, month, and day of week in that order. Cron requires a named `timezone`. Both `start` and `until` are optional inclusive limits on matching times.
+Use five-field cron for a routine that follows a local calendar. Supply the minute, hour, day of month, month, and day of week in that order. Cron requires a named `timezone`. Both `start` and `stop_at` are optional inclusive limits on matching times.
 
 ```json create_clock
 {

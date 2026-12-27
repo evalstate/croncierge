@@ -348,7 +348,7 @@ async def test_publishing_is_disabled_by_default_for_python_producer(tmp_path):
     server = Croncierge(tmp_path / "broker.db", feeds=[rollouts], scheduler="local")
     async with Client(server) as client:
         assert not (await rollouts.get()).publishable
-        with pytest.raises(ValueError, match="publish|active"):
+        with pytest.raises(ValueError, match="does not accept messages"):
             await rollouts.publish("Rejected")
         with pytest.raises(ToolError):
             await client.call_tool(

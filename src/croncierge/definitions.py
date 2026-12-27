@@ -54,6 +54,12 @@ class ClockConfig(BaseModel):
     the note and context saved here, so include what the agent needs to continue."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def old_name(cls, data: Any) -> Any:
+        return _renamed(data)
+
     when: str = Field(
         description="A delay (in 20m), an interval (every 5m), an ISO time or five-field cron.",
         examples=["in 20m", "every 1h", "2028-06-12T09:00", "0 9 * * 1-5"],
@@ -66,9 +72,9 @@ class ClockConfig(BaseModel):
         default=None,
         description="Earliest firing of a recurring clock, as a delay or an ISO time.",
     )
-    until: str | None = Field(
+    stop_at: str | None = Field(
         default=None,
-        description="Last possible firing of a recurring clock, as a delay or an ISO time.",
+        description="The last time a recurring clock may fire, as a delay such as 'in 1h' or an ISO time.",
     )
     note: Note = Field(
         default="",
@@ -79,6 +85,16 @@ class ClockConfig(BaseModel):
         default_factory=dict,
         description="JSON data to return with the note. Never include credentials.",
     )
+
+
+def _renamed(config: Any) -> Any:
+    """Accept until, the earlier name of a clock's stop_at, including in saved feeds."""
+    if not isinstance(config, dict) or "until" not in config:
+        return config
+    if config.get("stop_at") is not None:
+        raise ValueError("Supply stop_at only. until is its old name.")
+    renamed = {k: v for k, v in config.items() if k != "until"}
+    return renamed | {"stop_at": config["until"]}
 
 
 class AggregateConfig(BaseModel):
@@ -257,8 +273,13 @@ def _settings(models: ConfigModels, kind: str, config: dict[str, Any]) -> BaseMo
     return model.model_validate(config, extra="forbid")
 
 
-# Clocks have until in their own settings. The others only pass on messages.
+# Clocks have stop_at in their own settings. The others only pass on messages.
 UNSTOPPABLE = frozenset({"topic", "clock", "aggregate"})
+
+
+def _schedule(name: str, settings: BaseModel, now: datetime) -> Schedule:
+    values = settings.model_dump()
+    return Schedule.create(name, now=now, until=values.pop("stop_at"), **values)
 
 
 def _end(stop_at: str | None, now: datetime) -> datetime | None:
@@ -297,6 +318,13 @@ class Definition(BaseModel):
     clock: Schedule | None = None
     completed_at: AwareDatetime | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def saved_clock(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("type") == "clock":
+            return data | {"config": _renamed(data.get("config"))}
+        return data
+
     @model_validator(mode="after")
     def consistent(self) -> Definition:
         if self.inbox != (self.retention is None):
@@ -310,11 +338,11 @@ class Definition(BaseModel):
                 raise ValueError("Inconsistent clock state.")
         elif self.clock:
             raise ValueError("Only clock feeds have a deadline.")
-        if self.type in UNSTOPPABLE and (self.stop_n or self.stop_at):
-            raise ValueError(f"A {self.type} feed does not take stop conditions.")
         for stop in ("stop_n", "stop_at"):
             if getattr(self, stop) and stop in self.config:
                 raise ValueError(f"Set {stop} inside config for this type of feed.")
+        if self.type in UNSTOPPABLE and (self.stop_n or self.stop_at):
+            raise ValueError(f"A {self.type} feed does not take stop conditions.")
         if self.type == "aggregate" and self.name in self.sources:
             raise ValueError("A feed cannot collect itself.")
         return self
@@ -393,7 +421,7 @@ class Definition(BaseModel):
         settings = _settings(models, type, {} if config is None else config)
         clock = None
         if type == "clock":
-            clock = Schedule.create(name, now=now, **settings.model_dump())
+            clock = _schedule(name, settings, now)
         return cls(
             name=name,
             type=type,
@@ -446,15 +474,17 @@ class Definition(BaseModel):
             changes["paused"] = paused
         clock = self.clock
         if config is not None:
+            if self.type == "clock":
+                config = _renamed(config)
             settings = _settings(models, self.type, self.config | config)
             values = settings.model_dump(mode="json")
             changes["config"] = values
             if clock and isinstance(settings, ClockConfig):
                 if any(
                     values[k] != self.config.get(k)
-                    for k in ("when", "start", "until", "timezone")
+                    for k in ("when", "start", "stop_at", "timezone")
                 ):
-                    clock = Schedule.create(self.name, now=now, **settings.model_dump())
+                    clock = _schedule(self.name, settings, now)
                     paused = (
                         self.paused
                         if paused is None and snooze_until is None

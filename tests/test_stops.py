@@ -9,7 +9,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from pydantic import BaseModel
 
-from croncierge import Batch, Croncierge, Feed, FeedType, Message
+from croncierge import Batch, Clock, Croncierge, Feed, FeedType, Message
 from croncierge._producers import check
 from croncierge.definitions import Definition
 from croncierge.events import FeedEvent, Published
@@ -89,6 +89,26 @@ def test_end_time_can_move(store):
     feed = store.create(pypi("month", stop_at="in 1d"))
     store.replace(feed, feed.update(stop_at="in 9d", now=NOW))
     assert store.tick(NOW + timedelta(days=2)) == (0, NOW + timedelta(days=9))
+
+
+def test_clocks_still_accept_until(tmp_path):
+    config = {"when": "every 5m", "until": "in 1h"}
+    feed = Definition.create("pulse", type="clock", config=config, now=NOW)
+    assert feed.config["stop_at"] == "in 1h" and "until" not in feed.config
+    assert feed.clock and feed.clock.rule.until == NOW + timedelta(hours=1)
+    # A clock saved under the old name loads, and either name edits it.
+    body = feed.model_dump(mode="json")
+    body["config"]["until"] = body["config"].pop("stop_at")
+    assert Definition.model_validate(body) == feed
+    for name in ("until", "stop_at"):
+        later = feed.update(config={name: "in 2h"}, now=NOW)
+        assert later.clock and later.clock.rule.until == NOW + timedelta(hours=2)
+    with pytest.raises(ValueError, match="old name"):
+        Clock("pulse", when="every 5m", stop_at="in 1h", until="in 1h")
+    server = Croncierge(
+        tmp_path / "clock.db", feeds=[Clock("pulse", when="every 5m", until="in 1h")]
+    )
+    assert server._broker.store.get("pulse").config["stop_at"] == "in 1h"
 
 
 @pytest.mark.parametrize(
