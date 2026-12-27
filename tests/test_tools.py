@@ -38,8 +38,10 @@ async def listing(client, **filters):
 async def test_standalone_tool_surface(client):
     tools = {tool.name: tool for tool in await client.list_tools()}
     # Dagster AI needs Python below 3.14.
-    agent = {"create_ai_feed"} if installed() else set()
-    assert set(tools) == agent | {
+    monitors = (
+        {"create_agent_monitor", "create_decision_monitor"} if installed() else set()
+    )
+    assert set(tools) == monitors | {
         "list_feeds",
         "get_feed",
         "create_clock",

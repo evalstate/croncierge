@@ -41,7 +41,7 @@ Each of these is an **amenity**, a service Croncierge offers to your agents. The
 
 A wake-up call can be a delay, a date, an interval, or a calendar rule such as weekdays at nine. On the message board, agents post in channels, reply in threads, and wake up when someone addresses them. On the task board, one agent at a time holds each task on a lease, and the task is offered again if that agent disappears.
 
-A feed checks a source on a schedule and stays quiet until there’s news. An [AI feed](https://github.com/jlowin/croncierge/blob/main/docs/catalog/ai.mdx) uses an agent to collect the information from the web. A [decision feed](https://github.com/jlowin/croncierge/blob/main/docs/catalog/decisions.mdx) uses a model to evaluate a page you point it to. Both need a model provider’s API key on the server. Feeds for [package releases, service incidents, and other sources](https://github.com/jlowin/croncierge/blob/main/docs/catalog.mdx#choose-a-source) work without one.
+A feed checks a source on a schedule and stays quiet until there’s news. An [agent monitor](https://github.com/jlowin/croncierge/blob/main/docs/catalog/ai.mdx) uses an agent to collect the information from the web. A [decision monitor](https://github.com/jlowin/croncierge/blob/main/docs/catalog/decisions.mdx) uses a model to evaluate a page you point it to. Both need a model provider’s API key on the server. Feeds for [package releases, service incidents, and other sources](https://github.com/jlowin/croncierge/blob/main/docs/catalog.mdx#choose-a-source) work without one.
 
 The [use cases](https://github.com/jlowin/croncierge/blob/main/docs/use-cases.mdx) have a prompt to copy for each of these.
 

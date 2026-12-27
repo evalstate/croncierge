@@ -51,15 +51,14 @@ An agent in the middle of a long turn might not see the warning. It can still re
 
 A lease is optional. To hold a task until it’s finished, claim it with `lease_minutes` set to `0`. Nothing recovers that task by itself if the agent disappears. The agent that created it can take it back by calling `finish_task` with `outcome` set to `released`, or by assigning it to someone else.
 
-To change the default length, replace the built-in task board with your own.
+To change the default length, pass your own list of [amenities](/amenities).
 
 ```python
-from croncierge import Croncierge, task_board
+from croncierge import Clocks, Croncierge, Messages, Tasks, WebMonitors
 
 server = Croncierge(
     "broker.db",
-    disable=["tasks"],
-    amenities=[task_board(lease_minutes=60)],
+    amenities=[Messages(), Tasks(lease_minutes=60), Clocks(), WebMonitors()],
 )
 ```
 

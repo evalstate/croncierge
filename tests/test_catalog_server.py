@@ -126,6 +126,9 @@ async def test_disable_catalog_hides_public_create_tools(tmp_path):
             tool.name
             for tool in await client.list_tools()
             if tool.name.startswith("create_")
+        } - {
+            "create_agent_monitor",
+            "create_decision_monitor",
         } == {"create_channel", "create_clock", "create_aggregate", "create_task"}
 
 

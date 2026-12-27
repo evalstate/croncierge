@@ -5,9 +5,10 @@ from collections.abc import Callable
 from .amenities import Amenity
 from .definitions import PUBLIC_TYPES
 from .events import CLOCK_FIRED, ClockFired
-from .message_board import MessageBoard
-from .task_board import task_board
+from .message_board import Messages
+from .task_board import Tasks
 from .weather import rain
+from .web_monitors import WebMonitors
 
 
 class Clocks(Amenity):
@@ -21,19 +22,19 @@ class Clocks(Amenity):
         self.event(CLOCK_FIRED)(ClockFired)
 
 
-class Feeds(Amenity):
-    """Feeds that agents can point at a source. Their events arrive as feed.event."""
+class Sources(Amenity):
+    """Checks of public sources that need no model, such as package releases."""
 
-    _creates = frozenset({*PUBLIC_TYPES, rain.name, "ai"})
+    _creates = frozenset({*PUBLIC_TYPES, rain.name})
     _keeps_records = False
 
     def __init__(self) -> None:
-        super().__init__("feeds")
+        super().__init__("sources")
 
 
 AMENITIES: dict[str, Callable[[], Amenity]] = {
     "clocks": Clocks,
-    "feeds": Feeds,
-    "messages": MessageBoard,
-    "tasks": task_board,
+    "messages": Messages,
+    "tasks": Tasks,
+    "web-monitors": WebMonitors,
 }

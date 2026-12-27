@@ -25,7 +25,7 @@ from .definitions import BUILTINS, PUBLIC_TYPES, Definition, FeedType, Producer
 from .events import FeedEvent, FeedEvents, event_schema, producer_event
 from .feeds import Feed, FeedCheck, MCPFeed, ProjectionError, failure
 from .log import BrokerLog
-from .message_board import MessageBoard
+from .message_board import Messages
 from .postgres import PostgresStore
 from .runtime import Timer, commit
 from .sqlite import SQLiteStore, SQLStore, _refusal
@@ -137,6 +137,9 @@ class Broker:
 
     def load_error(self, feed: Definition) -> str | None:
         """Why this server rejected the feed's current settings."""
+        if feed.type == "ai":
+            # In 0.1.0a1, this type asked a question about one page.
+            return "This check is now a decision monitor. Delete it and use create_decision_monitor."
         config, reason = self._unavailable.get(feed.id, (None, None))
         return reason if config == feed.config else None
 
@@ -196,9 +199,9 @@ class Broker:
         return self.accepts_messages(feed.type) and self.available(feed)
 
     @property
-    def board(self) -> MessageBoard | None:
+    def board(self) -> Messages | None:
         board = self.amenities.get("messages")
-        return board if isinstance(board, MessageBoard) else None
+        return board if isinstance(board, Messages) else None
 
     def publish(
         self,

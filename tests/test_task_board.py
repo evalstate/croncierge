@@ -14,7 +14,7 @@ from test_amenities import call, store, until  # noqa: F401
 from test_postgres import dsn  # noqa: F401
 
 import croncierge
-from croncierge import FEED_EVENT, Croncierge, amenities, task_board
+from croncierge import FEED_EVENT, Croncierge, Tasks, amenities, task_board
 from croncierge.cli import main
 
 
@@ -509,7 +509,7 @@ async def test_listing_and_deleting_a_board(client):
 
 
 def test_the_task_board_uses_only_the_public_api():
-    tree = ast.parse(Path(task_board.__code__.co_filename).read_text())
+    tree = ast.parse(Path(task_board.__file__).read_text())
     imported = {
         name.name
         for node in ast.walk(tree)
@@ -521,7 +521,9 @@ def test_the_task_board_uses_only_the_public_api():
     private = {
         node.attr
         for node in ast.walk(tree)
-        if isinstance(node, ast.Attribute) and node.attr.startswith("_")
+        if isinstance(node, ast.Attribute)
+        and node.attr.startswith("_")
+        and node.attr != "__init__"
     }
     assert private == set()
 
@@ -543,8 +545,7 @@ def test_the_command_line_can_turn_it_off(tmp_path, monkeypatch, capsys):
 async def test_replacing_the_built_in_board_changes_the_default_lease(tmp_path):
     server = Croncierge(
         tmp_path / "broker.db",
-        disable=["tasks"],
-        amenities=[task_board(lease_minutes=60)],
+        amenities=[Tasks(lease_minutes=60)],
     )
     async with Client(server) as client:
         created = await client.call_tool(

@@ -12,23 +12,13 @@ from support import EVENT_NAMES, skip_ahead
 from test_amenities import call, sent, store, until  # noqa: F401
 from test_postgres import dsn  # noqa: F401
 
-from croncierge import Clock, Croncierge, Feed, FeedType
+from croncierge import Clock, Clocks, Croncierge, Feed, FeedType, Messages, Tasks
+from croncierge._ai import installed
 from croncierge._builtin import AMENITIES
 from croncierge.broker import datetime as real_datetime
 
 OWNED = {
     "clocks": ({"create_clock"}, {"clock.fired"}),
-    "feeds": (
-        {
-            "create_pypi_feed",
-            "create_npm_feed",
-            "create_github_feed",
-            "create_incident_feed",
-            "create_earthquake_feed",
-            "create_weather_feed",
-        },
-        set(),
-    ),
     "messages": (
         {"create_channel", "post", "reply", "read_board", "read_channel"},
         {"message.published"},
@@ -37,7 +27,15 @@ OWNED = {
         {"create_task", "claim_task", "list_tasks"},
         {"task.available", "task.blocked", "task.finished", "task.lease_ending"},
     ),
+    "web-monitors": (
+        {"create_decision_monitor", "create_agent_monitor"} if installed() else set(),
+        set(),
+    ),
 }
+
+
+def without(*names):
+    return [build() for name, build in AMENITIES.items() if name not in names]
 
 
 def connect(server):
@@ -54,7 +52,7 @@ async def surface(server):
 async def test_one_amenity_leaves_with_its_tools_and_events(tmp_path, name):
     tools, events = await surface(Croncierge(tmp_path / "all.db"))
     remaining, advertised = await surface(
-        Croncierge(tmp_path / "some.db", disable=[name])
+        Croncierge(tmp_path / "some.db", amenities=without(name), catalog=True)
     )
     owned_tools, owned_events = OWNED[name]
     assert owned_tools <= tools - remaining
@@ -64,7 +62,7 @@ async def test_one_amenity_leaves_with_its_tools_and_events(tmp_path, name):
 
 
 async def test_only_an_alarm_clock(tmp_path):
-    server = Croncierge(tmp_path / "b.db", disable=["feeds", "messages", "tasks"])
+    server = Croncierge(tmp_path / "b.db", amenities=[Clocks()])
     tools, events = await surface(server)
     assert events == {"feed.event", "clock.fired"}
     assert tools == {
@@ -77,7 +75,12 @@ async def test_only_an_alarm_clock(tmp_path):
         "list_events",
         "delete_event",
     }
-    for missing in ("create_ai_feed", "create_pypi_feed", "read_board", "claim_task"):
+    for missing in (
+        "create_agent_monitor",
+        "create_pypi_feed",
+        "read_board",
+        "claim_task",
+    ):
         assert missing not in (server.instructions or "")
     assert "create_clock" in (server.instructions or "")
 
@@ -92,7 +95,7 @@ async def test_clocks_wait_while_turned_off(store, monkeypatch):  # noqa: F811
         await call(client, "create_clock", name="soon", when="in 60s", note="Look")
         await call(client, "create_clock", name="other", when="in 60m")
     skip(monkeypatch, timedelta(minutes=2))
-    async with server(disable=["clocks"]) as client:
+    async with server(amenities=without("clocks")) as client:
         ticks = count_ticks(client, monkeypatch)
         await asyncio.sleep(0.5)
         # An overdue clock must not keep the server busy.
@@ -154,25 +157,20 @@ async def test_clocks_have_their_own_event_type(tmp_path):
         assert await notes("one") == [("a", "aa")]
 
 
-async def test_operator_feed_types_stay_with_feeds_off(tmp_path):
+async def test_operator_types_stay_with_every_amenity_off(tmp_path):
     class Settings(BaseModel):
         """Watch the ticket queue."""
 
     kinds = [
         FeedType(name=name, config_model=Settings, build=lambda _: Feed("x", every=9))
-        for name in ("tickets", "ai")
+        for name in ("tickets", "agent")
     ]
     server = Croncierge(
-        tmp_path / "b.db", feed_types=kinds, disable=["feeds"], scheduler="local"
+        tmp_path / "b.db", feed_types=kinds, amenities=[], scheduler="local"
     )
     tools, _ = await surface(server)
-    assert {"create_tickets_feed", "create_ai_feed"} <= tools
+    assert {"create_tickets_feed", "create_agent_monitor"} <= tools
     assert "create_pypi_feed" not in tools
-
-
-async def test_catalog_false_is_the_same_as_disabling_feeds(tmp_path):
-    old = await surface(Croncierge(tmp_path / "a.db", catalog=False))
-    assert old == await surface(Croncierge(tmp_path / "b.db", disable=["feeds"]))
 
 
 def test_a_clock_cannot_be_declared_with_clocks_off(tmp_path):
@@ -180,7 +178,7 @@ def test_a_clock_cannot_be_declared_with_clocks_off(tmp_path):
         Croncierge(
             tmp_path / "b.db",
             feeds=[Clock("daily", when="every 1h")],
-            disable=["clocks"],
+            amenities=[Messages(), Tasks()],
         )
 
 

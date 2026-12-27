@@ -170,23 +170,32 @@ class TaskFinished(TaskEvent):
     result: str
 
 
-def task_board(lease_minutes: int | None = LEASE_MINUTES) -> Amenity:
-    """Build the task board. lease_minutes applies to agents that don't choose one. Pass
-    None to let them hold tasks without a lease."""
-    default = lease_minutes
-    tasks = Amenity(
-        "tasks",
-        instructions=(
-            "Work that exactly one agent should do: create_task offers it on a board, "
-            "claim_task takes it for a limited time, and finish_task reports the result "
-            "to whoever asked. Use blocked_by for work that has to wait for other tasks. "
-            'A worker subscribes to feed.event once, e.g. {"agent":"fixer","feeds":'
-            '["reviews"]}, to hear about new tasks on the reviews board, tasks assigned to '
-            "it, warnings before its leases end, and messages for it. list_tasks shows a "
-            "board, whether or not you subscribe. If you can't go on, call update_task "
-            "with blocked=true and say what you need."
-        ),
-    )
+INSTRUCTIONS = (
+    "Work that exactly one agent should do: create_task offers it on a board, "
+    "claim_task takes it for a limited time, and finish_task reports the result "
+    "to whoever asked. Use blocked_by for work that has to wait for other tasks. "
+    'A worker subscribes to feed.event once, e.g. {"agent":"fixer","feeds":'
+    '["reviews"]}, to hear about new tasks on the reviews board, tasks assigned to '
+    "it, warnings before its leases end, and messages for it. list_tasks shows a "
+    "board, whether or not you subscribe. If you can't go on, call update_task "
+    "with blocked=true and say what you need."
+)
+
+
+class Tasks(Amenity):
+    """Boards of work that one agent at a time holds."""
+
+    def __init__(self, *, lease_minutes: int | None = LEASE_MINUTES) -> None:
+        """
+        Args:
+            lease_minutes: How long an agent holds a task if it doesn't say. Pass None to
+                let agents hold tasks without a lease.
+        """
+        super().__init__("tasks", instructions=INSTRUCTIONS)
+        _build(self, lease_minutes)
+
+
+def _build(tasks: Amenity, default: int | None) -> None:
     tasks.event("task.available")(TaskAvailable)
     tasks.event("task.blocked")(TaskBlocked)
     tasks.event("task.lease_ending")(LeaseEnding)
@@ -565,8 +574,6 @@ def task_board(lease_minutes: int | None = LEASE_MINUTES) -> Amenity:
         task.blocker = task.updates[-1].model_copy(update=blocker)
         tx.put(task.task_id, task)
         emit_blocked(tx, task, {task.created_by}, text)
-
-    return tasks
 
 
 def status_of(tx: Transaction, task: TaskRecord) -> Status:

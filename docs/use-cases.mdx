@@ -84,31 +84,31 @@ A feed checks on a schedule and stays quiet until there’s news. Pick the first
 
 | You know | Use | Each check costs |
 | --- | --- | --- |
-| What you want to hear about, but no page to watch | An [AI feed](/catalog/ai), where an agent **collects** the information from the web | An agent run with web search |
-| The page, and reading it takes judgment | A [decision feed](/catalog/decisions), where a model **evaluates** the page | A small decision model, only when the page changes |
+| What you want to hear about, but no page to watch | An [agent monitor](/catalog/ai), where an agent **collects** the information from the web | An agent run with web search |
+| The page, and reading it takes judgment | A [decision monitor](/catalog/decisions), where a model **evaluates** the page | A small decision model, only when the page changes |
 | The exact source, such as a package or a status page | A [source feed](/catalog#choose-a-source) | No model |
 
 <Prompt description="A conference opens for speakers">
-Use Croncierge’s AI feed to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
+Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
 </Prompt>
 
 <Prompt description="A bug you’re working around gets fixed">
-Use Croncierge’s AI feed to check once a day whether the bug behind the workaround in `retry.py` has been fixed upstream. When it has, tell me the version that contains the fix, then stop.
+Use Croncierge’s agent monitor to check once a day whether the bug behind the workaround in `retry.py` has been fixed upstream. When it has, tell me the version that contains the fix, then stop.
 </Prompt>
 
 <Prompt description="New tutorials and talks">
-Use Croncierge’s AI feed to look once a day for new tutorials or talks about FastMCP. Send me the title and link for each one, and skip anything you’ve already told me about.
+Use Croncierge’s agent monitor to look once a day for new tutorials or talks about FastMCP. Send me the title and link for each one, and skip anything you’ve already told me about.
 </Prompt>
 
 <Prompt description="New posts on a page you know">
-Use Croncierge’s decision feed to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
+Use Croncierge’s decision monitor to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
 </Prompt>
 
 <Prompt description="A release that could break your code">
 Use Croncierge to tell me when the next version of FastMCP is on PyPI. Read the release notes and tell me whether it breaks this project.
 </Prompt>
 
-A source feed works on a default server. AI feeds and decision feeds need a model provider’s API key, which the operator sets when [starting the server](/catalog/ai#enable-ai-feeds). Every feed can [stop on its own](/catalog#stop-a-feed-automatically) after a number of events or at a set time.
+A source feed works on a default server. Agent monitors and decision monitors need a model provider’s API key, which the operator sets when [starting the server](/catalog/ai#enable-agent-monitors). Every feed can [stop on its own](/catalog#stop-a-feed-automatically) after a number of events or at a set time.
 
 ## Combine them
 

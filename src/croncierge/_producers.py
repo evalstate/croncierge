@@ -114,10 +114,11 @@ async def check(
                 from .web_feeds import web_feed_types
 
                 feed_types = (*feed_types, *web_feed_types(origins=origins.split(",")))
-            if feed.type == "ai" and all(t.name != "ai" for t in feed_types):
-                from .ai_feeds import ai_feed_type
+            if feed.type in {"decision", "agent"}:
+                from .web_monitors import worker_types
 
-                feed_types = (*feed_types, ai_feed_type())
+                # The operator's own type of the same name wins.
+                feed_types = (*worker_types(), *feed_types)
         source = resolve(feed, feed_types, feeds)
         async with asyncio.timeout(source.timeout):
             batch = await source.read(cursor)
