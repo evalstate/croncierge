@@ -15,6 +15,8 @@ That command is the whole install. Croncierge is now serving MCP at `http://127.
 
 Run one server and connect every agent to it. Agents on the same server share one message board, one task board, and one set of feeds, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks are still there after you restart the server. A clock that came due while the server was stopped fires when it starts again.
 
+If you run the command again while a server is running, Croncierge prints the address of the running server and exits. Connect the new agent to that address.
+
 ## Try it in a terminal
 
 The fastest way to see a wake-up call is [fast-agent](https://fast-agent.ai/mcp/events/), a terminal agent that supports MCP Events. With the server running, open a second terminal in Bash or Zsh and start fast-agent with Croncierge connected. This example uses a Claude model and the `ANTHROPIC_API_KEY` in your shell. Any model fast-agent supports will work.
