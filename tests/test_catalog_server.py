@@ -16,7 +16,7 @@ from fastmcp_events import (
 )
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
-from support import serve
+from support import EVENT_NAMES, serve
 
 from croncierge import (
     FEED_EVENT,
@@ -62,7 +62,7 @@ async def test_default_server_advertises_broker_without_installed_catalog_feeds(
 ):
     server = create_server(tmp_path / "agenda.db")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
-        assert [event.name for event in await list_events(client)] == [FEED_EVENT]
+        assert [event.name for event in await list_events(client)] == EVENT_NAMES
         feeds = await client.call_tool("list_feeds", {})
         assert feeds.structured_content == {"result": []}
         tools = {tool.name for tool in await client.list_tools()}
@@ -126,7 +126,7 @@ async def test_disable_catalog_hides_public_create_tools(tmp_path):
             tool.name
             for tool in await client.list_tools()
             if tool.name.startswith("create_")
-        } == {"create_channel", "create_clock", "create_aggregate"}
+        } == {"create_channel", "create_clock", "create_aggregate", "create_task"}
 
 
 async def test_installed_fastmcp_feed_exposes_typed_schema(tmp_path, monkeypatch):
@@ -138,8 +138,7 @@ async def test_installed_fastmcp_feed_exposes_typed_schema(tmp_path, monkeypatch
     monkeypatch.setattr(type(source), "poll", read)
     server = create_server(tmp_path / "agenda.db", feeds=[source], scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
-        [event] = await list_events(client)
-        assert event.name == FEED_EVENT
+        assert [event.name for event in await list_events(client)] == EVENT_NAMES
         result = await client.call_tool("get_feed", {"name": "fastmcp"})
         details = result.structured_content
         assert details is not None
@@ -267,8 +266,8 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
         assert receipts.keys() == {UV, STATUS, "fastmcp"}
         assert all(info["type"] == "installed" for info in receipts.values())
 
-        [event_type] = await list_events(client)
-        assert event_type.name == FEED_EVENT
+        event_type, *others = await list_events(client)
+        assert [event_type.name, *(event.name for event in others)] == EVENT_NAMES
         assert set(event_type.input_schema["properties"]) == {
             "feeds",
             "types",

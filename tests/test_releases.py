@@ -27,7 +27,7 @@ from mcp_types import INVALID_PARAMS
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
-from support import serve
+from support import EVENT_NAMES, serve
 
 from croncierge import (
     FEED_EVENT,
@@ -203,7 +203,7 @@ def events_client(target, **options):
 
 async def test_release_feed_is_opt_in(tmp_path):
     async with events_client(create_server(tmp_path / "agenda.db")) as client:
-        assert [event.name for event in await list_events(client)] == [FEED_EVENT]
+        assert [event.name for event in await list_events(client)] == EVENT_NAMES
         with pytest.raises(ToolError):
             await client.call_tool("get_feed", {"name": "fastmcp"})
 
@@ -215,7 +215,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
     filters = {"feeds": ["fastmcp"], "types": ["pypi.release"]}
     async with events_client(server) as client, asyncio.timeout(10):
         await ready.wait()
-        assert [event.name for event in await list_events(client)] == [FEED_EVENT]
+        assert [event.name for event in await list_events(client)] == EVENT_NAMES
         result = await client.call_tool("get_feed", {"name": "fastmcp"})
         details = result.structured_content
         assert details is not None
@@ -439,7 +439,7 @@ async def test_cli_enables_fastmcp_feed(tmp_path, monkeypatch, live_index):
         serve(server.http_app()) as (base, _),
         events_client(base + "/mcp") as client,
     ):
-        assert [event.name for event in await list_events(client)] == [FEED_EVENT]
+        assert [event.name for event in await list_events(client)] == EVENT_NAMES
         result = await client.call_tool("get_feed", {"name": "fastmcp"})
         assert result.structured_content is not None
         assert set(result.structured_content["events"]) == {"pypi.release"}

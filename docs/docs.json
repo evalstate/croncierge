@@ -27,6 +27,7 @@
         "pages": [
           "schedules",
           "messages",
+          "tasks",
           "inboxes",
           "subscriptions"
         ]
@@ -80,7 +81,8 @@
         "pages": [
           "reference/tools",
           "reference/event",
-          "feeds"
+          "feeds",
+          "amenities"
         ]
       }
     ]

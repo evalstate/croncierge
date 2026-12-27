@@ -143,6 +143,8 @@ class FeedActions:
         old = await asyncio.to_thread(
             broker.store.get, self._feed_name, expected_id=self._feed_id
         )
+        if old.type in broker.amenities and (config or stop_n or stop_at):
+            raise ValueError(f"A {old.type} feed takes paused and retention only.")
         now = datetime.now(UTC)
         updated = old.update(
             models=broker.models,
@@ -217,6 +219,15 @@ class FeedActions:
             raise ValueError(
                 "Pause this feed or remove it from the server configuration."
             )
+        if amenities := server._broker.amenities:
+            feeds = await asyncio.to_thread(server._broker.store.list_feeds)
+            for feed in feeds:
+                if feed.name == self._feed_name and feed.type in amenities:
+                    if self._feed_id not in (None, feed.id):
+                        return False
+                    return await commit(
+                        server._changed, amenities[feed.type]._delete_feed, feed
+                    )
         return await commit(
             server._changed,
             server._broker.store.delete,

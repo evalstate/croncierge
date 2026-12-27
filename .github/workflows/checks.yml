@@ -98,4 +98,4 @@ jobs:
       - name: Check shared storage and worker notifications
         env:
           CRONCIERGE_TEST_POSTGRES: postgresql://croncierge:postgres@localhost:${{ job.services.postgres.ports[5432] }}/croncierge_test
-        run: uv run --locked --extra postgres pytest -q tests/test_postgres.py
+        run: uv run --locked --extra postgres pytest -q tests/test_postgres.py tests/test_amenities.py tests/test_task_board.py
