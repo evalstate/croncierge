@@ -46,7 +46,6 @@ async def test_standalone_tool_surface(client):
         "get_feed",
         "create_clock",
         "create_channel",
-        "create_aggregate",
         "create_pypi_feed",
         "create_npm_feed",
         "create_github_feed",
@@ -97,7 +96,6 @@ async def test_standalone_tool_surface(client):
             "preview",
         },
         "create_channel": {"name", "inbox", "retention", "preview"},
-        "create_aggregate": {"name", "sources", "inbox", "retention", "preview"},
         "create_pypi_feed": {
             "name",
             "package",
@@ -198,26 +196,9 @@ async def test_preview_is_read_only_and_matches_anchored_creation(client):
     assert saved["upcoming"] == receipt["upcoming"]
 
 
-async def test_aggregate_preview_checks_dependencies_without_creating_a_feed(client):
-    args = {"name": "combined", "sources": ["source"]}
-    with pytest.raises(ToolError):
-        await call(client, "create_aggregate", **args, preview=True)
-    assert await listing(client) == []
-
+async def test_preview_rejects_duplicate_feed_name_without_overwriting_it(client):
     await call(client, "create_channel", name="source")
-    preview = await call(client, "create_aggregate", **args, preview=True)
-    assert preview["preview"] is True
-    assert set(preview["events"]) == {"message.published"}
-    assert [feed["name"] for feed in await listing(client)] == ["source"]
-
-
-@pytest.mark.parametrize("kind", ["clock", "aggregate"])
-async def test_preview_rejects_duplicate_feed_name_without_overwriting_it(client, kind):
-    await call(client, "create_channel", name="source")
-    if kind == "clock":
-        await clock(client, "original", when="in 2h")
-    else:
-        await call(client, "create_aggregate", name="original", sources=["source"])
+    await clock(client, "original", when="in 2h")
     with pytest.raises(ToolError):
         await call(
             client,
@@ -228,7 +209,7 @@ async def test_preview_rejects_duplicate_feed_name_without_overwriting_it(client
         )
     [original, _] = await listing(client)
     assert original["name"] == "original"
-    assert original["type"] == kind
+    assert original["type"] == "clock"
 
 
 async def test_one_shot_receipt_has_only_its_deadline(client):
@@ -388,7 +369,7 @@ async def test_core_tools_explain_the_settings_an_agent_must_fill_in(client):
     assert "Start a thread" in tools["post"].description
     assert "in its thread" in tools["reply"].description
     assert tools["read_board"].annotations.model_dump(by_alias=True)["readOnlyHint"]
-    for name in ("create_clock", "create_channel", "create_aggregate", "post", "reply"):
+    for name in ("create_clock", "create_channel", "post", "reply"):
         for field, schema in tools[name].input_schema["properties"].items():
             assert schema.get("description"), f"{name}.{field}"
 
@@ -401,10 +382,3 @@ async def test_instructions_name_only_tools_the_server_offers(tmp_path, catalog)
     named = set(re.findall(r"create_[a-z]+(?:_feed)?\b", server.instructions or ""))
     assert {"create_clock"} <= named <= offered
     assert ("create_pypi_feed" in named) == catalog
-
-
-async def test_publishing_to_the_wrong_feed_points_to_a_channel(client):
-    await call(client, "create_channel", name="builds")
-    await call(client, "create_aggregate", name="all", sources=["builds"])
-    with pytest.raises(ToolError, match="Post to a channel"):
-        await call(client, "post", **{"from": "ci"}, channel="all", message="Hello")

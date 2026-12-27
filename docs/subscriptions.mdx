@@ -36,7 +36,7 @@ A channel, a clock and a task board can all be called `builds`. A subscription t
 {"feeds": ["builds"], "types": ["message.published"]}
 ```
 
-Tools that take a feed’s name, such as [`get_feed`](/reference/tools#get_feed), ask for its `type` when several feeds share it. Use the type that `list_feeds` shows, such as `channel`, `clock` or `tasks`. A feed that watches a source and an aggregate need a name that nothing else uses, so other clients can’t send events under it.
+Tools that take a feed’s name, such as [`get_feed`](/reference/tools#get_feed), ask for its `type` when several feeds share it. Use the type that `list_feeds` shows, such as `channel`, `clock` or `tasks`. A feed that watches a source needs a name that nothing else uses, so other clients can’t send events under it.
 
 ## Catch the first alert
 

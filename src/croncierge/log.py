@@ -55,11 +55,11 @@ class BrokerLog(EventLog):
         if name == FEED_EVENT:
             return page
         # An amenity's own event type reads the same log, so cursors and event IDs
-        # match. An aggregate's copy would deliver the event a second time.
+        # match.
         entries = [
             (after, replace(event, data=event.data["payload"]))
             for after, event in page.entries
-            if event.data["type"] == name and event.data.get("source") is None
+            if event.data["type"] == name
         ]
         return replace(page, entries=entries)
 
@@ -82,7 +82,7 @@ class BrokerLog(EventLog):
         if name != FEED_EVENT:
             raise ValueError("Send an amenity's events from a transaction.")
         data = FeedEvent.model_validate(event.data)
-        if data.type != MESSAGE_EVENT or data.source is not None:
+        if data.type != MESSAGE_EVENT:
             raise ValueError("Only direct channel messages can be published.")
         message = Published.model_validate(data.payload)
         await commit(

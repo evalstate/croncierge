@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
 from collections.abc import Sequence
 from contextlib import nullcontext
 from copy import copy
@@ -141,7 +140,7 @@ def _watching(types: set[str]) -> str:
     lines = []
     if "clock" in types:
         lines.append("- A time: create_clock. Put what to do then in note.")
-    exact = types - {"channel", "clock", "aggregate", "catalog", "agent", "decision"}
+    exact = types - {"channel", "clock", "catalog", "agent", "decision"}
     if exact:
         lines.append(
             "- A change in a source: the create_*_feed tool named after that source."
@@ -186,38 +185,16 @@ def _summary(broker: Broker, feed: Definition) -> FeedSummary:
 
 
 def _schemas(
-    broker: Broker, feed: Definition, root: Producer | None
+    broker: Broker, feed: Definition, producer: Producer | None
 ) -> dict[str, dict[str, Any]]:
-    # Walk each input once, including direct messages on an aggregate.
-    feeds: dict[str, list[Definition]] = defaultdict(list)
-    for item in broker.store.list_feeds() if feed.sources else ():
-        feeds[item.name].append(item)
-    todo, seen = [feed], set()
-    schemas: dict[str, dict[str, Any]] = {}
-    while todo:
-        source = todo.pop()
-        if source.id in seen:
-            continue
-        seen.add(source.id)
-        todo.extend(item for name in source.sources for item in feeds[name])
-        if _summary(broker, source).status == "unavailable":
-            continue
-        if amenity := broker.amenities.get(source.type):
-            for kind, model in amenity.events.items():
-                schemas[kind] = model.model_json_schema(mode="serialization")
-            continue
-        for kind, schema in event_schema(
-            source,
-            root if source is feed else broker.producer(source),
-            publishable=broker.can_publish(source),
-        ).items():
-            if kind in schemas and schemas[kind] != schema:
-                schema = {
-                    "type": "object",
-                    "description": "Schemas vary. Use get_feed on the event's source.",
-                }
-            schemas[kind] = schema
-    return schemas
+    if amenity := broker.amenities.get(feed.type):
+        return {
+            kind: model.model_json_schema(mode="serialization")
+            for kind, model in amenity.events.items()
+        }
+    if not broker.available(feed):
+        return {}
+    return event_schema(feed, producer, publishable=broker.can_publish(feed))
 
 
 def _details(
@@ -263,7 +240,7 @@ def _kind(feed: Producer | Clock) -> str:
     """A clock and a channel can share a name. The store checks the rest."""
     if isinstance(feed, Clock):
         return "clock"
-    channel = isinstance(feed, Feed) and not feed.polling and feed.sources is None
+    channel = isinstance(feed, Feed) and not feed.polling
     return "channel" if channel else "feed"
 
 
@@ -287,19 +264,7 @@ def _declare(
             "context": feed.context,
         }
     elif isinstance(feed, Feed) and not feed.polling:
-        kind = "channel" if feed.sources is None else "aggregate"
-        config = (
-            {}
-            if feed.sources is None
-            else {
-                "sources": [
-                    item
-                    if isinstance(item, str)
-                    else getattr(item, "_feed_name", item.name)
-                    for item in feed.sources
-                ]
-            }
-        )
+        kind, config = "channel", {}
     else:
         key = catalog_id(feed)
         installed: dict[str, JsonValue] = {}
@@ -493,23 +458,10 @@ class Croncierge(FastMCP):
             raise ValueError("Duplicate feed name.")
         if not broker.clocks and any(isinstance(feed, Clock) for feed in feeds):
             raise ValueError("This server has clocks turned off.")
-        expected_sources = set()
         for feed in feeds:
             owner = getattr(feed, "_owner", None)
             if owner is not None and owner is not self and not owner._broker.stopped:
                 raise ValueError(f"Feed {feed.name!r} is attached to another server.")
-            if isinstance(feed, Feed) and feed.sources:
-                for item in feed.sources:
-                    if isinstance(item, str):
-                        continue
-                    if getattr(item, "_owner", None) is self:
-                        if item._feed_id is not None:
-                            expected_sources.add((item._feed_name, item._feed_id))
-                        continue
-                    if not any(item is f for f in feeds):
-                        raise ValueError(
-                            f"Attach source {item.name!r} to the same server."
-                        )
         with nullcontext() if broker.running else broker.store.own_timer():
             previous = (
                 {f.name: f for f in broker.store.list_feeds() if f.type == "clock"}
@@ -528,11 +480,7 @@ class Croncierge(FastMCP):
                         and feed.name not in self._module_feeds
                     ):
                         raise ValueError(WORKER_REQUIRED)
-            saved = (
-                broker.store.install(definitions, expected_sources=expected_sources)
-                if expected_sources
-                else broker.store.install(definitions)
-            )
+            saved = broker.store.install(definitions)
         for feed, definition in zip(feeds, saved, strict=True):
             if isinstance(feed, (Feed, MCPFeed)) and definition.type == "installed":
                 broker.installed[definition.name] = feed
@@ -552,7 +500,7 @@ class Croncierge(FastMCP):
 
     def _changed(self, kind: str | None = None) -> None:
         self._broker.timer.changed.set()
-        if kind not in {"channel", "aggregate", "clock"}:
+        if kind not in {"channel", "clock"}:
             self._broker.sources_changed.set()
 
     async def _feed(self, name: str, type: str | None = None) -> FeedActions:
@@ -679,8 +627,7 @@ class Croncierge(FastMCP):
         Omit type for a channel. Use type="clock"
         with config={"when":"in 20m","note":"Review results"}, "every 5m", an ISO
         datetime or five-field cron. Cron and local times require an IANA timezone.
-        Recurring clocks accept start and stop_at as times or delays. For an aggregate
-        supply config={"sources":["a","b"]} with existing feed names.
+        Recurring clocks accept start and stop_at as times or delays.
         Retention defaults to 24h, or 30d for a channel (s, m, h, d). Set inbox=true
         instead to keep events until deletion. A feed that watches a source accepts stop_n
         and stop_at. The first one met turns it off. preview=true validates without saving or starting.
@@ -740,8 +687,7 @@ class Croncierge(FastMCP):
         )
 
     async def delete_feed(self, name: Topic, type: SharedName = None) -> bool:
-        """Stop a feed and delete its history. Existing copies in other feeds remain.
-        In-flight events may arrive. False if absent. Pause operator-installed feeds."""
+        """Stop a feed and delete its history. In-flight events may arrive. False if absent. Pause operator-installed feeds."""
         return await (await self._feed(name, type)).delete()
 
     @property
@@ -875,7 +821,7 @@ class Croncierge(FastMCP):
         self, feed: Topic, event_id: str, type: SharedName = None
     ) -> bool:
         """Remove one event from a shared inbox, or one message from a channel. Replies to
-        it and copies in other feeds remain. False if absent."""
+        it remain. False if absent."""
         return await (await self._feed(feed, type)).delete_event(event_id)
 
 

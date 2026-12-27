@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 from .definitions import UNSTOPPABLE, ConfigModels, EventCount, Retention
 from .models import Topic
 
-_SHORT = {"channel", "clock", "aggregate"}
+_SHORT = {"channel", "clock"}
 _MONITORS = {"decision", "agent"}
 _ALIASES = {"rain": "weather", "incidents": "incident"}
 
@@ -148,7 +148,7 @@ def creation_tools(
             description = f"Create a feed of type {kind}. {description}".strip()
         if kind in {"pypi", "github", "npm", "incidents", "earthquake"}:
             description += " The first check records a quiet baseline."
-        if kind not in {"channel", "aggregate"}:
+        if kind != "channel":
             description += " Subscribe to feed.event by name before creating the feed to catch immediate events."
         tools.append(
             CreateFeed(

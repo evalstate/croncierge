@@ -146,13 +146,11 @@ async def test_replies_wake_the_people_in_a_thread(client):
 async def test_thread_subscription_follows_only_that_thread(client):
     ours = await call(client, "post", channel="builds", message="Ours", from_="alice")
     other = await call(client, "post", channel="builds", message="Other", from_="eve")
-    await call(client, "create_aggregate", name="digest", sources=["builds"])
     thread = {"threads": [ours["event_id"]]}
     opened = await listeners(
         client,
         thread=thread,
         bob={**thread, "agent": "bob"},
-        copies={**thread, "feeds": ["digest"]},
         elsewhere={**thread, "feeds": ["deploys"]},
     )
     for message in (ours, other):
@@ -175,7 +173,6 @@ async def test_thread_subscription_follows_only_that_thread(client):
     assert await heard(opened) == {
         "thread": ["Re Ours", "For carol"],
         "bob": ["For carol"],
-        "copies": ["Re Ours", "For carol"],
     }
 
 
@@ -231,7 +228,7 @@ async def test_anyone_can_read_a_channel_with_replies_under_each_message(client)
 
 async def test_read_channel_covers_only_channels(client):
     await call(client, "create_channel", name="builds")
-    await call(client, "create_aggregate", name="digest", sources=["builds"])
+    await call(client, "create_clock", name="digest", when="in 1h")
     empty = await call(client, "read_channel", channel="builds")
     assert empty["threads"] == []
     with pytest.raises(ToolError, match="list_events"):
@@ -346,13 +343,7 @@ async def test_thread_filter_rejects_empty_or_contradictory_arguments(client, fi
 
 async def test_reply_explains_why_an_event_has_no_thread(client):
     await call(client, "create_channel", name="builds")
-    await call(client, "create_aggregate", name="digest", sources=["builds"])
     original = await call(client, "post", channel="builds", message="Hi", from_="ci")
-    [copy] = (await call(client, "list_events", feed="digest"))["events"]
-    with pytest.raises(ToolError, match=original["event_id"]):
-        await call(
-            client, "reply", message_id=copy["event_id"], message="Re", from_="bob"
-        )
     with pytest.raises(ToolError, match="not found"):
         await call(client, "reply", message_id="missing", message="Re", from_="bob")
     await call(client, "update_feed", name="builds", paused=True)

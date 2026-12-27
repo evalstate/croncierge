@@ -93,9 +93,7 @@ def test_rejects_pausing_and_snoozing_together():
         ("channel", {"when": "in 5m"}),
         ("clock", {"when": "in 5m", "typo": True}),
         ("clock", {"when": "in 5m", "note": 42}),
-        ("aggregate", {"sources": []}),
-        ("aggregate", {"sources": ["source", "source"]}),
-        ("aggregate", {"sources": ["updates"]}),
+        ("aggregate", {"sources": ["source"]}),
         ("missing", {}),
     ],
 )

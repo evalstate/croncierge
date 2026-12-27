@@ -523,24 +523,6 @@ async def test_adding_a_producer_while_serving_starts_its_poll_loop(tmp_path):
         ]
 
 
-@pytest.mark.parametrize("attach_to_other_server", [False, True])
-async def test_aggregate_rejects_source_objects_from_outside_its_server(
-    tmp_path,
-    attach_to_other_server,
-):
-    source = Feed("source")
-    server = Croncierge(tmp_path / "broker.db", scheduler="local")
-    if attach_to_other_server:
-        other = Croncierge(tmp_path / "other.db", feeds=[source], scheduler="local")
-        assert (await other.get_feed("source")).name == "source"
-    # An equal name on this server must not silently bind the foreign object.
-    local = server.add_feed(Feed("source"))
-    combined = Feed("combined", sources=[source])
-    with pytest.raises(ValueError, match="Attach source 'source' to the same server"):
-        server.add_feed(combined)
-    assert [item.name for item in await server.list_feeds()] == [local.name]
-
-
 async def test_operator_installed_producer_cannot_be_deleted_over_python_or_mcp(
     tmp_path,
 ):

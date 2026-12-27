@@ -15,7 +15,7 @@ from fastmcp_events import (
 from mcp.shared.exceptions import MCPError
 from pydantic import BaseModel
 
-from croncierge import Croncierge, Feed, NamedEvent, get_feed
+from croncierge import NamedEvent, get_feed
 from croncierge.definitions import Definition
 from croncierge.events import (
     FEED_EVENT,
@@ -422,41 +422,3 @@ async def test_bad_item_prevents_read_returning_any_of_its_batch(invalid):
 
     with pytest.raises(ValueError):
         await source.read(None)
-
-
-async def test_aggregate_discloses_schema_collision_while_sources_keep_exact_schemas(
-    tmp_path,
-):
-    @feed("issues", every=60, events={"github.changed": Issue}, publishable=True)
-    async def issues(cursor):
-        return None
-
-    @feed("releases", every=60, events={"github.changed": Release}, publishable=True)
-    async def releases(cursor):
-        return None
-
-    combined = Feed("combined", sources=[issues, releases], publishable=True)
-    server = Croncierge(
-        tmp_path / "broker.db", feeds=[issues, releases, combined], scheduler="local"
-    )
-    async with Client(server) as client:
-        for name, model in (("issues", Issue), ("releases", Release)):
-            result = await client.call_tool("get_feed", {"name": name})
-            data = result.structured_content
-            assert data is not None and data["publishable"]
-            assert set(data["events"]) == {"github.changed", "message.published"}
-            assert data["events"]["github.changed"] == model.model_json_schema(
-                mode="serialization"
-            )
-
-        result = await client.call_tool("get_feed", {"name": "combined"})
-        data = result.structured_content
-        assert data is not None and data["publishable"]
-        assert set(data["events"]) == {"github.changed", "message.published"}
-        assert (
-            data["events"]["message.published"]["properties"]["message"]["type"]
-            == "string"
-        )
-        ambiguous = data["events"]["github.changed"]
-        assert ambiguous["type"] == "object" and "properties" not in ambiguous
-        assert "source" in ambiguous["description"]

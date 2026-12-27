@@ -23,7 +23,6 @@ Choose a tool by [what the agent should respond to](/use-cases).
 | Find work to do | [`list_tasks`](#list_tasks) |
 | Show the tasks to a person | [`show_tasks`](#show_tasks) |
 | Show a person everything that happens | [`show_activity`](#show_activity) |
-| Follow several feeds as one | [`create_aggregate`](#create_aggregate) |
 | Catch up on what you missed | [`list_events`](#list_events) |
 
 Creating a feed doesn’t subscribe you to it. Find a feed’s name with [`list_feeds`](#list_feeds), then [subscribe](/subscriptions).
@@ -51,7 +50,7 @@ Pass the feed’s settings alongside its `name`. For example, `when` goes direct
 - `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A channel, a clock and a [task board](/tasks) [can share a name](/subscriptions#feeds-with-the-same-name). Any other duplicate fails.
 - `retention` defaults to `24h`, or `30d` for a channel. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
 - Set `inbox` to `true` and omit `retention` to keep entries until you delete them or the feed.
-- `stop_n` and `stop_at` [give a feed an ending](/catalog#stop-a-feed-automatically). Feeds that check a source accept them. Channels and aggregates run until you delete them, and a clock has its own [`stop_at`](/schedules#fixed-intervals), once called `until`.
+- `stop_n` and `stop_at` [give a feed an ending](/catalog#stop-a-feed-automatically). Feeds that check a source accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/schedules#fixed-intervals), once called `until`.
 - Set `preview` to `true` to validate the request without saving or starting the feed.
 
 A short timer or a condition that already matches can produce an event right away. [Subscribe to the name first](/subscriptions#catch-the-first-alert) to catch the first alert.
@@ -81,18 +80,6 @@ Open a [channel](/messages) with your own settings. [`post`](#post) creates a mi
 
 ```json create_channel
 {"name": "reviews", "inbox": true}
-```
-
-## create_aggregate
-
-Collect future events from 1–64 distinct feeds. Create the `review` clock and `reviews` channel above first. The [aggregate](/inboxes#collect-several-feeds-in-one-inbox) keeps its own copies, and each source keeps its own history.
-
-```json create_aggregate
-{
-  "name": "review-inbox",
-  "sources": ["review", "reviews"],
-  "inbox": true
-}
 ```
 
 ## create_decision_monitor
@@ -248,7 +235,7 @@ Pause a feed. Send `paused: false` to resume it.
 {"name": "review", "paused": true}
 ```
 
-- To change feed settings, put only the fields you want to change in `config`. For example, `{"name":"review","config":{"when":"in 5m"}}` moves the reminder to five minutes from now. Changing a clock’s timing rule recalculates its deadlines. Replacing an aggregate’s `sources` affects future arrivals. Changing the interval of a built-in feed preserves its checkpoint. [Custom feed types](/feeds#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
+- To change feed settings, put only the fields you want to change in `config`. For example, `{"name":"review","config":{"when":"in 5m"}}` moves the reminder to five minutes from now. Changing a clock’s timing rule recalculates its deadlines. Changing the interval of a built-in feed preserves its checkpoint. [Custom feed types](/feeds#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
 - `snooze_until` delays the next clock firing to a future time or delay and resumes a paused clock. It must fall at or after the next deadline and within any end time.
 - `stop_n` and `stop_at` change [when a feed ends](/catalog#stop-a-feed-automatically). The count includes every event since you created the feed. For a clock or an [agent monitor](/catalog/ai#turn-itself-off), put them inside `config`.
 - `retention` changes the expiry of future entries on a regular feed. Inbox mode is fixed at creation.

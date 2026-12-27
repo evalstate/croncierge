@@ -42,7 +42,6 @@ class Seen(BaseModel):
     type: str
     timestamp: AwareDatetime
     agent: str | None = Field(description="Who sent it, if an agent did.")
-    source: str | None = Field(description="The feed an aggregate copied it from.")
     summary: str
     payload: dict[str, JsonValue]
     shortened: bool
@@ -204,7 +203,6 @@ def _seen(
         type=data.type,
         timestamp=event.timestamp,
         agent=sender if isinstance(sender, str) else None,
-        source=data.source,
         summary=_summary(data.payload),
         payload=payload,
         shortened=payload != data.payload,

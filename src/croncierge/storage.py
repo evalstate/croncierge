@@ -33,8 +33,6 @@ class Store(Protocol):
     def install(
         self,
         definitions: list[Definition],
-        *,
-        expected_sources: set[tuple[str, str]] | None = None,
     ) -> list[Definition]:
         """Check bound source identities and attach all declarations atomically.
 

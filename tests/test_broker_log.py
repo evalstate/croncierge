@@ -120,16 +120,15 @@ async def test_poll_resumes_after_reopen_across_deleted_and_expired_entries(tmp_
 
 
 @pytest.mark.parametrize(
-    ("feed_name", "event_type", "source", "expected"),
+    ("feed_name", "event_type", "expected"),
     [
-        ("updates", "clock.fired", None, "Only direct channel messages"),
-        ("updates", MESSAGE_EVENT, "forged", "Only direct channel messages"),
-        ("clock", MESSAGE_EVENT, None, "is of type clock and does not accept messages"),
-        ("paused", MESSAGE_EVENT, None, "is paused. Resume it with update_feed"),
+        ("updates", "clock.fired", "Only direct channel messages"),
+        ("clock", MESSAGE_EVENT, "is of type clock and does not accept messages"),
+        ("paused", MESSAGE_EVENT, "is paused. Resume it with update_feed"),
     ],
 )
 async def test_emit_rejects_ineligible_publications(
-    tmp_path, feed_name, event_type, source, expected
+    tmp_path, feed_name, event_type, expected
 ):
     now = datetime.now(UTC)
     store = SQLiteStore(tmp_path / "broker.db")
@@ -148,7 +147,6 @@ async def test_emit_rejects_ineligible_publications(
                 FeedEvent(
                     feed=feed_name,
                     type=event_type,
-                    source=source,
                     payload={"message": "rejected"},
                 )
             )

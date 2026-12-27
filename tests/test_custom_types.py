@@ -323,19 +323,3 @@ async def test_factory_producer_can_read_its_configured_feed_from_poll(tmp_path)
             "create_repository_feed", config("managed-watch", "org/repo", 60)
         )
         assert await observed == ("managed-watch", 0)
-
-
-async def test_saved_feed_handle_can_be_used_as_attached_aggregate_source(tmp_path):
-    path = tmp_path / "broker.db"
-    original = create_server(path, catalog=False)
-    await original.create_feed("source")
-    reopened = create_server(path, catalog=False)
-
-    source = await reopened.get_feed("source")
-    aggregate = reopened.add_feed(Feed("collected", sources=[source], inbox=True))
-    await source.publish("through saved source")
-
-    [event] = (await aggregate.list_events()).events
-    assert event.data.feed == "collected"
-    assert event.data.source == "source"
-    assert event.data.payload["message"] == "through saved source"

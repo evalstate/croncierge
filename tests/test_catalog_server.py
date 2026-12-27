@@ -69,7 +69,6 @@ async def test_default_server_advertises_broker_without_installed_catalog_feeds(
         assert {
             "create_channel",
             "create_clock",
-            "create_aggregate",
             "create_pypi_feed",
         } <= tools
         assert {
@@ -82,7 +81,7 @@ async def test_default_server_advertises_broker_without_installed_catalog_feeds(
             item.type: item.model_dump(mode="json")
             for item in await server.list_feed_types()
         }
-        assert {"channel", "clock", "aggregate", "catalog"} <= available.keys()
+        assert {"channel", "clock", "catalog"} <= available.keys()
         assert available["channel"]["publishable"]
         assert not available["catalog"]["publishable"]
         assert available["catalog"]["description"]
@@ -129,7 +128,7 @@ async def test_disable_catalog_hides_public_create_tools(tmp_path):
         } - {
             "create_agent_monitor",
             "create_decision_monitor",
-        } == {"create_channel", "create_clock", "create_aggregate", "create_task"}
+        } == {"create_channel", "create_clock", "create_task"}
 
 
 async def test_installed_fastmcp_feed_exposes_typed_schema(tmp_path, monkeypatch):

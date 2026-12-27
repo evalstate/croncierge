@@ -11,6 +11,7 @@ from fastmcp_events import EventsClientExtension, poll_events_mcp
 from test_postgres import dsn  # noqa: F401
 
 from croncierge import FEED_EVENT, Clock, Croncierge, Feed, PostgresStore, SQLiteStore
+from croncierge.definitions import Definition
 
 
 @pytest.fixture(params=["sqlite", "postgres"])
@@ -25,7 +26,8 @@ def store(request, tmp_path):
 
 
 def connect(store, **options):
-    server = Croncierge(store=store(), catalog=False, scheduler="local", **options)
+    options.setdefault("catalog", False)
+    server = Croncierge(store=store(), scheduler="local", **options)
     return Client(server, extensions=[EventsClientExtension()])
 
 
@@ -78,8 +80,6 @@ async def test_tools_ask_for_a_type_when_a_name_is_shared(store):
             await call(client, "list_events", feed="builds")
         with pytest.raises(ToolError, match="No pypi feed"):
             await call(client, "get_feed", name="builds", type="pypi")
-        with pytest.raises(ToolError, match="a name of its own"):
-            await call(client, "create_aggregate", name="all", sources=["builds"])
 
         clock = await call(client, "get_feed", name="builds", type="clock")
         assert (clock["config"]["note"], clock["type"]) == ("Check", "clock")
@@ -159,10 +159,10 @@ async def test_a_clock_with_a_shared_name_fires_as_itself(store):
         assert fired["data"]["payload"]["clock"] == "builds"
 
 
-async def test_sources_and_aggregates_keep_their_names_to_themselves(store):
-    async with connect(store) as client:
+async def test_a_source_keeps_its_name_to_itself(store):
+    async with connect(store, catalog=True) as client:
         await call(client, "create_channel", name="builds")
-        await call(client, "create_aggregate", name="all", sources=["builds"])
+        await call(client, "create_pypi_feed", name="all", package="httpx")
         for tool, arguments in {
             "post": {"channel": "all", "message": "Hi", "from_": "ci"},
             "create_channel": {"name": "all"},
@@ -172,20 +172,7 @@ async def test_sources_and_aggregates_keep_their_names_to_themselves(store):
             with pytest.raises(ToolError, match=r"already|does not accept"):
                 await call(client, tool, **arguments)
         with pytest.raises(ToolError, match="already exists"):
-            await call(client, "create_aggregate", name="builds", sources=["all"])
-
-
-async def test_an_aggregate_keeps_its_source_when_another_shares_the_name(store):
-    async with connect(store) as client:
-        await call(client, "create_channel", name="builds")
-        await call(client, "create_channel", name="docs")
-        await call(client, "create_aggregate", name="all", sources=["builds"])
-        await call(client, "create_task", board="builds", title="Fix", from_="ci")
-        sources = {"sources": ["builds", "docs"]}
-        await call(client, "update_feed", name="all", config=sources)
-        await call(client, "post", channel="builds", message="Red", from_="ci")
-        copies = (await call(client, "list_events", feed="all"))["events"]
-        assert [copy["data"]["type"] for copy in copies] == ["message.published"]
+            await call(client, "create_npm_feed", name="builds", package="react")
 
 
 async def test_python_can_declare_a_clock_and_a_channel_with_one_name(store):
@@ -202,11 +189,30 @@ async def test_python_can_declare_a_clock_and_a_channel_with_one_name(store):
 
 
 async def test_databases_from_before_shared_names_are_converted(store):
+    # Combined feeds are gone, and this database has one with an event it copied.
+    old = Definition.create("all", now=datetime.now(UTC)).model_copy(
+        update={"type": "aggregate", "config": {"sources": ["builds"]}}
+    )
     async with connect(store) as client:
         await call(client, "post", channel="builds", message="Red", from_="ci")
         await call(client, "create_task", board="tests", title="Fix", from_="ci")
         await call(client, "create_clock", name="standup", when="in 1h")
-        await call(client, "create_aggregate", name="all", sources=["builds"])
+    store().create(old)
+    copied = {
+        "event_id": "copy",
+        "timestamp": datetime.now(UTC).isoformat(),
+        "data": {
+            "feed": "all",
+            "source": "builds",
+            "type": "message.published",
+            "payload": {"message": "Red"},
+        },
+    }
+    with store()._transaction(write=True) as db:
+        db.execute(
+            "INSERT INTO entries(feed,event_id,body,forwarded) VALUES('all','copy',?,0)",
+            (json.dumps(copied),),
+        )
     with store()._transaction(write=True) as db:
         db.execute("DROP INDEX feed_names")
         for column in ("title", "grouping"):
@@ -224,5 +230,9 @@ async def test_databases_from_before_shared_names_are_converted(store):
         await call(client, "post", channel="builds", message="Green", from_="ci")
         assert len(await call(client, "list_tasks", board="tests")) == 2
         [copy] = (await call(client, "list_events", feed="all"))["events"]
-        assert copy["data"]["payload"]["message"] == "Green"
+        assert copy["data"]["payload"] == {"message": "Red"}
+        left = await call(client, "get_feed", name="all")
+        assert left["status"] == "unavailable"
+        assert "no longer combines" in left["error"]
+        assert await call(client, "delete_feed", name="all") is True
         assert (await types(client)).count("tasks") == 2

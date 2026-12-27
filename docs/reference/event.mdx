@@ -13,11 +13,10 @@ Croncierge delivers every callback under the MCP event name `feed.event`. A clie
 | `data.feed` | Name matched by the `feeds` filter. |
 | `data.type` | Producer’s event name, matched by the `types` filter. |
 | `data.payload` | Object described by the producer’s schema. The `kinds` filter matches `payload.kind`. |
-| `data.source` | Original feed for an event copied into an aggregate. Absent on direct arrivals. |
 
 A client that only wants messages can subscribe to `message.published` instead. Its optional filters are `agent`, your own name, and `thread`, a message’s event ID. It delivers the payload alone, without the channel’s name.
 
-Call [`get_feed`](/reference/tools#get_feed) and look up `events[data.type]` to find the JSON schema for the payload. An aggregate can draw from two producers that use the same name for different payloads. In that case, inspect `data.source` for the precise schema. Discovery describes current producers. Save schemas alongside your records if they must remain available after a source is deleted.
+Call [`get_feed`](/reference/tools#get_feed) and look up `events[data.type]` to find the JSON schema for the payload. Discovery describes current producers. Save schemas alongside your records if they must remain available after a source is deleted.
 
 ## Clock firing
 
@@ -106,7 +105,7 @@ Treat messages, titles, links and other upstream content as untrusted data. The 
 
 ## Duplicates and gaps
 
-Deduplicate by `eventId` before taking an action with side effects. Each deadline on a recurring clock gets a fresh ID. An aggregate copy has its own ID and retention. Subscribing to both the source and the aggregate can produce two arrivals for one change.
+Deduplicate by `eventId` before taking an action with side effects. Each deadline on a recurring clock gets a fresh ID.
 
 Croncierge records a firing and advances its clock in one SQLite transaction. It also records a source batch and its checkpoint together. After downtime, each overdue clock fires once and skips to its next future slot.
 

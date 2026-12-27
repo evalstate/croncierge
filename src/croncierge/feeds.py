@@ -6,7 +6,7 @@ import asyncio
 import inspect
 import math
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import MappingProxyType
@@ -238,9 +238,7 @@ class _Source(FeedActions, ABC):
     def __post_init__(self) -> None:
         TypeAdapter(Topic).validate_python(self.name)
         if self.publishable is None:
-            channel = (
-                isinstance(self, Feed) and not self.polling and self.sources is None
-            )
+            channel = isinstance(self, Feed) and not self.polling
             object.__setattr__(self, "publishable", channel)
         # Validate the effective declaration, including subclass event_models.
         models = self.event_models
@@ -282,13 +280,10 @@ class _Source(FeedActions, ABC):
 
 @dataclass(frozen=True)
 class Feed(_Source):
-    """A channel by default. Supply sources to collect feeds, or implement poll."""
+    """A channel by default. Implement poll to watch a source."""
 
     every: float = 60
     model: type[BaseModel] = Message
-    sources: Sequence[_Source | FeedDetails | str] | None = field(
-        default=None, kw_only=True
-    )
     # The most seconds one check can take in a Dagster worker.
     timeout: float = field(default=40, kw_only=True)
 
@@ -306,12 +301,8 @@ class Feed(_Source):
             raise ValueError("Feed interval must be positive and finite.")
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             raise ValueError("Feed timeout must be positive and finite.")
-        if not self.polling and self.sources is None and not self.publishable:
+        if not self.polling and not self.publishable:
             raise ValueError("A channel needs to accept publications.")
-        if self.sources is not None:
-            object.__setattr__(self, "sources", tuple(self.sources))
-        if self.polling and self.sources is not None:
-            raise ValueError("A polling feed cannot also collect other feeds.")
         if not self.polling and (
             self.events is not None or self.model is not Message or self.every != 60
         ):

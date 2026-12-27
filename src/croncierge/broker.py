@@ -140,6 +140,8 @@ class Broker:
         if feed.type == "ai":
             # In 0.1.0a1, this type asked a question about one page.
             return "This check is now a decision monitor. Delete it and use create_decision_monitor."
+        if feed.type == "aggregate":
+            return "Croncierge no longer combines feeds. Delete this one, and list each feed when you subscribe."
         config, reason = self._unavailable.get(feed.id, (None, None))
         return reason if config == feed.config else None
 
@@ -156,7 +158,7 @@ class Broker:
             assert public is not None
             source, seconds = public
             return source.producer(name=definition.name, seconds=seconds)
-        if definition.type in ("channel", "clock", "aggregate", *self.amenities):
+        if definition.type in ("channel", "clock", *self.amenities):
             return None
         factory = self.custom.get(definition.type)
         if factory is None:
@@ -367,7 +369,7 @@ class Broker:
                     for f in feeds
                     if not f.paused
                     and not f.completed_at
-                    and f.type not in {"clock", "channel", "aggregate"}
+                    and f.type not in {"clock", "channel"}
                     and f.type not in self.amenities
                     and self.available(f)
                 }

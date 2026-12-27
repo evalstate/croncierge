@@ -9,7 +9,15 @@ from fastmcp_events.log import EventLog
 from fastmcp_events.registration import EventRegistration
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictBool,
+    model_validator,
+)
 
 from ._connections import Connections
 from .definitions import Definition, Producer
@@ -89,7 +97,14 @@ class FeedEvent(BaseModel):
     feed: Topic
     type: Topic
     payload: dict[str, JsonValue]
-    source: Topic | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _saved_copy(cls, data: Any) -> Any:
+        """Combined feeds, now gone, kept copies that named the original feed."""
+        if isinstance(data, dict) and "source" in data:
+            return {key: value for key, value in data.items() if key != "source"}
+        return data
 
     @classmethod
     def wrap(cls, feed: str, event: NamedEvent) -> FeedEvent:
@@ -116,16 +131,14 @@ class FeedEvent(BaseModel):
                 return None
             to = self.payload.get("to")
             if isinstance(to, list):
-                # An aggregate's copy must be selected, so one message wakes once.
-                if agent in to and self.source is None:
+                if agent in to:
                     return self
                 if agent not in to and threads is None:
                     return None
-        if threads is not None:
-            if not message or self.payload.get("thread") not in threads:
-                return None
-            if self.source is not None and feeds is None:
-                return None
+        if threads is not None and (
+            not message or self.payload.get("thread") not in threads
+        ):
+            return None
         if feeds is not None and self.feed not in feeds:
             return None
         if types is not None and self.type not in types:
@@ -210,7 +223,7 @@ def event_schema(
     *,
     publishable: bool | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Describe one producer. Aggregates inherit schemas from their inputs."""
+    """Describe one producer."""
     models: dict[str, type[BaseModel]] = {}
     if definition.type == "clock":
         models[CLOCK_FIRED] = ClockFired

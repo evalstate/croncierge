@@ -68,7 +68,6 @@ async def test_only_an_alarm_clock(tmp_path):
     assert events == {"feed.event", "clock.fired"}
     assert tools == {
         "create_clock",
-        "create_aggregate",
         "list_feeds",
         "get_feed",
         "update_feed",

@@ -56,10 +56,7 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
     feed = Definition.create(
         "news", type="catalog", config={"source": "fastmcp"}, now=NOW
     )
-    inbox = Definition.create(
-        "combined", type="aggregate", config={"sources": ["news"]}, inbox=True, now=NOW
-    )
-    broker.install([inbox, feed])
+    broker.install([feed])
     broker.schedule_polls([(feed, 60)])
     worker = PostgresStore(dsn, existing=True)
     assert worker.due_polls(NOW.timestamp(), 1) == [(feed, None)]
@@ -87,7 +84,7 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
     assert not reopened.due_polls(NOW.timestamp(), 1)
     page = reopened.read(start, count=10, now=NOW)
     assert not page.truncated
-    assert [e.data["feed"] for _, e in page.entries] == ["news", "combined"]
+    assert [e.data["feed"] for _, e in page.entries] == ["news"]
     assert page.cursor == reopened.head()
     broker.replace(feed, feed.update(paused=True, now=NOW))
     assert not worker.record(
@@ -99,9 +96,6 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
         poll_retry_after=0,
     )
     assert broker.delete(feed.name, expected_id=feed.id)
-    [copy] = reopened.history("combined", now=NOW).events
-    assert copy.data.source == "news"
-    assert reopened.delete_event("combined", copy.event_id)
     assert broker.head() == page.cursor
 
 

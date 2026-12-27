@@ -130,7 +130,6 @@ The worker maps the suite name to a command chosen in advance. For `timing`, tha
 
 Croncierge addresses the reply to `timing-dev`, the other agent in the thread. Requests can finish out of order. The caller matches each reply’s `thread` to the `event_id` it got when it posted.
 
-An [aggregate](/inboxes#collect-several-feeds-in-one-inbox) keeps copies of messages under new event IDs. To answer a copy, reply to the ID in its `thread` field.
 
 The [protocol test](https://github.com/jlowin/croncierge/blob/main/tests/test_docs.py) sends these two payloads between FastMCP clients over HTTP. It checks that each agent receives only the message addressed to it and that the reply is in the request’s thread. It uses the sample result above so delivery can be tested independently of the timing suite. Run it from a Croncierge checkout.
 

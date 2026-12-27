@@ -224,7 +224,6 @@ class Watches:
                     if (
                         event.name != FEED_EVENT
                         or data.feed != receipt["name"]
-                        or data.source is not None
                         or data.type not in receipt["events"]
                         or not await self._matches(key)
                     ):

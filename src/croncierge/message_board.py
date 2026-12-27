@@ -644,11 +644,6 @@ def _locate(
         raise ValueError(
             f"{data.type} events have no thread. Post to a channel to discuss one."
         )
-    if data.source is not None:
-        raise ValueError(
-            f"This is a copy kept by {data.feed!r}. Use the original message"
-            + (f", or its thread {t!r}." if (t := data.payload.get("thread")) else ".")
-        )
     message = Message.model_validate(
         data.payload
         | {

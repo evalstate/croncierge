@@ -98,23 +98,6 @@ def _renamed(config: Any) -> Any:
     return renamed | {"stop_at": config["until"]}
 
 
-class AggregateConfig(BaseModel):
-    """Combine existing feeds into one. It keeps its own copy of each future event, so
-    one subscription or inbox covers them all."""
-
-    model_config = ConfigDict(extra="forbid")
-    sources: list[Topic] = Field(
-        min_length=1, max_length=64, description="Names of the feeds to combine."
-    )
-
-    @field_validator("sources")
-    @classmethod
-    def unique_sources(cls, sources: list[str]) -> list[str]:
-        if len(set(sources)) != len(sources):
-            raise ValueError("List each source only once.")
-        return sources
-
-
 class PyPIConfig(BaseModel):
     """Watch stable numeric releases of a public PyPI project."""
 
@@ -262,7 +245,6 @@ ConfigModels = Mapping[str, type[BaseModel]]
 BUILTINS: ConfigModels = {
     "channel": ChannelConfig,
     "clock": ClockConfig,
-    "aggregate": AggregateConfig,
     **PUBLIC_TYPES,
 }
 
@@ -274,8 +256,8 @@ def _settings(models: ConfigModels, kind: str, config: dict[str, Any]) -> BaseMo
     return model.model_validate(config, extra="forbid")
 
 
-# Clocks have stop_at in their own settings. The others only pass on messages.
-UNSTOPPABLE = frozenset({"channel", "clock", "aggregate"})
+# Clocks have stop_at in their own settings. Channels only pass on messages.
+UNSTOPPABLE = frozenset({"channel", "clock"})
 
 
 def _schedule(name: str, settings: BaseModel, now: datetime) -> Schedule:
@@ -348,8 +330,6 @@ class Definition(BaseModel):
                 raise ValueError(f"Set {stop} inside config for this type of feed.")
         if self.type in UNSTOPPABLE and (self.stop_n or self.stop_at):
             raise ValueError(f"A {self.type} feed does not take stop conditions.")
-        if self.type == "aggregate" and self.name in self.sources:
-            raise ValueError("A feed cannot collect itself.")
         return self
 
     @property
@@ -382,12 +362,6 @@ class Definition(BaseModel):
             ignored = _names(self.cadence_field)
             return {k: v for k, v in self.config.items() if k not in ignored}
         return self.config
-
-    @property
-    def sources(self) -> list[str]:
-        if self.type != "aggregate":
-            return []
-        return AggregateConfig.model_validate(self.config).sources
 
     @property
     def lifetime(self) -> timedelta | None:

@@ -22,7 +22,7 @@ const ONE = { messages: "Channel", tasks: "Board", clocks: "Clock", "web-monitor
 const MANY = 10; // A group with more feeds than this starts collapsed.
 const folds = new Map(); // Group to whether it is collapsed.
 // The small label beside a feed. Others show their type as it is.
-const KINDS = { aggregate: "Combined", github: "GitHub", installed: "Custom", json: "JSON", npm: "npm", pypi: "PyPI" };
+const KINDS = { github: "GitHub", installed: "Custom", json: "JSON", npm: "npm", pypi: "PyPI" };
 const titleOf = (name) => name[0].toUpperCase() + name.slice(1).replace(/[-_]/g, " ");
 const kindOf = (kind) => KINDS[kind] || titleOf(kind);
 const label = (name, group) => (group === "messages" ? `#${name}` : name);

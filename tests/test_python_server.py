@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from inspect import signature
 
 import pytest
-from fastmcp import Client, FastMCP
+from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 from pydantic import BaseModel
@@ -24,39 +24,6 @@ from croncierge import (
     NamedEvent,
     SQLiteStore,
 )
-
-
-async def test_python_can_manage_an_inbox_before_serving(tmp_path):
-    server = Croncierge(store=SQLiteStore(tmp_path / "broker.db"))
-    assert isinstance(server, FastMCP)
-
-    channel = await server.create_feed("engineering", retention="1h")
-    aggregate = await server.create_feed(
-        "on-call", type="aggregate", inbox=True, config={"sources": ["engineering"]}
-    )
-    published = await server.post(
-        "engineering", "The rollout has completed", from_="ci"
-    )
-    inbox = await server.list_events("on-call")
-
-    assert (await channel.get()).retention == "1h"
-    assert (await aggregate.get()).inbox
-    [event] = inbox.events
-    assert event.data.feed == "on-call"
-    assert event.data.source == "engineering"
-    assert event.data.type == "message.published"
-    assert event.data.payload == {
-        "from": "ci",
-        "thread": published.event_id,
-        "message": "The rollout has completed",
-        "context": {},
-    }
-    assert event.event_id != published.event_id
-    assert await server.delete_event("on-call", event.event_id)
-    assert not await server.delete_event("on-call", event.event_id)
-    assert (await server.list_events("on-call")).events == []
-    [kept] = (await server.list_events("engineering")).events
-    assert kept.model_dump() == published.model_dump()
 
 
 async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
@@ -126,16 +93,15 @@ async def test_python_created_clock_fires_as_native_mcp_event(tmp_path):
 
 async def test_attached_feed_objects_manage_an_inbox_before_serving(tmp_path):
     engineering = Feed("engineering", retention="1h")
-    on_call = Feed("on-call", sources=[engineering], inbox=True)
+    on_call = Feed("on-call", inbox=True)
     server = Croncierge(tmp_path / "broker.db", feeds=[engineering, on_call])
     extra = Feed("extra")
     assert server.add_feed(extra) is extra
 
     published = await engineering.publish("The rollout has completed")
-    [event] = (await on_call.list_events()).events
+    event = await on_call.publish("Call back")
+    assert (await on_call.list_events()).events == [event]
     assert event.data.feed == "on-call"
-    assert event.data.source == engineering.name
-    assert event.data.payload == published.data.payload
     assert (await engineering.get()).retention == "1h"
 
     assert await on_call.delete_event(event.event_id)
@@ -174,11 +140,11 @@ async def test_inbox_topic_can_reopen_as_a_feed_without_changing_mcp_contract(tm
 async def test_configured_feeds_and_events_survive_restart_without_reseeding(tmp_path):
     path = tmp_path / "broker.db"
     engineering = Feed("engineering", retention="1h")
-    on_call = Feed("on-call", sources=[engineering], inbox=True)
+    on_call = Feed("on-call", inbox=True)
     first = Croncierge(path, feeds=[engineering, on_call])
     async with Client(first):
         previous = await engineering.publish("Before restart")
-        [copy] = (await on_call.list_events()).events
+        kept = await on_call.publish("Keep this")
 
     reopened = Croncierge(path)
     async with Client(reopened) as client:
@@ -186,14 +152,10 @@ async def test_configured_feeds_and_events_survive_restart_without_reseeding(tmp
         assert (await restored.get()).retention == "1h"
         assert (await restored.list_events()).events == [previous]
         listing = await client.call_tool("list_events", {"feed": "on-call"})
-        assert listing.structured_content["events"] == [copy.model_dump(mode="json")]
+        assert listing.structured_content["events"] == [kept.model_dump(mode="json")]
 
         next_event = await restored.publish("After restart")
-        inbox = await reopened.get_feed("on-call")
-        assert [event.data.payload for event in (await inbox.list_events()).events] == [
-            previous.data.payload,
-            next_event.data.payload,
-        ]
+        assert (await restored.list_events()).events == [previous, next_event]
 
 
 async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
@@ -373,30 +335,6 @@ async def test_publishing_is_disabled_by_default_for_python_producer(tmp_path):
                 "post", {"from": "ci", "channel": "rollouts", "message": "Rejected"}
             )
         assert (await rollouts.list_events()).events == []
-
-
-async def test_publishable_aggregate_accepts_messages_and_forwards_sources(tmp_path):
-    engineering = Feed("engineering")
-    on_call = Inbox("on-call", sources=[engineering], publishable=True)
-    server = Croncierge(tmp_path / "broker.db", feeds=[engineering, on_call])
-    async with Client(server) as client:
-        await engineering.publish("From an upstream feed")
-        direct = await client.call_tool(
-            "post",
-            {"from": "ci", "channel": "on-call", "message": "Direct to on-call"},
-        )
-        details = (
-            await client.call_tool("get_feed", {"name": "on-call"})
-        ).structured_content
-        assert details["type"] == "aggregate"
-        assert details["inbox"] is True
-        assert details["retention"] is None
-        assert details["publishable"] is True
-        history = await on_call.list_events()
-        [forwarded, published] = history.events
-        assert forwarded.data.source == "engineering"
-        assert published.data.source is None
-        assert published.model_dump(mode="json") == direct.structured_content
 
 
 @pytest.mark.parametrize("handle_kind", ["attached", "retrieved"])

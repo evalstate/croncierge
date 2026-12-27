@@ -123,22 +123,22 @@ async def test_it_pages_through_every_feed(server):
 
 
 async def test_each_feed_names_the_amenity_it_belongs_to(tmp_path):
-    server = Croncierge(tmp_path / "groups.db", catalog=False, scheduler="local")
+    server = Croncierge(tmp_path / "groups.db", scheduler="local")
     server.add_amenity(Amenity("reservations"))
     async with connect(server, "viewer") as client:
         await post(client, "hello")
         for name, arguments in {
             "create_clock": {"name": "standup", "when": "every 1h"},
             "create_task": {"board": "tests", "title": "Time it", "from": "ci"},
-            "create_aggregate": {"name": "both", "sources": ["builds", "tests"]},
+            "create_pypi_feed": {"name": "releases", "package": "httpx"},
         }.items():
             await client.call_tool(name, arguments)
         feeds = (await show(client))["feeds"]
-        assert {f["kind"] for f in feeds} == {"channel", "clock", "tasks", "aggregate"}
+        assert {f["kind"] for f in feeds} == {"channel", "clock", "tasks", "pypi"}
         groups = {f["name"]: f["group"] for f in feeds}
         assert groups == {
-            "both": "web-monitors",
             "builds": "messages",
+            "releases": "web-monitors",
             "standup": "clocks",
             "tests": "tasks",
         }

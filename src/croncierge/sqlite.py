@@ -141,7 +141,7 @@ def _lookup(
 
 
 def _key(db: Transaction, feed: Definition) -> str:
-    """Events and routes refer to a feed by this key. It equals the name unless another
+    """Events refer to a feed by this key. It equals the name unless another
     group was already using that name."""
     (key,) = db.execute("SELECT name FROM feeds WHERE id=?", (feed.id,)).fetchone()
     return key
@@ -218,88 +218,25 @@ def _receiver(
     return allowed[0] if allowed else None
 
 
-def _source(db: Transaction, name: str) -> Definition:
-    if len(_named(db, name)) > 1:
-        raise ValueError(
-            f"Several feeds are named {name!r}, so an aggregate can't tell which to "
-            "use. Give the one you want a name of its own."
-        )
-    return _lookup(db, name)
-
-
-def _set_sources(db: Transaction, feed: Definition) -> None:
-    target = _key(db, feed)
-    # A source that is already connected stays the same one, even if another group has
-    # started to use its name.
-    connected = dict(
-        db.execute(
-            """SELECT title,source FROM routes JOIN feeds ON feeds.name=source
-            WHERE target=? AND state!='invalid'""",
-            (target,),
-        ).fetchall()
-    )
-    db.execute("DELETE FROM routes WHERE target=?", (target,))
-    for name in feed.sources:
-        source = connected.get(name) or _key(db, _source(db, name))
-        db.execute("INSERT INTO routes(source,target) VALUES(?,?)", (source, target))
-    # UNION visits a node once even if several routes lead to it.
-    if db.execute(
-        """
-        WITH RECURSIVE downstream(name) AS (
-            SELECT target FROM routes WHERE source=?
-            UNION SELECT target FROM routes JOIN downstream ON source=downstream.name
-        ) SELECT 1 FROM downstream WHERE name=?
-    """,
-        (target, target),
-    ).fetchone():
-        raise ValueError("Aggregate feeds cannot form a cycle.")
-
-
 def _append(
     db: Transaction, item: StoredEvent, key: str, *, forwarded: bool = False
 ) -> bool:
-    """Record each destination once, starting with the feed that has this key. Every copy has its own expiry and identity.
-    False if the source has already recorded this event."""
-    if db.execute(
-        "SELECT 1 FROM entries WHERE event_id=?", (item.event_id,)
-    ).fetchone():
-        return False
-    data = item.data
-    stamp = item.timestamp.timestamp()
-    targets = db.execute(
-        """
-        WITH RECURSIVE receivers(name) AS (
-            VALUES(CAST(? AS TEXT))
-            UNION
-            SELECT target FROM routes JOIN receivers ON source=receivers.name
-            JOIN feeds ON feeds.name=target WHERE state='active'
-        ) SELECT name,title,id,ttl FROM receivers JOIN feeds USING(name)
-        ORDER BY name!=?,name
-    """,
-        (key, key),
-    ).fetchall()
-    for name, title, identity, ttl in targets:
-        event = item
-        if name != key:
-            # An inbox may outlive the source's deduplication window.
-            copy_id = f"{identity}:{sha256(item.event_id.encode()).hexdigest()}"
-            if db.execute(
-                "SELECT 1 FROM entries WHERE event_id=?", (copy_id,)
-            ).fetchone():
-                continue
-            copy = data.model_copy(update={"feed": title, "source": data.feed})
-            event = StoredEvent(event_id=copy_id, timestamp=item.timestamp, data=copy)
+    """Record an event in the feed that has this key. False if it's already recorded."""
+    (ttl,) = db.execute("SELECT ttl FROM feeds WHERE name=?", (key,)).fetchone()
+    return (
         db.execute(
-            "INSERT INTO entries(feed,event_id,expires,body,forwarded) VALUES(?,?,?,?,?)",
+            """INSERT INTO entries(feed,event_id,expires,body,forwarded)
+            VALUES(?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING""",
             (
-                name,
-                event.event_id,
-                stamp + ttl if ttl is not None else None,
-                event.model_dump_json(),
+                key,
+                item.event_id,
+                item.timestamp.timestamp() + ttl if ttl is not None else None,
+                item.model_dump_json(),
                 int(forwarded),
             ),
-        )
-    return True
+        ).rowcount
+        == 1
+    )
 
 
 def _definitions(db: Transaction) -> list[Definition]:
@@ -429,11 +366,6 @@ _SCHEMA = """
         CREATE TABLE IF NOT EXISTS declared_clocks (
             name TEXT PRIMARY KEY REFERENCES feeds(name) ON DELETE CASCADE
         );
-        CREATE TABLE IF NOT EXISTS routes (
-            source TEXT NOT NULL, target TEXT NOT NULL REFERENCES feeds(name) ON DELETE CASCADE,
-            PRIMARY KEY(source,target)
-        );
-        CREATE INDEX IF NOT EXISTS routes_target ON routes(target);
         CREATE TABLE IF NOT EXISTS entries (
             seq {sequence}, feed TEXT NOT NULL REFERENCES feeds(name) ON DELETE CASCADE,
             event_id TEXT UNIQUE NOT NULL, expires DOUBLE PRECISION, body TEXT NOT NULL, forwarded INTEGER NOT NULL
@@ -455,7 +387,7 @@ _SCHEMA = """
 
 def _name_feeds(db: Transaction) -> None:
     """Databases from before groups have one feed per name, which is also its key. Fill
-    in the new columns there, and leave events and routes as they are."""
+    in the new columns there, and leave events as they are."""
     for key, body in db.execute(
         "SELECT name,body FROM feeds WHERE title IS NULL"
     ).fetchall():
@@ -492,18 +424,10 @@ class SQLStore(ABC):
         row = db.execute(self._head_query).fetchone()
         return row[0] if row else 0
 
-    def install(
-        self,
-        definitions: list[Definition],
-        *,
-        expected_sources: set[tuple[str, str]] | None = None,
-    ) -> list[Definition]:
+    def install(self, definitions: list[Definition]) -> list[Definition]:
         """Run under own_timer on startup. Adopt legacy rows and installed sources once."""
         with self._transaction(write=True) as db:
-            for name, identity in expected_sources or ():
-                _lookup(db, name, identity)
             tables = self._legacy_tables(db)
-            new_routes = []
             for feed in definitions:
                 group = _group(feed.type)
                 old = db.execute(
@@ -543,8 +467,6 @@ class SQLStore(ABC):
                         )
                     continue
                 _save(db, feed, new=True)
-                if feed.sources:
-                    new_routes.append(feed)
                 if feed.type == "installed" and "feed_positions" in tables:
                     source = (
                         "fastmcp.released"
@@ -566,9 +488,6 @@ class SQLStore(ABC):
                     if f.type == "clock"
                 ],
             )
-            # All sources exist before connecting them, in any insertion order.
-            for feed in new_routes:
-                _set_sources(db, feed)
             if "schedules" in tables:
                 for key, body in db.execute("SELECT id,body FROM schedules").fetchall():
                     try:
@@ -595,8 +514,6 @@ class SQLStore(ABC):
     def create(self, definition: Definition, *, preview: bool = False) -> Definition:
         with self._transaction(write=True) as db:
             _save(db, definition, new=True)
-            if definition.sources:
-                _set_sources(db, definition)
             if preview:
                 # Validate every constraint against the same database snapshot.
                 db.rollback()
@@ -616,8 +533,6 @@ class SQLStore(ABC):
                     "This feed changed concurrently. Read it again and retry."
                 )
             _save(db, updated)
-            if previous.sources != updated.sources:
-                _set_sources(db, updated)
             if previous.checkpoint_config != updated.checkpoint_config:
                 db.execute("UPDATE feeds SET position=NULL WHERE id=?", (updated.id,))
                 db.execute("DELETE FROM feed_polls WHERE id=?", (updated.id,))
@@ -913,7 +828,7 @@ class SQLStore(ABC):
                     # An edit can lower the limit below what the feed already sent.
                     limit = max(limit, sent + 1)
             for key, data in items.items():
-                if data.feed != definition.name or data.source is not None or not key:
+                if data.feed != definition.name or not key:
                     raise ValueError("An upstream feed can only emit its own events.")
                 digest = sha256(f"{namespace}\0{key}".encode()).hexdigest()
                 event = StoredEvent(

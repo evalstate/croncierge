@@ -117,21 +117,12 @@ async def test_publish_rejects_invalid_arguments_without_emitting(client, change
     ).events
 
 
-@pytest.mark.parametrize("destination", ["combined", "paused"])
-async def test_only_active_channels_accept_publication(client, destination):
+async def test_a_paused_channel_accepts_no_messages(client):
     await call(client, "create_channel", name="paused")
     await call(client, "update_feed", name="paused", paused=True)
-    await call(
-        client,
-        "create_aggregate",
-        name="combined",
-        sources=["paused"],
-    )
     with pytest.raises(ToolError):
-        await call(
-            client, "post", **{"from": "ci"}, channel=destination, message="Ready"
-        )
-    assert (await call(client, "list_events", feed=destination))["events"] == []
+        await call(client, "post", **{"from": "ci"}, channel="paused", message="Ready")
+    assert (await call(client, "list_events", feed="paused"))["events"] == []
 
 
 async def test_history_pages_independent_repeats_with_bounded_unicode_payload(client):
@@ -159,44 +150,6 @@ async def test_history_pages_independent_repeats_with_bounded_unicode_payload(cl
     assert next_page == {"events": [second], "next_cursor": None}
 
 
-async def test_aggregate_inbox_keeps_forwarded_event_after_source_deletion(client):
-    await call(client, "create_channel", name="source")
-    await call(
-        client, "post", **{"from": "ci"}, channel="source", message="Before aggregation"
-    )
-    inbox = await call(
-        client,
-        "create_aggregate",
-        name="inbox",
-        inbox=True,
-        sources=["source"],
-    )
-    assert inbox["inbox"] is True
-    assert inbox["publishable"] is False
-    assert set(inbox["events"]) == {MESSAGE_EVENT}
-    assert (await call(client, "list_events", feed="inbox"))["events"] == []
-    start = await poll_events_mcp(client, FEED_EVENT, {"feeds": ["inbox"]})
-    original = await call(
-        client, "post", **{"from": "ci"}, channel="source", message="Keep this"
-    )
-    native = await poll_events_mcp(
-        client, FEED_EVENT, {"feeds": ["inbox"]}, cursor=start.cursor
-    )
-    assert (await client.call_tool("delete_feed", {"name": "source"})).data is True
-    [copy] = (await call(client, "list_events", feed="inbox"))["events"]
-    assert copy["event_id"] != original["event_id"]
-    assert copy["data"] == {**original["data"], "feed": "inbox", "source": "source"}
-    [received] = native.events
-    assert received.event_id == copy["event_id"]
-    assert received.data == copy["data"]
-    for expected in (True, False):
-        deletion = await client.call_tool(
-            "delete_event", {"feed": "inbox", "event_id": copy["event_id"]}
-        )
-        assert deletion.data is expected
-    assert (await call(client, "list_events", feed="inbox"))["events"] == []
-
-
 async def test_delete_event_removes_a_message_from_a_channel(client):
     await call(client, "create_channel", name="regular")
     event = await call(
@@ -208,32 +161,6 @@ async def test_delete_event_removes_a_message_from_a_channel(client):
         )
         assert deletion.data is expected
     assert (await call(client, "list_events", feed="regular"))["events"] == []
-
-
-async def test_delete_event_rejects_an_aggregate(client):
-    await call(client, "create_channel", name="regular")
-    await call(client, "create_aggregate", name="all", sources=["regular"])
-    await call(client, "post", **{"from": "ci"}, channel="regular", message="Keep this")
-    [copy] = (await call(client, "list_events", feed="all"))["events"]
-    with pytest.raises(ToolError):
-        await call(client, "delete_event", feed="all", event_id=copy["event_id"])
-    assert (await call(client, "list_events", feed="all"))["events"] == [copy]
-
-
-async def test_rejects_aggregate_dependencies_that_are_missing_or_cyclic(client):
-    with pytest.raises(ToolError):
-        await call(
-            client,
-            "create_aggregate",
-            name="a",
-            sources=["missing"],
-        )
-    await call(client, "create_channel", name="a")
-    await call(client, "create_aggregate", name="b", sources=["a"])
-    await call(client, "create_aggregate", name="c", sources=["b"])
-    with pytest.raises(ToolError):
-        await call(client, "update_feed", name="b", config={"sources": ["c"]})
-    assert (await call(client, "get_feed", name="b"))["config"] == {"sources": ["a"]}
 
 
 async def test_agents_sharing_a_channel_address_each_other_and_reply(client):
@@ -304,32 +231,19 @@ async def test_agents_sharing_a_channel_address_each_other_and_reply(client):
             ["builds:direct", "deploys:group"],
         ),
         (
-            {"feeds": ["digest"], "agent": "fixer"},
-            [
-                "builds:direct",
-                "deploys:group",
-                "digest:direct",
-                "digest:everyone",
-            ],
-        ),
-        (
             {"all": True, "agent": "fixer"},
             [
                 "builds:direct",
                 "builds:everyone",
                 "deploys:group",
-                "digest:direct",
-                "digest:everyone",
             ],
         ),
     ],
-    ids=["alone", "feeds", "unmatched-types", "aggregate", "all"],
+    ids=["alone", "feeds", "unmatched-types", "all"],
 )
 async def test_agent_filter_selects_messages_by_recipient(client, filters, expected):
-    """An aggregate copies builds. Its copies count only when it is selected."""
     await call(client, "create_channel", name="builds")
     await call(client, "create_channel", name="deploys")
-    await call(client, "create_aggregate", name="digest", sources=["builds"])
     cursor = (await poll_events_mcp(client, FEED_EVENT, filters)).cursor
     for feed, message, sender, recipients in (
         ("builds", "direct", "ci", {"to": ["fixer"]}),

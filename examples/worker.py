@@ -181,7 +181,6 @@ class Worker:
         if (
             event.name != FEED_EVENT
             or data.type != CLOCK_FIRED
-            or data.source is not None
             or item.next_at is None
             or ClockFired.model_validate(data.payload)
             != ClockFired(

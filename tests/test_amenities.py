@@ -166,7 +166,6 @@ async def test_a_named_event_and_feed_event_deliver_the_same_occurrence(store):
         named = await poll_events_mcp(client, "note.saved", {"book": "work"})
         await call(client, "create_channel", name="all")
         await call(client, "save_note", book="work", key="a", text="One", from_="ann")
-        await call(client, "create_aggregate", name="both", sources=["work"])
         await call(client, "save_note", book="work", key="b", text="Two", from_="ann")
         await call(client, "save_note", book="home", key="c", text="No", from_="ann")
 
@@ -341,10 +340,6 @@ async def test_its_feeds_can_be_paused_and_deleted(store):
         await call(client, "update_feed", name="w", paused=False, retention="2d")
         with pytest.raises(ToolError, match="paused and retention only"):
             await call(client, "update_feed", name="w", stop_n=3)
-        await call(client, "create_channel", name="builds")
-        await call(client, "create_aggregate", name="all", sources=["builds"])
-        with pytest.raises(ToolError, match="already a feed of type aggregate"):
-            await call(client, "save_note", book="all", key="b", text="", from_="a")
         assert await call(client, "delete_feed", name="w") is True
         assert await call(client, "delete_feed", name="w") is False
         assert await call(client, "notes_in", book="w") == []
