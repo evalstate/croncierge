@@ -205,7 +205,7 @@ async def test_json_transitions_ignore_bad_samples(upstream):
     for _ in range(3):
         with pytest.raises(ValueError):
             await feed.read(yes.cursor)
-    with pytest.raises(httpx2.HTTPStatusError):
+    with pytest.raises(FeedError, match="redirects"):
         await feed.read(yes.cursor)
     no = await feed.read(yes.cursor)
     assert no.events["2"].name == "json.cleared"
@@ -292,7 +292,7 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
             "fine",
             "unclear",
             "outage",
-            "x" * 8193,
+            "x" * 40_001,
             "unclear",
             "resolved",
         ]
@@ -307,7 +307,9 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
     yes = await feed.read(uncertain.cursor)
     assert yes.events["1"].name == "monitor.matched"
     assert "outage" not in yes.cursor
-    with pytest.raises(ValueError, match="characters"):
+    with pytest.raises(
+        ValueError, match="40,001 characters of text. The limit is 40,000"
+    ):
         await feed.read(yes.cursor)
     unsure = await feed.read(yes.cursor)
     assert not unsure.events
@@ -428,7 +430,7 @@ async def test_statuspage_size_limit_is_not_shared_with_json(upstream):
     page = check("statuspage", url=ORIGIN)
     first = await page.read(None)
     assert not first.events
-    with pytest.raises(ValueError, match="4096 KiB"):
+    with pytest.raises(ValueError, match="4,096 KiB"):
         await page.read(first.cursor)
     generic = check(
         "json", url=ORIGIN + "/api/v2/incidents.json", path="/ok", equals=True
@@ -830,7 +832,7 @@ async def test_decision_never_follows_a_redirect(upstream, decider):
     upstream.extend([301, 302, 307, 308])
     monitor = check("decision", ai=ai, question="Is it?")
     for _ in range(4):
-        with pytest.raises(httpx2.HTTPStatusError):
+        with pytest.raises(FeedError, match="redirects"):
             await monitor.read(None)
     # A post that redirects is judged by its title. The redirect isn't opened.
     links = check("decision", ai=ai, url=BLOG, links="/blog/", question="FastMCP?")
@@ -901,3 +903,19 @@ def test_a_live_client_cannot_reach_scheduled_checks(tmp_path, decider):
     config = {"url": URL, "question": "Is it?"}
     with pytest.raises(ValueError, match="feed_module"):
         asyncio.run(server.create_feed("check", type="decision", config=config))
+
+
+async def test_decision_reads_a_long_page_to_the_end(upstream, decider):
+    ai, asked = decider
+    monitor = check("decision", ai=ai, question="FastMCP?")
+    markup = "<div class='card'></div>" * 20_000
+    upstream.append(markup + "word " * 7_000 + "fastmcp")
+    found = await monitor.read(None)
+    assert found.events["1"].name == "monitor.matched"
+    assert asked[0].endswith("fastmcp") and len(asked[0]) > 35_000
+
+    upstream.extend(["<script>app()</script>", " " * (2 * 1024 * 1024 + 1)])
+    with pytest.raises(FeedError, match="no text"):
+        await monitor.read(None)
+    with pytest.raises(FeedError, match="larger than 2,048 KiB"):
+        await monitor.read(None)

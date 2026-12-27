@@ -18,7 +18,7 @@ from . import _articles, _snapshots
 from ._http import PublicFeed
 from .catalog import Interval, interval_seconds
 from .definitions import FeedType
-from .feeds import Batch, Feed, FeedUpdate, NamedEvent
+from .feeds import Batch, Feed, FeedError, FeedUpdate, NamedEvent
 
 # Deliberately narrow public URLs. No IP literals, ports, query strings,
 # fragments, path parameters, userinfo or ambiguous authority separators.
@@ -179,6 +179,8 @@ async def _fetch(
             ):
                 if status_only:
                     return response.status_code, "", b""
+                if response.is_redirect:
+                    raise FeedError("This address redirects. Use the final one.")
                 response.raise_for_status()
                 if response.status_code != 200:
                     raise ValueError("Expected a complete 200 response.")
@@ -190,7 +192,9 @@ async def _fetch(
                 body = bytearray()
                 async for chunk in response.aiter_raw():
                     if len(body) + len(chunk) > limit:
-                        raise ValueError(f"Web response exceeds {limit // 1024} KiB.")
+                        raise FeedError(
+                            f"The page is larger than {limit // 1024:,} KiB."
+                        )
                     body.extend(chunk)
                 mime = response.headers.get("content-type", "").partition(";")[0]
                 return response.status_code, mime.strip().lower(), bytes(body)

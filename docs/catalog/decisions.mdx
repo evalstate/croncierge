@@ -121,7 +121,7 @@ export TYPESAFE_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
-A decision monitor can read any public HTTPS page. It refuses addresses inside your network and doesn’t follow redirects. To allow only some sites, use [`WebMonitors(sites=[...])`](/amenities#turn-one-off).
+A decision monitor can read any public HTTPS page. It refuses addresses inside your network and doesn’t follow redirects. A page can have up to 40,000 characters of text and 2 MiB of HTML. A larger page fails the check, and the reason appears in `check.error`. To allow only some sites, use [`WebMonitors(sites=[...])`](/amenities#turn-one-off).
 
 A feed with a question names its own `model`. You can change it later without losing what the feed has seen. It must be a dedicated decision model, such as `typesafe:jev-latest`. Croncierge sends it the question and the extracted page text. Any client of this server can start checks on your account.
 
