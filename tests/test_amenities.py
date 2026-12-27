@@ -14,6 +14,7 @@ from fastmcp_events import (
 )
 from mcp.shared.exceptions import MCPError
 from pydantic import BaseModel, Field
+from support import skip_ahead
 from test_postgres import dsn  # noqa: F401
 
 from croncierge import (
@@ -228,7 +229,7 @@ async def test_an_error_undoes_records_events_and_timers(store):
         assert await call(client, "list_feeds") == []
 
 
-async def test_timers_fire_move_and_cancel(store):
+async def test_timers_fire_move_and_cancel(store, monkeypatch):
     async with connect(store, notebook()) as client:
 
         async def save(key, due_in):
@@ -242,11 +243,12 @@ async def test_timers_fire_move_and_cancel(store):
                 due_in=due_in,
             )
 
-        await save("later", 0.2)
         await save("later", 60)
-        await save("cancelled", 0.2)
+        await save("later", 3600)
+        await save("cancelled", 60)
         assert await call(client, "forget_reminder", key="cancelled") is True
-        await save("soon", 0.3)
+        skip_ahead(monkeypatch, timedelta(minutes=2))
+        await save("soon", 0)
         await until(lambda: sent(client, "soon"), ["note.saved", "note.due"])
         assert await sent(client, "later") == ["note.saved", "note.saved"]
         assert await sent(client, "cancelled") == ["note.saved"]
@@ -287,11 +289,12 @@ async def test_records_expire(store, monkeypatch):
         assert await call(client, "notes_in", book="w") == []
 
 
-async def test_turned_off_it_disappears_and_its_data_waits(store):
+async def test_turned_off_it_disappears_and_its_data_waits(store, monkeypatch):
     async with connect(store, notebook()) as client:
         await call(
-            client, "save_note", book="w", key="a", text="x", from_="ann", due_in=0.3
+            client, "save_note", book="w", key="a", text="x", from_="ann", due_in=60
         )
+    skip_ahead(monkeypatch, timedelta(minutes=2))
     async with connect(store) as client:
         ticks = 0
         tick = client.transport.server._broker.store.tick

@@ -25,7 +25,7 @@ from fastmcp_events import (
     poll_events_mcp,
     subscribe_events,
 )
-from support import next_push, serve
+from support import next_push, serve, skip_ahead
 
 from croncierge import (
     FEED_EVENT,
@@ -788,24 +788,24 @@ async def test_configurable_wheels_type_from_guide(tmp_path, monkeypatch):
         )
 
 
-async def test_amenities_guide_announces_a_free_place(tmp_path):
+async def test_amenities_guide_announces_a_free_place(tmp_path, monkeypatch):
     namespace = example(
         tmp_path,
         "amenities.mdx",
         "reservations.py",
-        **{
-            '"broker.db"': repr(str(tmp_path / "broker.db")),
-            "timedelta(minutes=minutes)": "timedelta(milliseconds=minutes)",
-        },
+        **{'"broker.db"': repr(str(tmp_path / "broker.db"))},
     )
     server = namespace["server"]
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         filters = {"place": "staging"}
         cursor = (await poll_events_mcp(client, "place.free", filters)).cursor
-        staging = {"place": "staging", "minutes": 500}
+        staging = {"place": "staging", "minutes": 30}
         await client.call_tool("reserve", {**staging, "from": "ann"})
         with pytest.raises(ToolError, match="ann has staging until"):
             await client.call_tool("reserve", {**staging, "from": "bob"})
+        skip_ahead(monkeypatch, timedelta(hours=1))
+        other = {"place": "production", "minutes": 30, "from": "ann"}
+        await client.call_tool("reserve", other)
         async with asyncio.timeout(5):
             while not (
                 batch := await poll_events_mcp(
