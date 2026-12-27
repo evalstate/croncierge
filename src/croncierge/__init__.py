@@ -23,6 +23,7 @@ from .postgres import PostgresStore
 from .server import EVENT, Croncierge, create_server
 from .sqlite import SQLiteStore
 from .storage import Store
+from .task_board import task_board
 from .webhooks import AllowedWebhooks
 
 __all__ = [
@@ -58,4 +59,5 @@ __all__ = [
     "create_server",
     "feed",
     "get_feed",
+    "task_board",
 ]

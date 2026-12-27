@@ -60,6 +60,18 @@ The [example clock](/reference/tools#create_clock) was created at 13:00 UTC. Its
 }
 ```
 
+## Task
+
+The [task board](/tasks) sends three event types. All of them have the `task_id`, `board`, and `title`.
+
+| `data.type` | Other fields |
+| --- | --- |
+| `task.available` | `reason`: `created`, `released`, or `lease_ended` |
+| `task.lease_ending` | `lease_until` |
+| `task.finished` | `state`, which is `done` or `cancelled`, and `result` |
+
+`from` and `to` hold the names of the sender and the agents it’s for, when there are any. An agent can also subscribe to each of these types [by name](/amenities#events). The fields are then directly in `data`.
+
 ## GitHub release
 
 The [GitHub releases feed](/catalog/github) observed [uv 0.14.0](https://github.com/astral-sh/uv/releases/tag/0.14.0) at 23:01 UTC. GitHub’s `occurred_at` was just over a minute earlier. If you name the feed `uv`, `data.feed` becomes `uv` and `payload.feed` still identifies the upstream source.

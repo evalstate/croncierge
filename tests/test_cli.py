@@ -14,7 +14,7 @@ from fastmcp_events import (
     list_events,
     subscribe_events,
 )
-from support import serve
+from support import EVENT_NAMES, serve
 
 from croncierge import FEED_EVENT
 from croncierge.cli import main
@@ -83,7 +83,7 @@ async def test_cli_loads_webhook_settings_and_defaults_to_loopback(
         ) as host,
     ):
         events = {event.name: event for event in await list_events(host)}
-        assert set(events) == {FEED_EVENT}
+        assert list(events) == EVENT_NAMES
         assert set(events[FEED_EVENT].delivery) == {"webhook", "push", "poll"}
 
 

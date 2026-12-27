@@ -7,6 +7,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, list_events
+from support import EVENT_NAMES
 
 from croncierge import FEED_EVENT, create_server
 from croncierge._ai import installed
@@ -57,6 +58,11 @@ async def test_standalone_tool_surface(client):
         "read_board",
         "read_channel",
         "read_thread",
+        "create_task",
+        "claim_task",
+        "update_task",
+        "finish_task",
+        "list_tasks",
         "list_events",
         "delete_event",
     }
@@ -133,7 +139,7 @@ async def test_standalone_tool_surface(client):
 async def test_event_discovery_exposes_native_envelope_and_logical_clock_schema(client):
     events = await list_events(client)
     assert FEED_EVENT == "feed.event"
-    assert [event.name for event in events] == [FEED_EVENT]
+    assert [event.name for event in events] == EVENT_NAMES
     assert set(events[0].delivery) == {"poll", "push"}
     assert set(events[0].payload_schema["required"]) == {"feed", "type", "payload"}
     detail = await clock(client)

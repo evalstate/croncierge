@@ -3,5 +3,6 @@
 from collections.abc import Callable
 
 from .amenities import Amenity
+from .task_board import task_board
 
-AMENITIES: dict[str, Callable[[], Amenity]] = {}
+AMENITIES: dict[str, Callable[[], Amenity]] = {"tasks": task_board}

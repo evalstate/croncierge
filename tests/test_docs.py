@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 import httpx2
 import pytest
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 from fastmcp_events import (
     EventOccurrence,
     EventsClientExtension,
@@ -785,3 +786,47 @@ async def test_configurable_wheels_type_from_guide(tmp_path, monkeypatch):
         assert (
             details["events"]["wheel.built"]["properties"]["file"]["type"] == "string"
         )
+
+
+async def test_amenities_guide_announces_a_free_place(tmp_path):
+    namespace = example(
+        tmp_path,
+        "amenities.mdx",
+        "reservations.py",
+        **{
+            '"broker.db"': repr(str(tmp_path / "broker.db")),
+            "timedelta(minutes=minutes)": "timedelta(milliseconds=minutes)",
+        },
+    )
+    server = namespace["server"]
+    async with Client(server, extensions=[EventsClientExtension()]) as client:
+        filters = {"place": "staging"}
+        cursor = (await poll_events_mcp(client, "place.free", filters)).cursor
+        staging = {"place": "staging", "minutes": 500}
+        await client.call_tool("reserve", {**staging, "from": "ann"})
+        with pytest.raises(ToolError, match="ann has staging until"):
+            await client.call_tool("reserve", {**staging, "from": "bob"})
+        async with asyncio.timeout(5):
+            while not (
+                batch := await poll_events_mcp(
+                    client, "place.free", filters, cursor=cursor
+                )
+            ).events:
+                await asyncio.sleep(0.02)
+        assert [event.data for event in batch.events] == [filters]
+        await client.call_tool("reserve", {**staging, "from": "bob"})
+
+
+async def test_task_reference_examples_work_through_mcp(tmp_path):
+    tools = dict(arguments("reference/tools.mdx"))
+    async with Client(create_server(tmp_path / "agenda.db")) as client:
+        created = await client.call_tool("create_task", tools["create_task"])
+        task = {"task_id": created.structured_content["task_id"]}
+        for name in ("claim_task", "update_task", "finish_task"):
+            listing = await client.call_tool("list_tasks", tools["list_tasks"])
+            assert len(listing.structured_content["result"]) == 1
+            result = await client.call_tool(name, tools[name] | task)
+            assert result.structured_content["holder"] == "fixer-1"
+        assert result.structured_content["state"] == "done"
+        listing = await client.call_tool("list_tasks", tools["list_tasks"])
+        assert listing.structured_content["result"] == []

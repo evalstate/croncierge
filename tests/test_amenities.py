@@ -132,7 +132,7 @@ def connect(store, *amenities, **options):
 async def call(client, tool, **arguments):
     arguments = {name.rstrip("_"): value for name, value in arguments.items()}
     content = (await client.call_tool(tool, arguments)).structured_content
-    return content.get("result", content)
+    return content["result"] if content.keys() == {"result"} else content
 
 
 async def sent(client, feed):

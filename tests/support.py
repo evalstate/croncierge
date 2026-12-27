@@ -9,6 +9,11 @@ import trustme
 import uvicorn
 from fastmcp_events import subscribe_events
 
+from croncierge import FEED_EVENT
+
+# What a server advertises with every built-in amenity on.
+EVENT_NAMES = [FEED_EVENT, "task.available", "task.finished", "task.lease_ending"]
+
 
 async def next_push(client, event, arguments, stack, tasks):
     """Open a stream and wait until its initial cursor is ready before publishing."""
