@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from fastmcp_events.extension import Event
@@ -11,13 +12,14 @@ from fastmcp_events.log import EventLog, LogRead
 
 from .definitions import Definition
 from .events import FeedEvent, Published
+from .feeds import FEED_EVENT
 from .messages import MESSAGE_EVENT
 from .runtime import commit
 from .storage import Store
 
 
 class BrokerLog(EventLog):
-    """One shared feed.event log. A write wakes all connected streams."""
+    """One shared log for feed.event and amenity events. A write wakes all connected streams."""
 
     def __init__(
         self,
@@ -40,9 +42,19 @@ class BrokerLog(EventLog):
         return await asyncio.to_thread(self.store.head)
 
     async def read(self, name: str, cursor: str, *, count: int) -> LogRead:
-        return await asyncio.to_thread(
+        page = await asyncio.to_thread(
             self.store.read, cursor, count=count, now=datetime.now(UTC)
         )
+        if name == FEED_EVENT:
+            return page
+        # An amenity's own event type reads the same log, so cursors and event IDs
+        # match. An aggregate's copy would deliver the event a second time.
+        entries = [
+            (after, replace(event, data=event.data["payload"]))
+            for after, event in page.entries
+            if event.data["type"] == name and event.data.get("source") is None
+        ]
+        return replace(page, entries=entries)
 
     async def wait(self, name: str, cursor: str | None, timeout: float) -> bool:
         # Snapshot before reading the head. A commit between the SELECT and
@@ -60,6 +72,8 @@ class BrokerLog(EventLog):
     async def append(self, name: str, event: Event) -> None:
         # A programmatic EventsExtension.emit() has the same permissions as an
         # MCP publisher. Clocks and producers commit with their state in Store.
+        if name != FEED_EVENT:
+            raise ValueError("Send an amenity's events from a transaction.")
         data = FeedEvent.model_validate(event.data)
         if data.type != MESSAGE_EVENT or data.source is not None:
             raise ValueError("Only direct channel messages can be published.")

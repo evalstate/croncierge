@@ -408,6 +408,16 @@ _SCHEMA = """
             thread TEXT NOT NULL, sender TEXT
         );
         CREATE INDEX IF NOT EXISTS post_thread ON posts(thread);
+        CREATE TABLE IF NOT EXISTS amenity_records (
+            seq {record_sequence}, amenity TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
+            body TEXT NOT NULL, expires DOUBLE PRECISION, created BIGINT, UNIQUE(amenity,kind,key)
+        );
+        CREATE INDEX IF NOT EXISTS record_expiry ON amenity_records(expires) WHERE expires IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS amenity_timers (
+            amenity TEXT NOT NULL, handler TEXT NOT NULL, key TEXT NOT NULL,
+            due DOUBLE PRECISION NOT NULL, PRIMARY KEY(amenity,handler,key)
+        );
+        CREATE INDEX IF NOT EXISTS timer_due ON amenity_timers(due);
         CREATE INDEX IF NOT EXISTS feed_history ON entries(feed,seq);
         CREATE INDEX IF NOT EXISTS feed_expiry ON entries(expires) WHERE expires IS NOT NULL;
     """
@@ -418,6 +428,8 @@ class SQLStore(ABC):
 
     epoch: str
     _head_query: str
+    # Compares one top-level field of a record's JSON body with a JSON value.
+    _field_equals: str
 
     @abstractmethod
     def _transaction(
@@ -581,6 +593,9 @@ class SQLStore(ABC):
         count = 0
         with self._transaction(write=True) as db:
             db.execute("DELETE FROM entries WHERE expires<=?", (now.timestamp(),))
+            db.execute(
+                "DELETE FROM amenity_records WHERE expires<=?", (now.timestamp(),)
+            )
             db.execute("""DELETE FROM feeds WHERE state='complete' AND ttl IS NOT NULL
                 AND NOT EXISTS(SELECT 1 FROM declared_clocks WHERE name=feeds.name)
                 AND NOT EXISTS(SELECT 1 FROM entries WHERE feed=feeds.name)""")
@@ -623,6 +638,7 @@ class SQLStore(ABC):
             (deadline,) = db.execute("""SELECT MIN(due) FROM (
                 SELECT MIN(deadline) AS due FROM feeds WHERE deadline IS NOT NULL
                 UNION ALL SELECT MIN(expires) FROM entries WHERE expires IS NOT NULL
+                UNION ALL SELECT MIN(expires) FROM amenity_records WHERE expires IS NOT NULL
             ) AS deadlines""").fetchone()
         return count, datetime.fromtimestamp(
             deadline, UTC
@@ -1117,11 +1133,15 @@ class SQLStore(ABC):
 class SQLiteStore(SQLiteFile, SQLStore):
     """A single running server with concurrent transactional readers and writers."""
 
+    _field_equals = "json_extract(body,'$.'||?) IS json_extract(?,'$')"
     _head_query = "SELECT seq FROM sqlite_sequence WHERE name='entries'"
     _schema = """
         CREATE TABLE IF NOT EXISTS broker (id INTEGER PRIMARY KEY CHECK(id=1), epoch TEXT NOT NULL);
         INSERT OR IGNORE INTO broker VALUES(1, lower(hex(randomblob(12))));
-    """ + _SCHEMA.format(sequence="INTEGER PRIMARY KEY AUTOINCREMENT")
+    """ + _SCHEMA.format(
+        sequence="INTEGER PRIMARY KEY AUTOINCREMENT",
+        record_sequence="INTEGER PRIMARY KEY AUTOINCREMENT",
+    )
 
     def __init__(self, path: str | Path, *, existing: bool = False):
         if existing:

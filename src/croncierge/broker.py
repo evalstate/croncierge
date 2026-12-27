@@ -20,6 +20,7 @@ from ._location import DagsterDeployment
 from ._polls import watch_polls
 from ._producers import WORKER_REQUIRED
 from ._registrations import Registration
+from .amenities import Amenity, run_timers
 from .definitions import BUILTINS, PUBLIC_TYPES, Definition, FeedType, Producer
 from .events import FeedEvent, FeedEvents, event_schema, producer_event
 from .feeds import Feed, FeedCheck, MCPFeed, ProjectionError, failure
@@ -96,6 +97,8 @@ class Broker:
             self.models[item.name] = item.config_model
             self.custom[item.name] = item
         self.installed: dict[str, Producer] = {}
+        self.amenities: dict[str, Amenity] = {}
+        self.loop: asyncio.AbstractEventLoop | None = None
         self.log = BrokerLog(
             store, can_publish=self.can_publish, on_append=self.published
         )
@@ -140,7 +143,7 @@ class Broker:
             assert public is not None
             source, seconds = public
             return source.producer(name=definition.name, seconds=seconds)
-        if definition.type in ("channel", "clock", "aggregate"):
+        if definition.type in ("channel", "clock", "aggregate", *self.amenities):
             return None
         factory = self.custom.get(definition.type)
         if factory is None:
@@ -169,6 +172,8 @@ class Broker:
     def available(self, feed: Definition) -> bool:
         if feed.type == "installed":
             return feed.name in self.installed
+        if feed.type in self.amenities:
+            return True
         return feed.type in self.models and self.load_error(feed) is None
 
     def can_publish(self, feed: Definition) -> bool:
@@ -191,6 +196,11 @@ class Broker:
         self.notify()
         self.timer.changed.set()
 
+    def committed(self) -> None:
+        """An amenity saved something, from any thread."""
+        if self.loop is not None:
+            self.loop.call_soon_threadsafe(self.published)
+
     def _polled(self) -> None:
         """A worker's batch can also be the last one from its feed."""
         self.published()
@@ -202,6 +212,9 @@ class Broker:
             self.notify()
             # A feed can have reached its end time.
             self.sources_changed.set()
+        if isinstance(self.store, SQLStore):
+            timer = await asyncio.to_thread(run_timers, self.store, self.amenities)
+            deadline = min((d for d in (deadline, timer) if d), default=None)
         return deadline
 
     @asynccontextmanager
@@ -217,6 +230,7 @@ class Broker:
             await asyncio.to_thread(self.store.install, [])
             self.sources_changed.set()
             self.running, self.stopped = True, False
+            self.loop = asyncio.get_running_loop()
             try:
                 async with (
                     self.timer.lifespan(server),
@@ -248,6 +262,7 @@ class Broker:
                             sync.cancel()
             finally:
                 self.running, self.stopped = False, True
+                self.loop = None
                 self.checks.clear()
                 self.registrations.clear()
 
@@ -271,6 +286,7 @@ class Broker:
                     if not f.paused
                     and not f.completed_at
                     and f.type not in {"clock", "channel", "aggregate"}
+                    and f.type not in self.amenities
                     and self.available(f)
                 }
                 for name, (old, task) in list(running.items()):

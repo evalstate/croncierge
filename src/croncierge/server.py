@@ -15,11 +15,13 @@ from fastmcp.server.auth import AuthProvider
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
 from ._ai import installed as installed_ai
+from ._builtin import AMENITIES
 from ._location import DagsterDeployment
 from ._producers import WORKER_REQUIRED, declarations
 from ._registrations import Registration
 from ._scheduling import CREATE_HELP, EVENT, INSTRUCTIONS, install_tools
 from .ai_feeds import ai_feed_type
+from .amenities import Amenity
 from .broker import Broker
 from .catalog import available_feeds, catalog_id, resolve_source
 from .definitions import (
@@ -33,10 +35,10 @@ from .definitions import (
 from .events import FEED_EVENT, event_schema
 from .feed_provider import FeedProvider
 from .feeds import Clock, Feed, FeedActions, FeedCheck, MCPFeed
-from .messages import EventId, Recipients, Text
+from .messages import EventId, Recipients, Sender, Text
 from .models import Context, Topic
 from .runtime import commit
-from .sqlite import SQLiteStore
+from .sqlite import SQLiteStore, SQLStore
 from .storage import Board, ChannelPage, History, Store, StoredEvent, ThreadPage
 from .webhooks import AllowedWebhooks
 
@@ -77,14 +79,6 @@ Status = Literal["active", "paused", "completed", "unavailable"]
 Attached = TypeVar("Attached", bound=Producer | Clock)
 Limit = Annotated[int, Field(ge=1, le=100)]
 
-Sender = Annotated[
-    Topic,
-    Field(
-        alias="from",
-        description="Your own name, so receivers know who wrote and can reply. "
-        "Use the same one every time and make it distinct, e.g. ci-fixer.",
-    ),
-]
 MessageContext = Annotated[
     Context | None,
     Field(description="JSON data to send along. Never include credentials."),
@@ -227,6 +221,10 @@ def _schemas(
         todo.extend(feeds[name] for name in source.sources if name in feeds)
         if _summary(broker, source).status == "unavailable":
             continue
+        if amenity := broker.amenities.get(source.type):
+            for kind, model in amenity.events.items():
+                schemas[kind] = model.model_json_schema(mode="serialization")
+            continue
         for kind, schema in event_schema(
             source,
             root if source is feed else broker.producer(source),
@@ -342,6 +340,7 @@ class Croncierge(FastMCP):
     Pass a database path for the default SQLite backend, or inject a Store.
     Python callers and MCP clients use the same methods. Run the server to
     activate clocks, upstream producers, streams and webhook delivery.
+    Built-in amenities are on. Name any you do not want in disable.
     """
 
     def __init__(
@@ -353,6 +352,8 @@ class Croncierge(FastMCP):
         webhooks: AllowedWebhooks | None = None,
         feeds: Sequence[Producer | Clock] = (),
         feed_types: Sequence[FeedType[Any]] = (),
+        amenities: Sequence[Amenity] = (),
+        disable: Sequence[str] = (),
         catalog: bool = True,
         scheduler: Literal["local", "embedded", "dagster"]
         | DagsterDeployment = "embedded",
@@ -416,6 +417,17 @@ class Croncierge(FastMCP):
             auth=auth,
         )
         self.add_extension(self._broker.events)
+        if unknown := set(disable) - AMENITIES.keys():
+            raise ValueError(
+                f"Unknown amenity {min(unknown)!r}. "
+                f"You can turn off: {', '.join(sorted(AMENITIES))}."
+            )
+        if isinstance(store, SQLStore):
+            for name, build in AMENITIES.items():
+                if name not in disable:
+                    self.add_amenity(build())
+        for amenity in amenities:
+            self.add_amenity(amenity)
         if feeds:
             self._attach(feeds)
         for method in (
@@ -438,6 +450,14 @@ class Croncierge(FastMCP):
                 annotations={"destructiveHint": False, "idempotentHint": False},
             )
         self.tool(self.update_feed)
+
+    def add_amenity(self, amenity: Amenity) -> Amenity:
+        """Offer an amenity's tools and events to agents, and run its timers."""
+        amenity._attach(self._broker)
+        self.add_provider(amenity)
+        if amenity.instructions:
+            self.instructions = f"{self.instructions}\n\n{amenity.instructions}"
+        return amenity
 
     def add_feed(self, feed: Attached) -> Attached:
         """Attach a feed and return that same instance, ready for use."""
