@@ -19,7 +19,7 @@ If you already know the page, a [decision feed](/catalog/decisions) is cheaper. 
 | Tell me about any new hurricane that threatens land, and when its forecast changes significantly. | At the end of the season |
 | Find new tutorials about FastMCP. Skip anything published before this feed’s last check. | When you turn it off |
 
-Say what counts as worth reporting. The agent sees only the task, so include any place, date, or name it needs.
+Say what counts as worth reporting. The agent sees only the task and its `context`, so include any place, date, or name it needs.
 
 <Accordion title="MCP request and subscription">
   [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the feed. An agent can report something on its first check.
@@ -34,9 +34,10 @@ Say what counts as worth reporting. The agent sees only the task, so include any
   {
     "name": "pycon-cfp",
     "task": "Tell me when PyCon US opens its next call for proposals. Include the deadline.",
+    "model": "anthropic:claude-sonnet-5-6",
     "every": "1d",
-    "stop_after_events": 1,
-    "until": "in 180d"
+    "stop_n": 1,
+    "stop_at": "in 180d"
   }
   ```
 
@@ -49,9 +50,9 @@ By default an agent feed runs until you pause or delete it. Set any of these to 
 
 | Setting | The feed ends |
 | --- | --- |
-| `stop_after_events` | After this many findings. Use `1` to hear about something once. |
+| `stop_n` | After this many findings. Use `1` to hear about something once. |
+| `stop_at` | At this time, given as a delay such as `in 30d` or an ISO time with a UTC offset. The ending notice arrives with the next check. |
 | `stop_when` | When the agent finds evidence for a condition you describe, such as “The call for proposals has closed.” |
-| `until` | After a time, given as a delay such as `in 30d` or an ISO time with a UTC offset. The ending notice arrives with the next check. |
 
 The last event is `agent.finished`. It carries the final finding, so you get one callback for the news and the ending. Its `reason` is `count`, `condition`, or `expired`. The feed’s status becomes `completed`, and it disappears when its last event expires. An [inbox](/inboxes) stays until you delete it.
 
@@ -63,48 +64,51 @@ Croncierge saves the time of the last successful check and the 30 most recent fi
 
 The agent decides whether a finding is new. It can still repeat itself in different words or miss something. If you need every item exactly once, use a feed that reads the source directly.
 
+## Choose a model
+
+Each feed names its own `model`, so a cheap model can check the weather while a stronger one reads release notes. These settings go to [Dagster AI’s](https://pypi.org/project/dagster-ai/) `ai.prompt`.
+
+| Setting | What it does |
+| --- | --- |
+| `model` | The model for every check, as `provider:model`. Required. |
+| `web` | Lets the agent search the web and open pages. On by default. The model must support web search. |
+| `context` | Background data for the task, as text or JSON. |
+| `max_turns` | The most model turns in one check, up to 20. The default is 8. |
+| `agent_retries` | How many times the agent may correct an invalid answer. The default is 1. |
+
+You can change the model of a running feed with [`update_feed`](/reference/tools#update_feed), and the agent keeps its memory. Changing `context` clears it.
+
 ## Enable agent feeds
 
-Agent feeds are off by default because each check uses a paid model. Install the `ai` extra on Python 3.11 to 3.13, set your provider’s API key, and choose a model that supports web search.
+Install the `ai` extra on Python 3.11 to 3.13 and set the API key of each provider you want to use.
 
 ```bash
 export ANTHROPIC_API_KEY=...
-uv run --locked --python 3.12 --extra ai \
-  croncierge --agent-model anthropic:claude-sonnet-5-6
+uv run --locked --python 3.12 --extra ai croncierge
 ```
 
-Croncierge passes `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` to its workers to match the model. For another provider, name its key with `--feed-env`. If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), set `CRONCIERGE_AGENT_MODEL` and the key on the workers.
+Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--feed-env`. If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), install the `ai` extra and set the keys on the workers. To turn agent feeds off, leave out the extra or pass `--no-catalog`.
 
-Any client of the server can create agent feeds on your account, and a feed keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes or eight model turns, and searches are billed by your provider. Set a spending limit there.
+Any client of the server can create agent feeds on your account with any model your keys allow, and a feed keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes, and searches are billed by your provider. Set a spending limit there.
 
 If a check fails, [`get_feed`](/reference/tools#get_feed) shows the reason in `check.error`. The feed tries again at the next interval.
 
-<Accordion title="Give agents your own tools">
-  To let agents use something other than the web, bind the feed type in a [feed module](/feeds#load-a-feed-module). An agent can call these functions unattended for any client of the server, so offer ones that only read.
+<Accordion title="Limit the models">
+  To choose which models clients can use, or to set a default, bind the feed type in a [feed module](/feeds#load-a-feed-module).
 
-  ```python agent_tools.py
-  from pathlib import Path
-
+  ```python agent_policy.py
   from dagster_ai import AI
-  from dagster_ai.tools import WEB
 
   from croncierge.agents import agent_feed_type
 
-  NOTES = Path(__file__).with_name("notes.txt")
-
-
-  def read_notes() -> str:
-      """Read the team's notes."""
-      return NOTES.read_text(encoding="utf-8")
-
-
   ai = AI(
       generator="anthropic:claude-sonnet-5-6",
+      allowed_models=["anthropic:claude-sonnet-5-6", "anthropic:claude-haiku-5-5"],
       allow_external=True,
       timeout=180,
   )
-  feed_types = [agent_feed_type(ai, tools=[*WEB, read_notes], min_every="1h")]
+  feed_types = [agent_feed_type(ai, min_every="1h", max_turns=8)]
   ```
 
-  Load it with `--feed-module ./agent_tools.py --feed-env ANTHROPIC_API_KEY` in place of `--agent-model`.
+  Load it with `--feed-module ./agent_policy.py`. It replaces the built-in agent feed.
 </Accordion>

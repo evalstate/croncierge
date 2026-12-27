@@ -11,8 +11,9 @@ from pathlib import Path
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 
 from . import _listen
+from ._ai import PROVIDER_KEYS
+from ._ai import installed as installed_ai
 from ._location import DagsterDeployment
-from .agents import PROVIDER_KEYS
 from .catalog import available_feeds, get_feed, resolve_source
 from .postgres import PostgresStore
 from .server import Croncierge
@@ -163,14 +164,9 @@ def main() -> None:
         help="Allow uptime, json, articles and statuspage feeds on this exact public HTTPS origin. Repeat to allow more.",
     )
     parser.add_argument(
-        "--agent-model",
-        metavar="PROVIDER:MODEL",
-        help="Let clients schedule agents that search the web with this model. Needs croncierge[ai] and the provider's API key. Can incur charges.",
-    )
-    parser.add_argument(
         "--no-catalog",
         action="store_true",
-        help="Disable client-configured catalog feeds. Explicit --feed and --allow-feed-origin still work.",
+        help="Disable client-configured catalog feeds and agent feeds. Explicit --feed and --allow-feed-origin still work.",
     )
     parser.add_argument(
         "--scheduler",
@@ -221,12 +217,9 @@ def main() -> None:
             if key not in os.environ:
                 parser.error(f"Missing feed environment variable {key}.")
             dagster_env[key] = os.environ[key]
-        if args.agent_model:
-            key = PROVIDER_KEYS.get(args.agent_model.partition(":")[0])
-            if key and not os.environ.get(key):
-                parser.error(f"Set {key} to use --agent-model {args.agent_model}.")
-            if key:
-                dagster_env[key] = os.environ[key]
+        if installed_ai():
+            # Each AI feed names its own model, so workers need every key.
+            dagster_env |= {k: os.environ[k] for k in PROVIDER_KEYS if k in os.environ}
     else:
         if args.feed_env:
             parser.error("Configure feed credentials on the external Dagster workers.")
@@ -305,7 +298,6 @@ def main() -> None:
             feeds=feeds,
             feed_origins=args.allow_feed_origin or (),
             feed_module=args.feed_module,
-            agent_model=args.agent_model,
             catalog=not args.no_catalog,
             scheduler=scheduler,
             dagster_env=dagster_env or None,

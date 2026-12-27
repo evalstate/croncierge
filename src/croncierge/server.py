@@ -14,10 +14,12 @@ from fastmcp import FastMCP
 from fastmcp.server.auth import AuthProvider
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
+from ._ai import installed as installed_ai
 from ._location import DagsterDeployment
 from ._producers import WORKER_REQUIRED, declarations
 from ._registrations import Registration
 from ._scheduling import CREATE_HELP, EVENT, INSTRUCTIONS, install_tools
+from .agents import agent_feed_type
 from .broker import Broker
 from .catalog import available_feeds, catalog_id, resolve_source
 from .definitions import (
@@ -276,7 +278,6 @@ class Croncierge(FastMCP):
         | DagsterDeployment = "embedded",
         feed_module: str | Path | None = None,
         feed_origins: Sequence[str] = (),
-        agent_model: str | None = None,
         dagster_env: dict[str, str] | None = None,
     ) -> None:
         if webhooks is not None and auth is None:
@@ -300,15 +301,6 @@ class Croncierge(FastMCP):
                     **(dagster_env or {}),
                     "CRONCIERGE_FEED_ORIGINS": ",".join(feed_origins),
                 }
-        if agent_model:
-            from .agents import web_agent_feed_type
-
-            feed_types = (*feed_types, web_agent_feed_type(agent_model))
-            if scheduler == "embedded":
-                dagster_env = {
-                    **(dagster_env or {}),
-                    "CRONCIERGE_AGENT_MODEL": agent_model,
-                }
         if feed_module:
             feed_module = str(feed_module)
             if feed_module.endswith(".py"):
@@ -322,6 +314,9 @@ class Croncierge(FastMCP):
                     **(dagster_env or {}),
                     "CRONCIERGE_FEEDS_MODULE": feed_module,
                 }
+        # The ai extra opts in. A feed module can supply its own agent type.
+        if catalog and installed_ai() and "agent" not in {t.name for t in feed_types}:
+            feed_types = (*feed_types, agent_feed_type())
         self._broker = Broker(
             self,
             store,

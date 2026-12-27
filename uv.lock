@@ -596,7 +596,7 @@ dependencies = [
 
 [package.optional-dependencies]
 ai = [
-    { name = "dagster-ai", marker = "python_full_version < '3.14'" },
+    { name = "dagster-ai", extra = ["typesafe"], marker = "python_full_version < '3.14'" },
 ]
 postgres = [
     { name = "psycopg", extra = ["binary"] },
@@ -622,7 +622,7 @@ requires-dist = [
     { name = "cronsim", specifier = ">=2.9,<3" },
     { name = "cryptography", specifier = ">=46" },
     { name = "dagster", specifier = ">=1.13.33,<1.14" },
-    { name = "dagster-ai", marker = "python_full_version < '3.14' and extra == 'ai'", specifier = ">=0.1.0,<0.2" },
+    { name = "dagster-ai", extras = ["typesafe"], marker = "python_full_version < '3.14' and extra == 'ai'", specifier = ">=0.1.0,<0.2" },
     { name = "fastmcp", extras = ["events"], specifier = "==4.2.11" },
     { name = "httpx2", specifier = ">=2.18,<3" },
     { name = "packaging", specifier = ">=24.2" },
@@ -795,6 +795,12 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e9/dd/25c74c8df0aad1107459e2b897640df9424cf9b8dd659c053ff64f93beee/dagster_ai-0.1.0.tar.gz", hash = "sha256:a7da71c8bb87973efcb9b0cb5dfcaa7470bdb5323a9a960fe805e34c5c30eff6", size = 82337, upload-time = "2026-12-27T00:10:07.879Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/16/0c/540770fb0915c04f817228ef192975d575f07d6ab89adb91b574f2d61f3b/dagster_ai-0.1.0-py3-none-any.whl", hash = "sha256:d51356aaaa89a6d52191c8e7800e6a8f2bc97117b3d1f35c865ac9b21c94c220", size = 104211, upload-time = "2026-12-27T00:10:06.359Z" },
+]
+
+[package.optional-dependencies]
+typesafe = [
+    { name = "pydantic-ai-slim", extra = ["typesafe"] },
+    { name = "typesafe-sdk" },
 ]
 
 [[package]]
@@ -1947,6 +1953,9 @@ openai = [
     { name = "openai" },
     { name = "tiktoken" },
 ]
+typesafe = [
+    { name = "typesafe-sdk" },
+]
 
 [[package]]
 name = "pydantic-core"
@@ -2810,6 +2819,15 @@ wheels = [
 ]
 
 [[package]]
+name = "tenacity"
+version = "9.2.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/82/9e/497c1c8ebe5a5b5d1d4a7511aea22c0bb1a97e3170d98abdef0e1b34265a/tenacity-9.2.1.tar.gz", hash = "sha256:a606b5c808d0cded4a359d5b9932d867ff2a6a6b64d37350260fd01bbdf83839", size = 58261, upload-time = "2026-10-07T12:13:01.633Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d6/26/1ff2b0721ac66a3ec5b1402b333110b352ab0a8724052ac279a7b82d40c4/tenacity-9.2.1-py3-none-any.whl", hash = "sha256:9e56f17539296baab7beabb08b92f6ee3d7be92d8be72d763360677c2ad6580e", size = 32310, upload-time = "2026-10-07T12:13:00.102Z" },
+]
+
+[[package]]
 name = "tiktoken"
 version = "0.14.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3017,6 +3035,25 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/d3/a2/215f2950787a82a5c1a13375f61c9c4b5d3dd4a8c2124c04ac2980d7a9de/ty-1.5.0-py3-none-win32.whl", hash = "sha256:49084437b4a0c782b30ea1b4e31083f23d7719ef9ca078720e8e004bfc444286", size = 14692096, upload-time = "2026-12-17T10:20:24.366Z" },
     { url = "https://files.pythonhosted.org/packages/b2/96/e425c6d203dca6ea6a086a9773f48468221743c4fc08618c83adc0631710/ty-1.5.0-py3-none-win_amd64.whl", hash = "sha256:17498058539ef9ba5fc90259ac0e5837f31e98812ffb7c380316aa59ccdab72a", size = 15916920, upload-time = "2026-12-17T10:20:26.491Z" },
     { url = "https://files.pythonhosted.org/packages/34/c5/c41e424e5727b3406ea243d7d0a29e1bd48a5dc017897bf2842311b95b45/ty-1.5.0-py3-none-win_arm64.whl", hash = "sha256:f0d81d10f852c4c4436846d66de67469e1694713dc815d3219bdda69bc226c58", size = 14900433, upload-time = "2026-12-17T10:20:28.855Z" },
+]
+
+[[package]]
+name = "typesafe-sdk"
+version = "0.7.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "httpx2" },
+    { name = "packaging" },
+    { name = "pydantic" },
+    { name = "pydantic-core" },
+    { name = "tenacity" },
+    { name = "truststore", marker = "sys_platform != 'emscripten'" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c0/79/a97acbe27941c8d07c69d3e86bc23621bc48f417d40d78d32efc0d61394e/typesafe_sdk-0.7.6.tar.gz", hash = "sha256:f2d9757bee46f7435c405ecb5763344b14daecd5043f176eac291a8b5ca33609", size = 34224, upload-time = "2026-11-25T10:50:27.02Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7b/db/0aacea030d67eaa83fc7bf2ade814377794f7901c831677b651587d56014/typesafe_sdk-0.7.6-py3-none-any.whl", hash = "sha256:a558ed92367a1ff6bac9c69e072e845f730515cbd604e383da879b5b4a16371b", size = 50000, upload-time = "2026-11-25T10:50:25.853Z" },
 ]
 
 [[package]]

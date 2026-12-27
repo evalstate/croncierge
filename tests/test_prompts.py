@@ -14,17 +14,17 @@ PAGES = {"status": "https://status.example.com/", "news": "https://example.com/n
 QUESTION = "Is there an ongoing incident?"
 
 
-def test_prompt_configuration_is_question_only():
-    assert PromptConfig(question=QUESTION).every == "1h"
+def test_prompt_configuration_takes_a_question_and_model():
+    assert PromptConfig(question=QUESTION, model="local").every == "1h"
     for bad in (
         {"url": PAGES["status"]},
-        {"model": "other"},
+        {"model": " "},
         {"tools": []},
         {"every": "5s"},
         {"question": " "},
     ):
         with pytest.raises(ValueError):
-            PromptConfig.model_validate({"question": QUESTION} | bad)
+            PromptConfig.model_validate({"question": QUESTION, "model": "local"} | bad)
 
 
 @pytest.fixture
@@ -87,7 +87,7 @@ def answer(value="yes", page="status", quote="Incident open."):
 def build(local, **settings):
     ai = local(generator="local", allow_external=True, **settings)
     factory = prompt_feed_type(ai, pages=PAGES)
-    feed = factory.build(PromptConfig(question=QUESTION))
+    feed = factory.build(factory.config_model.model_validate({"question": QUESTION}))
     assert isinstance(feed, Feed)
     return feed
 
@@ -179,7 +179,6 @@ async def test_mcp_discovery_and_operator_policy(tmp_path, monkeypatch, local):
     model, turns, fetched, _, _ = local
     monkeypatch.setenv("OPENAI_API_KEY", "ignore-this")
     for bad in (
-        {},
         {"generator": "local"},
         {"generator": "local", "fallbacks": {"local": "remote"}},
         {"generator": "local", "timeout": 31},
@@ -214,7 +213,7 @@ async def test_mcp_discovery_and_operator_policy(tmp_path, monkeypatch, local):
         assert set(prompt.input_schema["required"]) == {"name", "question"}
         assert all(
             value not in str(prompt)
-            for value in ("separate", "https://", "ignore-this", "local")
+            for value in ("separate", "https://", "ignore-this")
         )
         second = next(
             item for item in await other.list_feed_types() if item.type == "prompt"
@@ -226,7 +225,11 @@ async def test_mcp_discovery_and_operator_policy(tmp_path, monkeypatch, local):
         )
         receipt = result.structured_content
         assert set(receipt["events"]) == {"prompt.matched", "prompt.cleared"}
-        assert receipt["config"] == {"question": QUESTION, "every": "1h"}
+        assert receipt["config"] == {
+            "question": QUESTION,
+            "model": "local",
+            "every": "1h",
+        }
         assert "ignore-this" not in str(receipt)
     assert not turns and not fetched
 
