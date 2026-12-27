@@ -29,7 +29,7 @@ Pass the feed’s settings alongside its `name`. For example, `when` goes direct
 - `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A duplicate name fails.
 - `retention` defaults to `24h`. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
 - Set `inbox` to `true` and omit `retention` to keep entries until you delete them or the feed.
-- `stop_after_events` and `until` [give a feed an ending](/catalog#stop-a-feed-automatically). Feeds that check a source accept them. Topics and aggregates run until you delete them, and a clock has its own [`until`](/schedules#fixed-intervals).
+- `stop_n` and `stop_at` [give a feed an ending](/catalog#stop-a-feed-automatically). Feeds that check a source accept them. Topics and aggregates run until you delete them, and a clock has its own [`until`](/schedules#fixed-intervals).
 - Set `preview` to `true` to validate the request without saving or starting the feed.
 
 A short timer or a condition that already matches can produce an event right away. [Subscribe to the name first](/subscriptions#catch-the-first-alert) to catch the first alert.
@@ -197,7 +197,7 @@ Pause a feed. Send `paused: false` to resume it.
 
 - To change feed settings, put only the fields you want to change in `config`. For example, `{"name":"review","config":{"when":"in 5m"}}` moves the reminder to five minutes from now. Changing a clock’s timing rule recalculates its deadlines. Replacing an aggregate’s `sources` affects future arrivals. Changing the interval of a built-in feed preserves its checkpoint. [Custom feed types](/feeds#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
 - `snooze_until` delays the next clock firing to a future time or delay and resumes a paused clock. It must fall at or after the next deadline and within any end time.
-- `stop_after_events` and `until` change [when a feed ends](/catalog#stop-a-feed-automatically). The count includes every event since you created the feed. For a clock or an [agent feed](/catalog/agent#turn-itself-off), put them inside `config`.
+- `stop_n` and `stop_at` change [when a feed ends](/catalog#stop-a-feed-automatically). The count includes every event since you created the feed. For a clock or an [agent feed](/catalog/agent#turn-itself-off), put them inside `config`.
 - `retention` changes the expiry of future entries on a regular feed. Inbox mode is fixed at creation.
 
 ## delete_feed

@@ -74,8 +74,8 @@ def _save(db: Transaction, feed: Definition, *, new: bool = False) -> None:
         feed.clock.next_at.timestamp() if feed.clock and not feed.paused else None
     )
     # An end time is absolute, so it also ends a paused feed.
-    if feed.until and not feed.completed_at:
-        deadline = feed.until.timestamp()
+    if feed.stop_at and not feed.completed_at:
+        deadline = feed.stop_at.timestamp()
     ttl = feed.lifetime.total_seconds() if feed.lifetime else None
     state = "complete" if feed.completed_at else "paused" if feed.paused else "active"
     # Keep the original unique key at the default interval, including for
@@ -420,7 +420,7 @@ class SQLStore(ABC):
             for name, identity, body in rows:
                 try:
                     feed = _parse(name, identity, body)
-                    if feed.until:
+                    if feed.stop_at:
                         _save(db, feed.model_copy(update={"completed_at": now}))
                         count += 1
                         continue
@@ -617,7 +617,7 @@ class SQLStore(ABC):
                 or row[2] != "active"
                 or row[1] != previous
                 or _parse(definition.name, definition.id, row[0]) != definition
-                or (definition.until and definition.until <= now)
+                or (definition.stop_at and definition.stop_at <= now)
             ):
                 return False
             if poll_retry_after is not None:
@@ -646,7 +646,7 @@ class SQLStore(ABC):
             # Different sources may reuse the same upstream item ID after a
             # configuration change. Pause/resume must preserve the namespace.
             namespace = json.dumps(definition.checkpoint_config, sort_keys=True)
-            limit = definition.stop_after_events
+            limit = definition.stop_n
             sent = 0
             if items:
                 count = db.execute(

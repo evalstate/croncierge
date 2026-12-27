@@ -53,11 +53,11 @@ class _Options(BaseModel):
 
 
 class _StopOptions(_Options):
-    stop_after_events: EventCount | None = Field(
+    stop_n: EventCount | None = Field(
         None,
         description="Turn the feed off after this many events. Use 1 to hear about something once.",
     )
-    until: str | None = Field(
+    stop_at: str | None = Field(
         None,
         description="Turn the feed off at this time, as a delay such as 'in 30d' or an ISO time with a UTC offset.",
     )

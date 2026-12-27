@@ -239,10 +239,10 @@ def _settings(models: ConfigModels, kind: str, config: dict[str, Any]) -> BaseMo
 UNSTOPPABLE = frozenset({"topic", "clock", "aggregate"})
 
 
-def _end(until: str | None, now: datetime) -> datetime | None:
-    if until is None:
+def _end(stop_at: str | None, now: datetime) -> datetime | None:
+    if stop_at is None:
         return None
-    end = instant(until, None, now=now)
+    end = instant(stop_at, None, now=now)
     if end <= now:
         raise ValueError("Choose an end time in the future.")
     return end
@@ -266,10 +266,10 @@ class Definition(BaseModel):
     retention: Retention | None = DEFAULT_RETENTION
     paused: bool = False
     # Clocks end by their own rule. Omit unset stops so older bodies stay the same.
-    stop_after_events: EventCount | None = Field(
+    stop_n: EventCount | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    until: AwareDatetime | None = Field(
+    stop_at: AwareDatetime | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     clock: Schedule | None = None
@@ -288,9 +288,9 @@ class Definition(BaseModel):
                 raise ValueError("Inconsistent clock state.")
         elif self.clock:
             raise ValueError("Only clock feeds have a deadline.")
-        if self.type in UNSTOPPABLE and (self.stop_after_events or self.until):
+        if self.type in UNSTOPPABLE and (self.stop_n or self.stop_at):
             raise ValueError(f"A {self.type} feed does not take stop conditions.")
-        for stop in ("stop_after_events", "until"):
+        for stop in ("stop_n", "stop_at"):
             if getattr(self, stop) and stop in self.config:
                 raise ValueError(f"Set {stop} inside config for this type of feed.")
         if self.type == "aggregate" and self.name in self.sources:
@@ -363,8 +363,8 @@ class Definition(BaseModel):
         publishable: bool | None = None,
         cadence_field: str | tuple[str, ...] | None = None,
         retention: str | None = None,
-        stop_after_events: int | None = None,
-        until: str | None = None,
+        stop_n: int | None = None,
+        stop_at: str | None = None,
         now: datetime,
         models: ConfigModels = BUILTINS,
     ) -> Definition:
@@ -380,8 +380,8 @@ class Definition(BaseModel):
             inbox=inbox,
             publishable=type == "topic" if publishable is None else publishable,
             clock=clock,
-            stop_after_events=stop_after_events,
-            until=_end(until, now),
+            stop_n=stop_n,
+            stop_at=_end(stop_at, now),
             retention=retention
             if inbox or retention is not None
             else DEFAULT_RETENTION,
@@ -394,16 +394,15 @@ class Definition(BaseModel):
         paused: bool | None = None,
         snooze_until: str | None = None,
         retention: str | None = None,
-        stop_after_events: int | None = None,
-        until: str | None = None,
+        stop_n: int | None = None,
+        stop_at: str | None = None,
         now: datetime,
         models: ConfigModels = BUILTINS,
     ) -> Definition:
-        stops = (stop_after_events, until)
+        stops = (stop_n, stop_at)
         if all(v is None for v in (config, paused, snooze_until, retention, *stops)):
             raise ValueError(
-                "Supply config, paused, snooze_until, retention, "
-                "stop_after_events or until."
+                "Supply config, paused, snooze_until, retention, stop_n or stop_at."
             )
         if self.completed_at:
             raise ValueError("This feed has completed. Create a new feed.")
@@ -417,10 +416,10 @@ class Definition(BaseModel):
         changes: dict[str, Any] = {"revision": self.revision + 1}
         if retention is not None:
             changes["retention"] = retention
-        if stop_after_events is not None:
-            changes["stop_after_events"] = stop_after_events
-        if until is not None:
-            changes["until"] = _end(until, now)
+        if stop_n is not None:
+            changes["stop_n"] = stop_n
+        if stop_at is not None:
+            changes["stop_at"] = _end(stop_at, now)
         if paused is not None:
             changes["paused"] = paused
         clock = self.clock

@@ -48,7 +48,7 @@ class Watches:
                 continue
             properties = schema.get("properties", {})
             # The form leaves out the optional stops. Older servers lack them.
-            if set(properties) - {"stop_after_events", "until"} != {
+            if set(properties) - {"stop_n", "stop_at"} != {
                 *targets,
                 "every",
                 "name",

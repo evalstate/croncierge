@@ -256,11 +256,9 @@ feed_types = [FeedType("observation", Options, lambda config: Observation(config
 def test_feeds_stop_after_a_count_or_at_a_time(dsn):
     store = PostgresStore(dsn)
     config = {"package": "fastmcp"}
-    once = Definition.create(
-        "once", type="pypi", config=config, stop_after_events=1, now=NOW
-    )
+    once = Definition.create("once", type="pypi", config=config, stop_n=1, now=NOW)
     month = Definition.create(
-        "month", type="npm", config=config, until="in 30d", now=NOW
+        "month", type="npm", config=config, stop_at="in 30d", now=NOW
     )
     store.create(once)
     store.create(month)

@@ -124,8 +124,8 @@ class FeedActions:
         paused: bool | None = None,
         snooze_until: str | None = None,
         retention: str | None = None,
-        stop_after_events: int | None = None,
-        until: str | None = None,
+        stop_n: int | None = None,
+        stop_at: str | None = None,
     ) -> FeedDetails:
         server = self._server
         broker = server._broker
@@ -139,8 +139,8 @@ class FeedActions:
             paused=paused,
             snooze_until=snooze_until,
             retention=retention,
-            stop_after_events=stop_after_events,
-            until=until,
+            stop_n=stop_n,
+            stop_at=stop_at,
             now=now,
         )
         result = await server._describe(updated, now)

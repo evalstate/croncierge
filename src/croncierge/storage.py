@@ -51,7 +51,7 @@ class Store(Protocol):
     def list_feeds(self) -> list[Definition]: ...
     def delete(self, name: str, *, expected_id: str | None = None) -> bool: ...
     def tick(self, now: datetime) -> tuple[int, datetime | None]:
-        """Fire due clocks and complete feeds that have reached until."""
+        """Fire due clocks and complete feeds that have reached stop_at."""
         ...
 
     def publish(
@@ -91,7 +91,7 @@ class Store(Protocol):
     ) -> bool:
         """Append a batch and advance its upstream checkpoint together. False if stale.
         With done, also mark the feed completed at now. Complete it as well once it
-        has sent stop_after_events events, and drop the rest of that batch."""
+        has sent stop_n events, and drop the rest of that batch."""
         ...
 
     def head(self) -> str: ...
