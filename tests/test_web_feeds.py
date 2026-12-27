@@ -14,7 +14,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import ssrf
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 
-from croncierge import FEED_EVENT, Feed, create_server
+from croncierge import FEED_EVENT, Feed, FeedError, create_server
 from croncierge.cli import main
 from croncierge.web_feeds import web_feed_types
 
@@ -656,3 +656,129 @@ async def test_article_cursor_survives_restart_and_every_edit(tmp_path, upstream
             if i:
                 assert history.events[0].data.type == "article.published"
                 assert history.events[0].data.payload["url"] == ORIGIN + "/new"
+
+
+BLOG = ORIGIN + "/blog"
+
+
+def listing(*posts, extra=""):
+    cards = "".join(
+        f'<a href="/blog/{p}?ref=list"><h2>{p}</h2><p>read</p></a>' for p in posts
+    )
+    return (
+        f'<nav><a href="/about">About</a><a href="/blog/">Blog</a></nav>{cards}{extra}'
+    )
+
+
+@pytest.fixture
+def decider():
+    dagster_ai = pytest.importorskip("dagster_ai")
+    asked = []
+
+    class Offline(dagster_ai.DecisionAdapter):
+        def invoke(self, request):
+            text = request.state["text"]
+            asked.append(text)
+            if "broken-model" in text:
+                raise RuntimeError("secret")
+            value = 0.5 if "unsure" in text else 0.99 if "fastmcp" in text else 0.01
+            return dagster_ai.Reply(key=request.key, value=value, tokens=0)
+
+    class Local(dagster_ai.AI):
+        def adapters(self):
+            return {"fixture": Offline(revision="fixture-v1", estimated_cost=0)}
+
+    ai = Local(
+        models=[],
+        decision_model="fixture",
+        allowed_models=["fixture"],
+        allow_external=False,
+    )
+    return ai, asked
+
+
+async def test_decision_reports_each_new_link_once(upstream, decider):
+    ai, asked = decider
+    feed = check("decision", ai=ai, url=BLOG, links="/blog/")
+    offsite = '<a href="https://other.example.com/blog/x">Elsewhere</a>'
+    upstream.extend(
+        [
+            listing("one"),
+            listing("two", "one", extra=offsite),
+            listing("one", "two"),
+            listing("two"),
+            listing("two", "one"),
+        ]
+    )
+    first = await feed.read(None)
+    assert not first.events
+    second = await feed.read(first.cursor)
+    [found] = second.events.values()
+    assert found.model_dump() == {"url": BLOG + "/two", "title": "two read"}
+    assert await feed.read(second.cursor) is None
+    # A post that drops off the page and comes back is still old news.
+    gone = await feed.read(second.cursor)
+    assert gone is None or not gone.events
+    back = await feed.read((gone or second).cursor)
+    assert back is None or not back.events
+    assert not asked
+
+
+async def test_decision_asks_only_about_new_links(upstream, decider):
+    ai, asked = decider
+    settings = {"url": BLOG, "links": "/blog/", "question": "Is it about FastMCP?"}
+    feed = check("decision", ai=ai, **settings)
+    upstream.append(listing("fastmcp-old"))
+    first = await feed.read(None)
+    assert not first.events and not asked
+
+    upstream.extend([listing("a", "fastmcp-old"), "<p>All about fastmcp</p>"])
+    second = await feed.read(first.cursor)
+    assert [e.url for e in second.events.values()] == [BLOG + "/a"]
+
+    # A dead link is judged by its title, and "no" or "unsure" is remembered.
+    upstream.extend([listing("a", "other"), 404])
+    third = await check("decision", ai=ai, **settings).read(second.cursor)
+    assert not third.events
+    upstream.append(listing("other", "a"))
+    count = len(asked)
+    assert (await feed.read(third.cursor)) is None or len(asked) == count
+
+
+def test_links_alone_need_no_model():
+    pytest.importorskip("dagster_ai")
+    feed = check("decision", url=BLOG, links="/blog/")
+    assert feed.timeout == 60
+    with pytest.raises(ValueError, match="Name the decision model"):
+        check("decision", url=BLOG, links="/blog/", question="FastMCP?")
+
+
+async def test_decision_links_keep_their_place_after_a_failure(upstream, decider):
+    ai, _ = decider
+    feed = check("decision", ai=ai, url=BLOG, links="/blog/", question="FastMCP?")
+    upstream.append(listing("one"))
+    first = await feed.read(None)
+    upstream.extend([listing("one", "two"), "broken-model"])
+    with pytest.raises(FeedError, match="decision model failed") as error:
+        await feed.read(first.cursor)
+    assert "secret" not in str(error.value)
+    upstream.extend([listing("one", "two"), "fastmcp"])
+    assert len((await feed.read(first.cursor)).events) == 1
+
+    # New links beyond the limit wait for the next check.
+    names = [f"fastmcp-{i}" for i in range(7)]
+    upstream.extend([listing("one", *names), *["text"] * 5])
+    some = await feed.read(first.cursor)
+    upstream.extend([listing("one", *names), *["text"] * 2])
+    rest = await feed.read(some.cursor)
+    assert (len(some.events), len(rest.events)) == (5, 2)
+
+    upstream.append("<div id=app></div>")
+    with pytest.raises(FeedError, match="JavaScript"):
+        await feed.read(rest.cursor)
+
+
+def test_decision_needs_a_question_or_links(decider):
+    ai, _ = decider
+    with pytest.raises(ValueError, match="question, links or both"):
+        check("decision", ai=ai)

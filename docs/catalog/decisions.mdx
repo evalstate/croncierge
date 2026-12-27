@@ -43,6 +43,41 @@ If the model finds an active incident on the first check, you’ll get an alert 
   Croncierge skips inference when the extracted text, question, instructions, model name, and threshold are unchanged since the last decision, even if that decision was uncertain. A failed model call retries on a later check.
 </Accordion>
 
+## Follow new posts
+
+<Prompt description="FastMCP on the Prefect blog">
+Use Croncierge’s decision feed to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
+</Prompt>
+
+With `links`, the feed remembers which links it has seen on the page. The first check records the existing posts quietly. After that, Croncierge opens each new post once, asks the decision model your question, and tells you about the ones that answer “yes.” A check with no new posts makes no model calls. Leave out the question and model to hear about every new link.
+
+If the site publishes an RSS feed or sitemap and you want every post, an [article feed](/catalog/articles) does that without a model.
+
+<Accordion title="MCP request and subscription">
+  Subscribe to the feed by name.
+
+  ```json feed.event
+  {"feeds": ["prefect-fastmcp"]}
+  ```
+
+  Then call [`create_decision_feed`](/reference/tools#more-feed-tools) with the path that posts have in common.
+
+  ```json create_decision_feed
+  {
+    "name": "prefect-fastmcp",
+    "url": "https://www.prefect.io/blog",
+    "links": "/blog/",
+    "question": "Is this post about FastMCP?",
+    "model": "typesafe:jev-latest",
+    "every": "1h"
+  }
+  ```
+
+  Each matching post sends one `decision.found` with its `url` and link text in `title`. A “no” or an uncertain answer is final for that post. If a post can’t be opened, the model judges its title.
+
+  The operator must approve the page’s origin. Croncierge follows links on the same origin only, ignores query strings, and reads no page that needs JavaScript. It asks about up to five new posts per check and leaves the rest for the next one. If the model fails, the same posts are tried again.
+</Accordion>
+
 ## Ask about approved pages
 
 <Prompt description="Publishing with provenance">
@@ -87,7 +122,7 @@ uv run --locked --python 3.12 \
   croncierge --allow-feed-origin https://status.npmjs.org
 ```
 
-Each feed names its own `model`. It must be a dedicated decision model, such as `typesafe:jev-latest`. Croncierge sends it the question and the extracted page text. Any client of this server can start checks on your account.
+A feed with a question names its own `model`. You can change it later without losing what the feed has seen. It must be a dedicated decision model, such as `typesafe:jev-latest`. Croncierge sends it the question and the extracted page text. Any client of this server can start checks on your account.
 
 Two more settings go to Dagster AI’s `ai.decide`. Use `instructions` to explain what counts as a yes. Raise or lower `threshold`, from 0.5 to 1, to set how sure the model must be. The default is 0.9, and anything less is uncertain.
 
