@@ -183,7 +183,7 @@ def main() -> None:
     parser.add_argument(
         "--no-catalog",
         action="store_true",
-        help="Disable client-configured catalog feeds and AI feeds. Explicit --feed and --allow-feed-origin still work.",
+        help="The same as --disable feeds. Explicit --feed and --allow-feed-origin still work.",
     )
     parser.add_argument(
         "--scheduler",

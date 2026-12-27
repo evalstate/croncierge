@@ -118,6 +118,7 @@ async def test_demo_connects_independent_processes_and_verifies_saved_event(
         "feed": schedule["name"],
         "type": "clock.fired",
         "payload": {
+            "clock": schedule["name"],
             "note": note,
             "context": request["context"],
             "scheduled_for": schedule["next_at"],

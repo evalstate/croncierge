@@ -14,6 +14,7 @@ from croncierge import FEED_EVENT
 
 # What a server advertises with every built-in amenity on.
 EVENT_NAMES = [
+    "clock.fired",
     FEED_EVENT,
     "message.published",
     "task.available",

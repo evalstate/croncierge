@@ -22,9 +22,17 @@ Threads = Annotated[list[EventId], Field(min_length=1, max_length=100)]
 
 
 class ClockFired(BaseModel):
+    """A clock reached a time it was set for."""
+
+    # Absent from events saved before clocks had their own event type.
+    clock: Topic | None = Field(default=None, exclude_if=lambda value: value is None)
     scheduled_for: AwareDatetime
     note: Note
     context: Context
+
+    def for_subscription(self, clock: Topic | None = None) -> ClockFired | None:
+        """Select one clock by name, or leave it out for all of them."""
+        return self if clock in (None, self.clock) else None
 
 
 class Addressed(BaseModel):

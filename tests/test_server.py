@@ -61,6 +61,7 @@ async def test_transport_filters_and_live_start(tmp_path):
             "feed": "green",
             "type": "clock.fired",
             "payload": {
+                "clock": "green",
                 "scheduled_for": created.structured_content["next_at"],
                 "note": "",
                 "context": {},

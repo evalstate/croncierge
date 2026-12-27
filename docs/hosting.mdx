@@ -19,9 +19,9 @@ The default Streamable HTTP endpoint is `http://127.0.0.1:8765/mcp`.
 
 Run `uv run --locked croncierge feeds` to see [external feed examples](/catalog) and supported status pages. Pass `--feed` once per source at startup, for example `--feed pypi/fastmcp --feed status/github`. These feeds use the source’s default interval.
 
-On a fresh server with no startup feeds, checks begin when a client creates a feed. Clients can choose public packages, repositories, and [check intervals](/catalog#change-the-interval). Add `--no-catalog` to disable all six built-in external feed types for clients, including [US rain forecasts](/catalog/rain). Sources selected with `--feed` still run.
+On a fresh server with no startup feeds, checks begin when a client creates a feed. Clients can choose public packages, repositories, and [check intervals](/catalog#change-the-interval). Add [`--disable feeds`](/amenities#turn-one-off) to turn off the built-in feeds that watch a source, including [US rain forecasts](/catalog/rain) and [AI feeds](/catalog/ai). Sources selected with `--feed` still run.
 
-To allow [article feeds](/catalog/articles) and [web checks](/catalog/web#allow-a-site), pass `--allow-feed-origin` for each public HTTPS origin you trust clients to check. This option works independently of `--no-catalog`.
+To allow [article feeds](/catalog/articles) and [web checks](/catalog/web#allow-a-site), pass `--allow-feed-origin` for each public HTTPS origin you trust clients to check. This option works independently of `--disable feeds`.
 
 On macOS and Linux, Croncierge starts [embedded Dagster](/dagster) for the first active polling feed and stops it when you pause or remove the last one. You can also [use an existing Dagster deployment](/dagster#use-your-own-dagster-deployment). Clocks, channel messages, inboxes, upstream MCP subscriptions, and event delivery run directly in Croncierge.
 

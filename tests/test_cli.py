@@ -140,6 +140,7 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
                     "feed": "release",
                     "type": "clock.fired",
                     "payload": {
+                        "clock": "release",
                         **data,
                         "scheduled_for": receipt.structured_content["next_at"],
                     },

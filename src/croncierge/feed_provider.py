@@ -8,7 +8,6 @@ from hashlib import sha256
 from typing import Any
 
 from fastmcp.exceptions import ToolError
-from fastmcp.server.providers import LocalProvider
 from fastmcp.tools import Tool, ToolResult
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
@@ -92,7 +91,7 @@ def _parameters(
     return settings, False
 
 
-class _CreateFeed(Tool):
+class CreateFeed(Tool):
     """Only the operator supplies the constructor and feed kind."""
 
     create: Callable[..., Awaitable[Any]] = Field(exclude=True)
@@ -127,40 +126,41 @@ class _CreateFeed(Tool):
         return self.convert_result(result)
 
 
-class FeedProvider(LocalProvider):
-    """Build only the creation tools installed on this server."""
-
-    def __init__(self, create: Callable[..., Awaitable[Any]], models: ConfigModels):
-        super().__init__()
-        receipt = Tool.from_function(create)
-        for kind, model in models.items():
-            if kind == "catalog":
-                continue
-            # Clocks and agents define their own endings in their settings.
-            stops = kind not in UNSTOPPABLE and not _STOPS & model.model_fields.keys()
-            options = _StopOptions if stops else _Options
-            parameters, nested = _parameters(model, options)
-            name = creation_tool_name(kind)
-            description = (model.__doc__ or "").strip()
-            if not description or name.startswith("create__custom_"):
-                description = f"Create a feed of type {kind}. {description}".strip()
-            if kind in {"pypi", "github", "npm", "incidents", "earthquake"}:
-                description += " The first check records a quiet baseline."
-            if kind not in {"channel", "aggregate"}:
-                description += " Subscribe to feed.event by name before creating the feed to catch immediate events."
-            self.add_tool(
-                _CreateFeed(
-                    name=name,
-                    description=description,
-                    parameters=parameters,
-                    annotations=ToolAnnotations(
-                        destructive_hint=False, idempotent_hint=False
-                    ),
-                    output_schema=receipt.output_schema,
-                    return_type=receipt.return_type,
-                    kind=kind,
-                    options=options,
-                    create=create,
-                    nested=nested,
-                )
+def creation_tools(
+    create: Callable[..., Awaitable[Any]], models: ConfigModels
+) -> list[CreateFeed]:
+    """Build one creation tool for each type of feed."""
+    receipt = Tool.from_function(create)
+    tools = []
+    for kind, model in models.items():
+        if kind == "catalog":
+            continue
+        # Clocks and agents define their own endings in their settings.
+        stops = kind not in UNSTOPPABLE and not _STOPS & model.model_fields.keys()
+        options = _StopOptions if stops else _Options
+        parameters, nested = _parameters(model, options)
+        name = creation_tool_name(kind)
+        description = (model.__doc__ or "").strip()
+        if not description or name.startswith("create__custom_"):
+            description = f"Create a feed of type {kind}. {description}".strip()
+        if kind in {"pypi", "github", "npm", "incidents", "earthquake"}:
+            description += " The first check records a quiet baseline."
+        if kind not in {"channel", "aggregate"}:
+            description += " Subscribe to feed.event by name before creating the feed to catch immediate events."
+        tools.append(
+            CreateFeed(
+                name=name,
+                description=description,
+                parameters=parameters,
+                annotations=ToolAnnotations(
+                    destructive_hint=False, idempotent_hint=False
+                ),
+                output_schema=receipt.output_schema,
+                return_type=receipt.return_type,
+                kind=kind,
+                options=options,
+                create=create,
+                nested=nested,
             )
+        )
+    return tools

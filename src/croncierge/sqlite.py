@@ -484,10 +484,15 @@ class SQLStore(ABC):
         with self._transaction(write=True) as db:
             return _delete(db, name, expected_id)
 
-    def tick(self, now: datetime) -> tuple[int, datetime | None]:
+    def tick(
+        self, now: datetime, *, clocks: bool = True
+    ) -> tuple[int, datetime | None]:
         """Commit the event and the next deadline in the same transaction.
-        Count the clocks that fired and the feeds that reached their end time."""
+        Count the clocks that fired and the feeds that reached their end time.
+        Pass clocks=False to leave due clocks waiting."""
         count = 0
+        active = "" if clocks else f"AND NOT ({self._field_equals})"
+        kind = () if clocks else ("type", '"clock"')
         with self._transaction(write=True) as db:
             db.execute("DELETE FROM entries WHERE expires<=?", (now.timestamp(),))
             db.execute(
@@ -497,9 +502,9 @@ class SQLStore(ABC):
                 AND NOT EXISTS(SELECT 1 FROM declared_clocks WHERE name=feeds.name)
                 AND NOT EXISTS(SELECT 1 FROM entries WHERE feed=feeds.name)""")
             rows = db.execute(
-                """SELECT name,id,body FROM feeds WHERE deadline<=?
+                f"""SELECT name,id,body FROM feeds WHERE deadline<=? {active}
                 ORDER BY deadline,name LIMIT 128""",
-                (now.timestamp(),),
+                (now.timestamp(), *kind),
             ).fetchall()
             for name, identity, body in rows:
                 try:
@@ -513,6 +518,7 @@ class SQLStore(ABC):
                     if clock is None:
                         raise ValueError("Missing clock.")
                     payload = ClockFired(
+                        clock=name,
                         scheduled_for=clock.next_at,
                         note=clock.note,
                         context=clock.context,
@@ -532,11 +538,14 @@ class SQLStore(ABC):
                 _append(db, item)
                 _save(db, following)
                 count += 1
-            (deadline,) = db.execute("""SELECT MIN(due) FROM (
-                SELECT MIN(deadline) AS due FROM feeds WHERE deadline IS NOT NULL
+            (deadline,) = db.execute(
+                f"""SELECT MIN(due) FROM (
+                SELECT MIN(deadline) AS due FROM feeds WHERE deadline IS NOT NULL {active}
                 UNION ALL SELECT MIN(expires) FROM entries WHERE expires IS NOT NULL
                 UNION ALL SELECT MIN(expires) FROM amenity_records WHERE expires IS NOT NULL
-            ) AS deadlines""").fetchone()
+            ) AS deadlines""",
+                kind,
+            ).fetchone()
         return count, datetime.fromtimestamp(
             deadline, UTC
         ) if deadline is not None else None

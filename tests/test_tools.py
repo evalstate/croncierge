@@ -150,8 +150,9 @@ async def test_event_discovery_exposes_native_envelope_and_logical_clock_schema(
     events = await list_events(client)
     assert FEED_EVENT == "feed.event"
     assert [event.name for event in events] == EVENT_NAMES
-    assert set(events[0].delivery) == {"poll", "push"}
-    assert set(events[0].payload_schema["required"]) == {"feed", "type", "payload"}
+    envelope = {event.name: event for event in events}[FEED_EVENT]
+    assert set(envelope.delivery) == {"poll", "push"}
+    assert set(envelope.payload_schema["required"]) == {"feed", "type", "payload"}
     detail = await clock(client)
     assert detail["subscription"] == {
         "name": FEED_EVENT,
@@ -159,6 +160,7 @@ async def test_event_discovery_exposes_native_envelope_and_logical_clock_schema(
     }
     assert set(detail["events"]) == {"clock.fired"}
     assert set(detail["events"]["clock.fired"]["properties"]) == {
+        "clock",
         "scheduled_for",
         "note",
         "context",

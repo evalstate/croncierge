@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar
 from uuid import uuid4
 
 from fastmcp.server.providers import LocalProvider
@@ -284,6 +284,10 @@ class Amenity(LocalProvider):
     it saves and the timers it needs. Its name is also the type of its feeds.
     """
 
+    # Built-in feed types whose creation tools come and go with this amenity.
+    _creates: ClassVar[frozenset[str]] = frozenset()
+    _keeps_records: ClassVar[bool] = True
+
     def __init__(
         self,
         name: str,
@@ -385,7 +389,7 @@ class Amenity(LocalProvider):
         return name
 
     def _attach(self, broker: Broker) -> None:
-        if not isinstance(broker.store, SQLStore):
+        if self._keeps_records and not isinstance(broker.store, SQLStore):
             raise TypeError("Amenities require SQLiteStore or PostgresStore.")
         if self._broker is not None and not self._broker.stopped:
             raise ValueError(f"{self.name!r} is attached to another server.")

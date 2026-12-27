@@ -266,9 +266,9 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
         assert receipts.keys() == {UV, STATUS, "fastmcp"}
         assert all(info["type"] == "installed" for info in receipts.values())
 
-        event_type, *others = await list_events(client)
-        assert [event_type.name, *(event.name for event in others)] == EVENT_NAMES
-        assert set(event_type.input_schema["properties"]) == {
+        event_types = {event.name: event for event in await list_events(client)}
+        assert list(event_types) == EVENT_NAMES
+        assert set(event_types[FEED_EVENT].input_schema["properties"]) == {
             "feeds",
             "types",
             "kinds",
