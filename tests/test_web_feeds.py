@@ -76,6 +76,7 @@ def check(kind, *, ai=None, url=URL, **config):
 
 async def test_mcp_discovery_preview_and_policy(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "must-not-enable-ai")
+    monkeypatch.setattr("croncierge.web_feeds.installed", lambda: False)
     server = create_server(
         tmp_path / "web.db",
         feed_types=web_feed_types(origins=[ORIGIN]),
@@ -89,7 +90,7 @@ async def test_mcp_discovery_preview_and_policy(tmp_path, monkeypatch):
             "create_statuspage_feed",
             "create_articles_feed",
         } <= tools.keys()
-        assert "create_ai_feed" not in tools
+        assert "create_decision_feed" not in tools
         assert set(tools["create_articles_feed"]["required"]) == {"name", "url"}
         assert (
             tools["create_articles_feed"]["properties"]["path_prefix"]["default"] == "/"
@@ -225,8 +226,19 @@ async def test_custom_statuspage(upstream):
 async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
     dagster_ai = pytest.importorskip("dagster_ai")
     monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
-    with pytest.raises(ValueError, match="decision_model"):
-        web_feed_types(origins=[ORIGIN], ai=dagster_ai.AI())
+    with pytest.raises(ValueError, match="model"):
+        check("decision", question="Is there an incident?")
+    # Without a client, each feed names any native decision model.
+    chosen = check(
+        "decision",
+        question="Is there an incident?",
+        model="typesafe:jev-latest",
+        threshold=0.7,
+    )
+    assert (chosen.ai.decision_model, chosen.ai.threshold) == (
+        "typesafe:jev-latest",
+        0.7,
+    )
     with pytest.raises(ValueError, match="native decision"):
         web_feed_types(
             origins=[ORIGIN],
@@ -259,7 +271,11 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
             allowed_models=["fixture"],
             allow_external=False,
         )
-        return check("ai", ai=ai, question="Is there an incident?")
+        with pytest.raises(ValueError, match="threshold of 0.9"):
+            check("decision", ai=ai, question="Is there an incident?", threshold=0.6)
+        with pytest.raises(ValueError, match="denied"):
+            check("decision", ai=ai, question="Is it?", model="typesafe:jev-latest")
+        return check("decision", ai=ai, question="Is there an incident?")
 
     upstream.extend(
         [
@@ -280,20 +296,20 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
     uncertain = await feed.read(first.cursor)
     assert not uncertain.events
     yes = await feed.read(uncertain.cursor)
-    assert yes.events["1"].name == "ai.matched"
+    assert yes.events["1"].name == "decision.matched"
     assert "outage" not in yes.cursor
     with pytest.raises(ValueError, match="characters"):
         await feed.read(yes.cursor)
     unsure = await feed.read(yes.cursor)
     assert not unsure.events
     no = await feed.read(unsure.cursor)
-    assert no.events["2"].name == "ai.cleared"
+    assert no.events["2"].name == "decision.cleared"
 
     upstream.extend(["unclear", "outage", "unclear", "outage"])
     initial_unknown = await page().read(None)
     assert not initial_unknown.events
     first_yes = await page().read(initial_unknown.cursor)
-    assert first_yes.events["1"].name == "ai.matched"
+    assert first_yes.events["1"].name == "decision.matched"
     unknown = await page().read(first_yes.cursor)
     assert not unknown.events
     assert not (await page().read(unknown.cursor)).events
@@ -416,15 +432,21 @@ async def test_cli_web_origins_are_explicit_and_independent_of_catalog(
     tmp_path, monkeypatch
 ):
     servers = []
+    monkeypatch.setattr("croncierge.web_feeds.installed", lambda: False)
     monkeypatch.setattr(
         "croncierge.cli.Croncierge.run", lambda self, **kwargs: servers.append(self)
     )
     args = ["croncierge", "--db", str(tmp_path / "cli.db"), "--no-catalog"]
     monkeypatch.setattr(sys, "argv", args)
     main()
-    assert {"catalog", "uptime", "json", "statuspage", "articles", "ai"}.isdisjoint(
-        t.type for t in await servers[-1].list_feed_types()
-    )
+    assert {
+        "catalog",
+        "uptime",
+        "json",
+        "statuspage",
+        "articles",
+        "decision",
+    }.isdisjoint(t.type for t in await servers[-1].list_feed_types())
     other = "https://www.githubstatus.com"
     monkeypatch.setattr(
         sys,
@@ -435,7 +457,7 @@ async def test_cli_web_origins_are_explicit_and_independent_of_catalog(
     server = servers[-1]
     types = {t.type for t in await server.list_feed_types()}
     assert {"uptime", "json", "statuspage", "articles"} <= types
-    assert not {"catalog", "ai"} & types
+    assert not {"catalog", "decision"} & types
     for url in (ORIGIN, other):
         await server.create_feed(
             "test", type="statuspage", config={"url": url}, preview=True

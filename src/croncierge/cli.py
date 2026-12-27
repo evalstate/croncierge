@@ -11,6 +11,8 @@ from pathlib import Path
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 
 from . import _listen
+from ._ai import PROVIDER_KEYS
+from ._ai import installed as installed_ai
 from ._location import DagsterDeployment
 from .catalog import available_feeds, get_feed, resolve_source
 from .postgres import PostgresStore
@@ -164,7 +166,7 @@ def main() -> None:
     parser.add_argument(
         "--no-catalog",
         action="store_true",
-        help="Disable client-configured catalog feeds. Explicit --feed and --allow-feed-origin still work.",
+        help="Disable client-configured catalog feeds and AI feeds. Explicit --feed and --allow-feed-origin still work.",
     )
     parser.add_argument(
         "--scheduler",
@@ -215,6 +217,9 @@ def main() -> None:
             if key not in os.environ:
                 parser.error(f"Missing feed environment variable {key}.")
             dagster_env[key] = os.environ[key]
+        if installed_ai():
+            # Each feed names its own model, so workers need every key.
+            dagster_env |= {k: os.environ[k] for k in PROVIDER_KEYS if k in os.environ}
     else:
         if args.feed_env:
             parser.error("Configure feed credentials on the external Dagster workers.")

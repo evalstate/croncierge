@@ -7,7 +7,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx2
 
-from .feeds import Batch, Feed, FeedCheck
+from .feeds import Batch, Feed, FeedCheck, failure
 
 logger = logging.getLogger(__name__)
 
@@ -42,13 +42,14 @@ class PublicFeed(Feed):
             try:
                 return await self.read(cursor)
             except (httpx2.HTTPError, TimeoutError, ValueError) as error:
-                if check is not None:
-                    check.status = "retrying"
                 delay = self.every
-                reason = type(error).__name__
+                reason = failure(error)
                 if isinstance(error, httpx2.HTTPStatusError):
                     delay = _retry_delay(error.response, delay)
                     reason = f"HTTP {error.response.status_code}"
+                if check is not None:
+                    check.status = "retrying"
+                    check.error = reason
                 logger.warning(
                     "Feed %s failed (%s). Retrying in %.0fs.", self.name, reason, delay
                 )

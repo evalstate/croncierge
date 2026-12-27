@@ -8,6 +8,7 @@ from fastmcp.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 from croncierge import Croncierge, FeedType, feed
+from croncierge._ai import installed
 from croncierge.feed_provider import creation_tool_name
 
 
@@ -39,7 +40,7 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
     async with Client(left) as custom, Client(right) as standard:
         tools = {t.name: t for t in await custom.list_tools()}
         others = {t.name: t for t in await standard.list_tools()}
-        assert len(others) == 16
+        assert len(others) == 16 + installed()
         assert set(tools) - set(others) == {"create_observations_feed"}
         assert set(others) - set(tools) == {
             "create_pypi_feed",
@@ -48,6 +49,7 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
             "create_incident_feed",
             "create_weather_feed",
             "create_earthquake_feed",
+            *(["create_ai_feed"] if installed() else []),
         }
         assert {
             "create_feed",

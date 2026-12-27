@@ -3,6 +3,7 @@
 import asyncio
 import time
 from contextlib import aclosing
+from datetime import UTC, datetime, timedelta
 from threading import Event
 
 import httpx2
@@ -20,6 +21,8 @@ from croncierge import (
     Message,
     SQLiteStore,
 )
+from croncierge._producers import check
+from croncierge.definitions import Definition
 
 dagster = pytest.importorskip("dagster")
 adapter = pytest.importorskip("croncierge.dagster")
@@ -296,3 +299,39 @@ async def test_sensor_status_and_backoff_survive_pause_and_local_transfer(
             await asyncio.sleep(0.01)
         assert calls == [None, "first"]
         assert not store.due_polls(time.time() + 7201, limit=16)
+
+
+class Stuck(Feed):
+    async def poll(self, cursor):
+        await asyncio.sleep(30)
+
+
+async def test_feed_sets_its_own_check_timeout(tmp_path):
+    store = SQLiteStore(tmp_path / "timeout.db")
+    source = Stuck("stuck", timeout=0.05)
+    [feed] = store.install([Definition(name="stuck", type="installed", config={})])
+    store.schedule_polls([(feed, source.every)])
+    async with asyncio.timeout(5):
+        assert not await check(store, feed, None, feeds=[source])
+    status = store.poll_status(feed)
+    assert status and (status.status, status.error) == ("retrying", "TimeoutError")
+    with pytest.raises(ValueError, match="timeout"):
+        Stuck("stuck", timeout=0)
+
+
+class Last(Feed):
+    async def poll(self, cursor):
+        return Batch("end", {"1": Message(topic="last", message="done")}, done=True)
+
+
+async def test_installed_feed_stays_finished_after_a_restart(tmp_path):
+    path = tmp_path / "finished.db"
+    server = Croncierge(path, feeds=[Last("last")], scheduler="local")
+    async with asyncio.timeout(5), Client(server):
+        while (await server.get_feed("last")).status != "completed":
+            await asyncio.sleep(0.01)
+    store = SQLiteStore(path)
+    store.tick(datetime.now(UTC) + timedelta(days=2))
+    server = Croncierge(path, feeds=[Last("last")], scheduler="local")
+    async with Client(server):
+        assert (await server.get_feed("last")).status == "completed"

@@ -34,6 +34,13 @@
         "icon": "rss",
         "pages": [
           "catalog",
+          {
+            "group": "Feeds that use a model",
+            "pages": [
+              "catalog/ai",
+              "catalog/decisions"
+            ]
+          },
           "catalog/pypi",
           "catalog/npm",
           "catalog/github",
@@ -42,7 +49,6 @@
           "catalog/rain",
           "catalog/articles",
           "catalog/web",
-          "catalog/decisions",
           "catalog/stocks",
           "catalog/prices",
           "catalog/x"

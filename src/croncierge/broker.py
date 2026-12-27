@@ -22,7 +22,7 @@ from ._producers import WORKER_REQUIRED
 from ._registrations import Registration
 from .definitions import BUILTINS, PUBLIC_TYPES, Definition, FeedType, Producer
 from .events import FeedEvent, FeedEvents, event_schema, producer_event
-from .feeds import Feed, FeedCheck, MCPFeed, ProjectionError
+from .feeds import Feed, FeedCheck, MCPFeed, ProjectionError, failure
 from .log import BrokerLog
 from .postgres import PostgresStore
 from .runtime import Timer, commit
@@ -106,7 +106,7 @@ class Broker:
         self.checks: dict[tuple[str, int], FeedCheck] = {}
         # A replacement factory can reject saved settings even if its Pydantic
         # model hasn't changed. Check before serving tools, outside write locks.
-        self._unavailable: dict[str, dict[str, Any]] = {}
+        self._unavailable: dict[str, tuple[dict[str, Any], str]] = {}
         if self.custom:
             for saved in store.list_feeds():
                 if saved.type in self.custom:
@@ -120,8 +120,14 @@ class Broker:
                         self._unavailable_source(saved, error)
 
     def _unavailable_source(self, feed: Definition, error: Exception) -> None:
-        self._unavailable[feed.id] = feed.config
-        logger.error("Cannot load feed %s (%s)", feed.name, type(error).__name__)
+        reason = failure(error)
+        self._unavailable[feed.id] = feed.config, reason
+        logger.error("Cannot load feed %s (%s)", feed.name, reason)
+
+    def load_error(self, feed: Definition) -> str | None:
+        """Why this server rejected the feed's current settings."""
+        config, reason = self._unavailable.get(feed.id, (None, None))
+        return reason if config == feed.config else None
 
     def producer(self, definition: Definition) -> Producer | None:
         """Resolve only trusted sources configured on this server."""
@@ -161,9 +167,7 @@ class Broker:
     def available(self, feed: Definition) -> bool:
         if feed.type == "installed":
             return feed.name in self.installed
-        return (
-            feed.type in self.models and self._unavailable.get(feed.id) != feed.config
-        )
+        return feed.type in self.models and self.load_error(feed) is None
 
     def can_publish(self, feed: Definition) -> bool:
         """The current server determines capabilities, including after a restart."""
@@ -184,6 +188,11 @@ class Broker:
         """A new arrival can also introduce the earliest expiry deadline."""
         self.notify()
         self.timer.changed.set()
+
+    def _polled(self) -> None:
+        """A worker's batch can also be the last one from its feed."""
+        self.published()
+        self.sources_changed.set()
 
     async def _tick(self, now: datetime, started_at: datetime) -> datetime | None:
         count, deadline = await asyncio.to_thread(self.store.tick, now)
@@ -214,11 +223,11 @@ class Broker:
                     watcher = None
                     if isinstance(self.polls, SQLiteStore):
                         watcher = tasks.create_task(
-                            watch_polls(self.polls, self.published)
+                            watch_polls(self.polls, self._polled)
                         )
                     elif isinstance(self.polls, PostgresStore):
                         watcher = tasks.create_task(
-                            self.polls.watch_polls(self.published)
+                            self.polls.watch_polls(self._polled)
                         )
                     sync = (
                         tasks.create_task(self.deployment.run())
@@ -256,6 +265,7 @@ class Broker:
                     f.name: f
                     for f in feeds
                     if not f.paused
+                    and not f.completed_at
                     and f.type not in {"clock", "topic", "aggregate"}
                     and self.available(f)
                 }
@@ -336,6 +346,7 @@ class Broker:
                         saved = await asyncio.to_thread(self.store.poll_status, feed)
                         if saved:
                             check.status = saved.status
+                            check.error = saved.error
                             check.last_success_at = saved.last_success_at
                         await asyncio.sleep(deadline - time.time())
                 cursor = await asyncio.to_thread(self.store.position, feed)
@@ -349,21 +360,26 @@ class Broker:
                             key: producer_event(feed, source, data)
                             for key, data in batch.events.items()
                         }
-                        if not await self._save(feed, items, cursor, batch.cursor):
+                        if not await self._save(
+                            feed, items, cursor, batch.cursor, done=batch.done
+                        ):
+                            return
+                        if batch.done:
+                            self.sources_changed.set()
                             return
                         cursor = batch.cursor
                     check.last_success_at = datetime.now(UTC)
                     check.status = "ok"
+                    check.error = None
                     delay = 1
                     await asyncio.sleep(source.every)
             except Exception as error:  # noqa: BLE001 - retry independent sources
                 check.status = "retrying"
                 # Producer failures can include private upstream content.
                 reason = (
-                    str(error)
-                    if isinstance(error, ProjectionError)
-                    else type(error).__name__
+                    str(error) if isinstance(error, ProjectionError) else failure(error)
                 )
+                check.error = reason
                 logger.warning(
                     "Feed %s failed (%s). Retrying in %ds.", feed.name, reason, delay
                 )
@@ -407,7 +423,10 @@ class Broker:
         position: str | None,
         *,
         forwarded: bool = False,
+        done: bool = False,
     ) -> bool:
+        # Custom stores written before feeds could finish keep working.
+        extra: dict[str, Any] = {"done": True} if done else {}
         return await commit(
             self.published if items else None,
             self.store.record,
@@ -416,5 +435,6 @@ class Broker:
             previous=previous,
             position=position,
             forwarded=forwarded,
+            **extra,
             now=datetime.now(UTC),
         )

@@ -9,6 +9,8 @@ requires-python = ">=3.11"
 dependencies = [
     "fastmcp[events]==4.2.11",
     "dagster>=1.13.33,<1.14",
+    # Dagster AI does not support Python 3.14 yet. Feeds that use a model are off there.
+    "dagster-ai[typesafe]>=0.1.0,<0.2; python_version < '3.14'",
     "httpx2>=2.18,<3",
     "packaging>=24.2",
     "cronsim>=2.9,<3",

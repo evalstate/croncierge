@@ -11,8 +11,9 @@ from inspect import signature
 from types import MappingProxyType
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import BaseModel, ConfigDict, Field
 
+from ._ai import bind, with_default
 from ._http import PublicFeed
 from .catalog import Interval, interval_seconds
 from .definitions import FeedType
@@ -27,6 +28,12 @@ class PromptConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     question: str = Field(pattern=r"\S", max_length=512)
+    model: str = Field(
+        pattern=r"\S",
+        max_length=200,
+        description="The model that runs each check, as provider:model. The server needs that provider's API key.",
+        examples=["anthropic:claude-sonnet-5-6"],
+    )
     every: Interval = "1h"
 
 
@@ -116,7 +123,10 @@ class _Prompt(PublicFeed):
 
 
 def prompt_feed_type(ai: Any, *, pages: Mapping[str, str]) -> FeedType[PromptConfig]:
-    """Bind a dedicated Dagster AI generator and one to eight exact public pages."""
+    """Bind a Dagster AI client and one to eight exact public pages.
+
+    Its generator is the default model. Limit the choice with allowed_models.
+    """
     approved = MappingProxyType(dict(pages))
     if not 1 <= len(approved) <= 8:
         raise ValueError("Approve one to eight pages.")
@@ -126,8 +136,8 @@ def prompt_feed_type(ai: Any, *, pages: Mapping[str, str]) -> FeedType[PromptCon
         _origin(url)
 
     sdk = import_module("dagster_ai")
-    if not isinstance(ai, sdk.AI) or not ai.generator or ai.fallbacks:
-        raise ValueError("Bind an explicit Dagster AI generator without fallbacks.")
+    if not isinstance(ai, sdk.AI) or ai.fallbacks:
+        raise ValueError("Bind a Dagster AI client without fallbacks.")
     if (
         not {"context", "tools", "max_turns", "agent_retries"}
         <= signature(ai.prompt).parameters.keys()
@@ -135,12 +145,15 @@ def prompt_feed_type(ai: Any, *, pages: Mapping[str, str]) -> FeedType[PromptCon
         raise ValueError("Install dagster-ai 0.1.0 or later for prompt feeds.")
     if not 0 < ai.timeout <= 30 or not 0 < ai.output_tokens <= 4096:
         raise ValueError("Use timeout <= 30 seconds and output_tokens <= 4096.")
-    generator = ai.generator
-    adapter = ai.route(generator, "generate", "prompt")
-    if not isinstance(adapter, sdk.StructuredGenerator):
-        raise TypeError("Use a Pydantic AI language model.")
-    if adapter.external and ai.allow_external is not True:
-        raise ValueError("External inference requires explicit allow_external=True.")
+
+    def client(model: str) -> Any:
+        bound, adapter = bind(ai, "generator", model)
+        if not isinstance(adapter, sdk.StructuredGenerator):
+            raise TypeError("Use a Pydantic AI language model.")
+        return bound
+
+    if ai.generator:
+        client(ai.generator)
 
     def build(config: PromptConfig) -> _Prompt:
         return _Prompt(
@@ -149,13 +162,11 @@ def prompt_feed_type(ai: Any, *, pages: Mapping[str, str]) -> FeedType[PromptCon
             events={"prompt.matched": PromptChange, "prompt.cleared": PromptChange},
             question=config.question,
             pages=approved,
-            ai=ai,
-            generator=generator,
+            ai=client(config.model),
+            generator=config.model,
         )
 
-    config_model = create_model(
-        "PromptConfig",
-        __base__=PromptConfig,
-        __doc__=f"{PromptConfig.__doc__} Approved page IDs are {', '.join(approved)}.",
+    config_model = with_default(
+        PromptConfig, ai.generator, f"Approved page IDs are {', '.join(approved)}."
     )
     return FeedType("prompt", config_model, build, cadence_field="every")

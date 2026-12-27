@@ -41,7 +41,7 @@ jobs:
   dagster-ai:
     name: Dagster AI feeds
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,11 +50,8 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
-      - name: Exercise the released SDK with offline model and page fixtures
-        run: >-
-          uv run --locked --python 3.12 --with dagster-ai==0.1.0
-          pytest -q tests/test_prompts.py
-          tests/test_web_feeds.py::test_dagster_ai_decisions_with_offline_adapter
+      - name: Test with Dagster AI, which needs Python below 3.14
+        run: uv run --locked --python 3.12 pytest -q
 
   dagster:
     name: Embedded Dagster

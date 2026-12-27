@@ -14,7 +14,14 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fastmcp import Client
 from fastmcp_events import EventOccurrence
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+)
 
 from .messages import Message
 from .models import Context, Topic
@@ -27,11 +34,25 @@ if TYPE_CHECKING:
 FEED_EVENT = "feed.event"
 
 
+class FeedError(ValueError):
+    """A failed check whose message every client of the server may read."""
+
+
+def failure(error: BaseException) -> str:
+    """Upstream diagnostics can contain secrets. Only show a FeedError's message."""
+    if isinstance(error, ValidationError):
+        # Pydantic wraps the errors that a settings model raises.
+        causes = [item.get("ctx", {}).get("error") for item in error.errors()]
+        error = next((e for e in causes if isinstance(e, FeedError)), error)
+    return str(error)[:500] if isinstance(error, FeedError) else type(error).__name__
+
+
 class FeedCheck(BaseModel):
     """Progress of a polling producer during its current run."""
 
     status: Literal["pending", "ok", "retrying"] = "pending"
     last_success_at: AwareDatetime | None = None
+    error: str | None = Field(default=None, exclude_if=lambda v: v is None)
     job: str | None = Field(default=None, exclude_if=lambda v: v is None)
     trigger: str | None = Field(default=None, exclude_if=lambda v: v is None)
     location: Literal["starting", "ready", "retrying", "idle"] | None = Field(
@@ -65,10 +86,14 @@ class NamedEvent:
 
 @dataclass(frozen=True)
 class Batch:
-    """One successful poll. Keys are stable identifiers in the upstream source."""
+    """One successful poll. Keys are stable identifiers in the upstream source.
+
+    Set done to turn the feed off for good once these events are recorded.
+    """
 
     cursor: str
     events: Mapping[str, BaseModel | NamedEvent] = field(default_factory=dict)
+    done: bool = False
 
 
 Poll = Callable[[str | None], Coroutine[Any, Any, Batch | None]]
@@ -249,6 +274,8 @@ class Feed(_Source):
     sources: Sequence[_Source | FeedDetails | str] | None = field(
         default=None, kw_only=True
     )
+    # The most seconds one check can take in a Dagster worker.
+    timeout: float = field(default=40, kw_only=True)
 
     @property
     def polling(self) -> bool:
@@ -262,6 +289,8 @@ class Feed(_Source):
             or self.every <= 0
         ):
             raise ValueError("Feed interval must be positive and finite.")
+        if not math.isfinite(self.timeout) or self.timeout <= 0:
+            raise ValueError("Feed timeout must be positive and finite.")
         if not self.polling and self.sources is None and not self.publishable:
             raise ValueError("A topic needs to accept publications.")
         if self.sources is not None:
@@ -295,7 +324,7 @@ class Feed(_Source):
     async def read(self, cursor: str | None) -> Batch | None:
         """Read one validated batch for the server or an external runner."""
         batch = await self.poll(cursor)
-        if batch is None or batch.cursor == cursor:
+        if batch is None or (batch.cursor == cursor and not batch.done):
             return None
         if not isinstance(batch.cursor, str) or not batch.cursor:
             raise ValueError("Provide a nonempty string cursor for a new batch.")

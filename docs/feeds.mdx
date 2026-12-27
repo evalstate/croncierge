@@ -121,8 +121,9 @@ To accept messages alongside builds, instantiate `WheelFeed("local-wheels", ever
 | `None` or an unchanged cursor | Wait for the next check. |
 | `Batch(cursor=next_cursor)` | Save progress without emitting anything. |
 | `Batch(cursor=next_cursor, events=items)` | Record the events and the new checkpoint together. |
+| `Batch(cursor=next_cursor, events=items, done=True)` | Record the last events and turn the feed off for good. |
 
-Use a stable string key for each upstream item. The wheel feed combines the filename and modification time so a rebuild gets a new key and a retry sees the same one. Croncierge validates the whole batch before recording it. If a read fails, raise an exception so the next check uses the last good cursor. The producer’s checkpoint is independent of each receiving host’s [replay cursor](/subscriptions#reconnect).
+Use a stable string key for each upstream item. The wheel feed combines the filename and modification time so a rebuild gets a new key and a retry sees the same one. Croncierge validates the whole batch before recording it. If a read fails, raise an exception so the next check uses the last good cursor. Clients see the exception’s type in `check.error`. Raise `croncierge.FeedError` to show them its message, and keep secrets out of it. A check in Dagster can take 40 seconds. Pass a larger `timeout` when you create the feed if yours needs longer. The producer’s checkpoint is independent of each receiving host’s [replay cursor](/subscriptions#reconnect).
 
 Keep credentials out of saved configuration, checkpoints and payloads.
 
