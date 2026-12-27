@@ -45,7 +45,7 @@ An amenity is a Python file that defines its tools, the events it sends, the dat
 
 ## How events reach an agent
 
-Every wake-up is an event on a **feed**, a named stream such as a clock, a channel, or a task board. A [subscription](/subscriptions) tells Croncierge which events to deliver to a client. Croncierge also delivers every event as [`feed.event`](/reference/event), so a single subscription can follow clocks, messages, tasks, and news together.
+Every wake-up is an event on a **feed**, a named stream such as a clock, a channel, or a task board. A [subscription](/subscriptions) tells Croncierge which events to deliver to a client. Each amenity has one, named after it: `messages`, `tasks`, `clocks`, and `web-monitors`.
 
 One client can create a feed and another can receive its events. Here, a worker subscribes to a clock by name before the caller sets the alarm. The caller exits, and an hour later the worker receives the callback.
 

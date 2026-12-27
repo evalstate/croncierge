@@ -8,7 +8,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp_events import subscribe_events
 from pydantic import TypeAdapter
 
-from croncierge import FEED_EVENT, FeedEvent
+from croncierge import Event
 from croncierge.definitions import PUBLIC_TYPES
 from croncierge.feed_provider import creation_tool_name
 from croncierge.models import Topic
@@ -102,13 +102,12 @@ class Watches:
         if (
             preview.get("preview") is not True
             or not preview.get("events")
-            or preview.get("publishable") is not False
             or any(preview.get(k) != v for k, v in expected.items())
         ):
             raise Conflict("Unexpected feed preview. Check the server before retrying.")
-        arguments = {"feeds": [name], "types": list(preview["events"])}
+        arguments = {"monitors": [name], "types": list(preview["events"])}
         subscription = subscribe_events(
-            self.worker.client, FEED_EVENT, arguments, delivery="push"
+            self.worker.client, "web-monitors", arguments, delivery="push"
         )
         key = uuid4().hex
         accepted = asyncio.Event()
@@ -131,7 +130,6 @@ class Watches:
             if (
                 receipt.get("preview") is not False
                 or receipt.get("events") != preview["events"]
-                or receipt.get("publishable") is not False
                 or any(receipt.get(k) != v for k, v in expected.items())
             ):
                 raise Conflict(
@@ -199,7 +197,6 @@ class Watches:
                 "name",
                 "type",
                 "config",
-                "publishable",
                 "events",
                 "retention",
                 "status",
@@ -217,10 +214,10 @@ class Watches:
                     # Hold an early match until the viewer owns this feed.
                     await accepted.wait()
                     receipt = self.receipts[key]
-                    data = FeedEvent.model_validate(event.data)
+                    data = Event.model_validate(event.data)
                     if (
-                        event.name != FEED_EVENT
-                        or data.feed != receipt["name"]
+                        event.name != "web-monitors"
+                        or data.name != receipt["name"]
                         or data.type not in receipt["events"]
                         or not await self._matches(key)
                     ):

@@ -6,7 +6,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from croncierge import Croncierge, FeedEvent, get_feed
+from croncierge import Croncierge, Event, get_feed
 from croncierge.definitions import Definition
 
 NOW = datetime(2026, 12, 25, tzinfo=UTC)
@@ -96,7 +96,7 @@ async def test_edit_interval_preserves_position_and_event_namespace(tmp_path):
     await server.create_feed("project", type="pypi", config={"package": "Demo...Name"})
     original = store.get("project")
     assert original.config["package"] == "demo-name"
-    event = FeedEvent(feed="project", type="pypi.release", payload={"version": "1.0.0"})
+    event = Event(name="project", type="pypi.release", payload={"version": "1.0.0"})
     assert store.record(original, {"1": event}, previous=None, position="one", now=NOW)
     await server.update_feed("project", config={"package": "DEMO_name", "every": "1m"})
     edited = store.get("project")

@@ -8,7 +8,7 @@ A feed is a named source of events. When you build one in Python, you choose who
 - Supply a **feed instance** in `feeds` when you know what to watch. Clients can [subscribe](/subscriptions) to it by name as soon as the server starts.
 - Register a **[feed type](#offer-a-configurable-type)** in `feed_types` when clients should choose the settings. Croncierge turns your Pydantic model into an MCP tool such as `create_wheels_feed`.
 
-In both cases, Croncierge stores the events and delivers them through [`feed.event`](/reference/event). For a [polling feed](#write-a-feed), put your definitions in a Python file that both Croncierge and its Dagster workers can load.
+In both cases, Croncierge stores the events and delivers them through the [`web-monitors` subscription](/subscriptions). For a [polling feed](#write-a-feed), put your definitions in a Python file that both Croncierge and its Dagster workers can load.
 
 ## Install a feed
 
@@ -102,12 +102,10 @@ uvx fastmcp call http://127.0.0.1:8766/mcp get_feed name=local-wheels --json
 ```
 
 1. Wait for `check.status` to be `ok`. The [`get_feed`](/reference/tools#get_feed) result also includes the JSON schema for `wheel.built` under `events`.
-2. Start a listener with `uvx croncierge listen local-wheels --url http://127.0.0.1:8766/mcp`.
+2. Start a listener with `uvx croncierge listen web-monitors local-wheels --url http://127.0.0.1:8766/mcp`.
 3. Once it prints **Listening**, run `uv build --wheel` in another terminal in the same checkout. The next check sends `wheel.built` with the filename in `data.payload.file`.
 
-When a feed declares one event type, return the Pydantic payload directly. If it declares several, wrap each payload with its name, for example `NamedEvent("wheel.built", WheelBuilt(file=name))`. Croncierge validates the payload and adds the [`feed.event` envelope](/reference/event).
-
-To accept messages alongside builds, instantiate `WheelFeed("local-wheels", every=5, publishable=True)`. The same subscription receives `wheel.built` from the producer and `message.published` from publishers. A publisher cannot impersonate a build. Use `types` in the subscription to select just one.
+When a feed declares one event type, return the Pydantic payload directly. If it declares several, wrap each payload with its name, for example `NamedEvent("wheel.built", WheelBuilt(file=name))`. Croncierge validates the payload and adds the [event envelope](/reference/event).
 
 ## Producer checkpoints
 
@@ -162,7 +160,7 @@ For example, call `create_wheels_feed` to start a feed named `builds` that check
 {"name": "builds", "seconds": 30}
 ```
 
-The receipt includes `config: {"seconds": 30}` and the same `wheel.built` schema as the installed instance. Subscribe to `feed.event` with `{"feeds":["builds"]}`. Each new wheel arrives with `data.feed` set to `builds`, `data.type` set to `wheel.built`, and the file name in `data.payload.file`.
+The receipt includes `config: {"seconds": 30}` and the same `wheel.built` schema as the installed instance. Subscribe to `web-monitors` with `{"monitors":["builds"]}`. Each new wheel arrives with `data.name` set to `builds`, `data.type` set to `wheel.built`, and the file name in `data.payload.file`.
 
 Setting `cadence_field="seconds"` tells Croncierge to keep the checkpoint when a client changes only `seconds` with [`update_feed`](/reference/tools#update_feed). Use it only for a setting that affects how often you check the same source.
 
@@ -269,8 +267,8 @@ def upstream():
 reviews = ReviewFeed(
     "passed-builds",
     client=upstream,
-    event="feed.event",
-    arguments={"feeds": ["builds"], "types": ["message.published"]},
+    event="messages",
+    arguments={"agent": "review-relay", "channels": ["builds"]},
 )
 server = Croncierge("reviews.db", feeds=[reviews])
 
@@ -278,7 +276,7 @@ if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8767)
 ```
 
-Run `uv run --with croncierge python reviews.py`. Subscribe on port 8767 to `feed.event` with `{"feeds":["passed-builds"]}`. Once both subscriptions are ready, post to the upstream server on port 8765.
+Run `uv run --with croncierge python reviews.py`. Subscribe on port 8767 to `web-monitors` with `{"monitors":["passed-builds"]}`. Once both subscriptions are ready, post to the upstream server on port 8765.
 
 ```bash
 uvx fastmcp call http://127.0.0.1:8765/mcp post \

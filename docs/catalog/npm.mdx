@@ -32,21 +32,21 @@ You can also limit your Croncierge subscription to major releases.
   }
   ```
 
-  [Subscribe](/subscriptions) to `feed.event` with these arguments. If you already have this feed, use its name and skip creation.
+  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this feed, use its name and skip creation.
 
-  ```json feed.event
-  {"feeds": ["mcp-sdk"]}
+  ```json web-monitors
+  {"monitors": ["mcp-sdk"]}
   ```
 
   For major releases only, add `"kinds": ["major"]` to the subscription. Croncierge follows stable `X.Y.Z` versions, including older maintenance branches. It excludes prereleases and versions with build metadata.
 </Accordion>
 
 <Accordion title="Historical callback data">
-  Here’s the `data` field of a [`feed.event` callback](/reference/event) for the historical example.
+  Here’s the `data` field of a [`web-monitors` callback](/reference/event) for the historical example.
 
   ```json data
   {
-    "feed": "mcp-sdk",
+    "name": "mcp-sdk",
     "type": "npm.release",
     "payload": {
       "package": "@modelcontextprotocol/sdk",

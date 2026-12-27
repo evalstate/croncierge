@@ -30,7 +30,6 @@ from starlette.routing import Route
 from support import EVENT_NAMES, serve
 
 from croncierge import (
-    FEED_EVENT,
     AllowedWebhooks,
     Batch,
     FeedUpdate,
@@ -212,7 +211,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
     feed, ready, settled, publish, uploaded = live_index
     database = tmp_path / "agenda.db"
     server = create_server(database, feeds=[feed], scheduler="local")
-    filters = {"feeds": ["fastmcp"], "types": ["pypi.release"]}
+    filters = {"monitors": ["fastmcp"], "types": ["pypi.release"]}
     async with events_client(server) as client, asyncio.timeout(10):
         await ready.wait()
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
@@ -225,7 +224,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
 
         subscription = subscribe_events(
             client,
-            FEED_EVENT,
+            "web-monitors",
             {**filters, "kinds": ["minor", "major"]},
             delivery="push",
         )
@@ -250,7 +249,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
             (["major"], {"5.0.0"}),
         ):
             args = filters if selection is None else {**filters, "kinds": selection}
-            result = await poll_events_mcp(client, FEED_EVENT, args, cursor=cursor)
+            result = await poll_events_mcp(client, "web-monitors", args, cursor=cursor)
             by_version = {
                 event.data["payload"]["version"]: event for event in result.events
             }
@@ -259,8 +258,8 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
             if selection == ["minor", "major"]:
                 assert pushed in result.events
             for version, event in by_version.items():
-                assert event.name == FEED_EVENT
-                assert event.data["feed"] == "fastmcp"
+                assert event.name == "web-monitors"
+                assert event.data["name"] == "fastmcp"
                 assert event.data["type"] == "pypi.release"
                 assert event.event_id == ids.setdefault(version, event.event_id)
                 payload = event.data["payload"]
@@ -272,7 +271,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
 
     restarted = create_server(database, feeds=[feed], scheduler="local")
     async with events_client(restarted) as client:
-        replay = await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+        replay = await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
     assert {e.data["payload"]["version"]: e.event_id for e in replay.events} == ids
 
 
@@ -281,19 +280,16 @@ async def test_publishing_to_release_feed_does_not_forge_release(tmp_path, live_
     server = create_server(tmp_path / "agenda.db", feeds=[feed], scheduler="local")
     async with events_client(server) as client, asyncio.timeout(10):
         await ready.wait()
-        filters = {"types": ["pypi.release"]}
-        cursor = (await poll_events_mcp(client, FEED_EVENT, filters)).cursor
+        filters = {"monitors": ["fastmcp"]}
+        cursor = (await poll_events_mcp(client, "web-monitors", filters)).cursor
         message = {
             "from": "ci",
             "message": "FastMCP 99.0.0",
             "context": {"version": "99.0.0"},
         }
-        with pytest.raises(ToolError):
-            await client.call_tool("post", {"channel": "fastmcp", **message})
-        await client.call_tool("create_channel", {"name": "pypi.release"})
-        await client.call_tool("post", {"channel": "pypi.release", **message})
+        await client.call_tool("post", {"channel": "fastmcp", **message})
         assert not (
-            await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+            await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
         ).events
 
 
@@ -302,7 +298,7 @@ async def test_feed_reaches_persisted_signed_webhook_after_restart(
     tmp_path, live_index, feed_name
 ):
     source, ready, _, publish, _ = live_index
-    arguments = {"feeds": [feed_name]}
+    arguments = {"monitors": [feed_name]}
     expected_type = "pypi.release"
     expected_fields = {"version": "4.2.11", "project": "fastmcp"}
     if feed_name == "status/github":
@@ -385,11 +381,16 @@ async def test_feed_reaches_persisted_signed_webhook_after_restart(
             target = origin + "/release"
             with pytest.raises(MCPError) as error:
                 await subscribe_webhook(
-                    host, FEED_EVENT, {}, url=target, secret=secret, ttl_ms=300_000
+                    host, "web-monitors", {}, url=target, secret=secret, ttl_ms=300_000
                 )
             assert error.value.error.code == INVALID_PARAMS
             lease = await subscribe_webhook(
-                host, FEED_EVENT, arguments, url=target, secret=secret, ttl_ms=300_000
+                host,
+                "web-monitors",
+                arguments,
+                url=target,
+                secret=secret,
+                ttl_ms=300_000,
             )
 
         if feed_name == "status/github":
@@ -399,25 +400,23 @@ async def test_feed_reaches_persisted_signed_webhook_after_restart(
         async with serve(app()):
             subscription_id, event = await incoming.get()
         assert subscription_id == lease.id
-        assert event["name"] == FEED_EVENT
+        assert event["name"] == "web-monitors"
         assert event["eventId"]
-        assert event["data"]["feed"] == feed_name
+        assert event["data"]["name"] == feed_name
         assert event["data"]["type"] == expected_type
         payload = event["data"]["payload"]
         assert {key: payload[key] for key in expected_fields} == expected_fields
         assert incoming.empty()
 
 
-@pytest.mark.parametrize(
-    "arguments", [{"kinds": "patch"}, {"all": True, "feeds": ["fastmcp"]}]
-)
+@pytest.mark.parametrize("arguments", [{"kinds": "patch"}, {"kinds": ["patch"]}])
 async def test_release_poll_rejects_invalid_filter(tmp_path, live_index, arguments):
     feed, _, _, _, _ = live_index
     async with events_client(
         create_server(tmp_path / "agenda.db", feeds=[feed], scheduler="local")
     ) as client:
         with pytest.raises(MCPError):
-            await poll_events_mcp(client, FEED_EVENT, arguments)
+            await poll_events_mcp(client, "web-monitors", arguments)
 
 
 async def test_cli_enables_fastmcp_feed(tmp_path, monkeypatch, live_index):

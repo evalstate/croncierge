@@ -19,7 +19,7 @@ class Clocks(Amenity):
     _keeps_records = False
 
     def __init__(self) -> None:
-        super().__init__("clocks")
+        super().__init__("clocks", follow="clocks")
         self.event(CLOCK_FIRED)(ClockFired)
 
 

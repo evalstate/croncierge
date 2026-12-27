@@ -41,7 +41,7 @@ If you’re using an MCP client directly, this [`create_pypi_feed`](../docs/refe
 }
 ```
 
-Subscribe to `feed.event` with `{"feeds":["fastmcp-releases"]}`. The first successful check records existing versions. Later checks report new stable versions. Set `every` to a whole number of minutes, hours, or days from `1m` through `365d`.
+Subscribe to `web-monitors` with `{"monitors":["fastmcp-releases"]}`. The first successful check records existing versions. Later checks report new stable versions. Set `every` to a whole number of minutes, hours, or days from `1m` through `365d`.
 
 To follow [FastMCP on GitHub](../docs/catalog.mdx#configure-a-feed) too, call `create_github_feed` with `{"name":"fastmcp-github","repository":"PrefectHQ/fastmcp","every":"30m"}`. A PyPI upload and a GitHub release can each send a callback for the same version.
 
@@ -56,7 +56,7 @@ uvx croncierge --feed github/astral-sh/uv --feed status/github
 
 The server uses each selected source ID as the feed name. For a scoped package like `@modelcontextprotocol/sdk`, use [the npm tool example](../docs/catalog/npm.mdx#subscribe-to-a-package) to choose a local name without `@`.
 
-To follow uv releases, subscribe to `feed.event` with `{"feeds":["github/astral-sh/uv"]}`. To hear only about GitHub incident resolutions, use `{"feeds":["status/github"],"kinds":["resolved"]}`.
+To follow uv releases, subscribe to `web-monitors` with `{"monitors":["github/astral-sh/uv"]}`. To hear only about GitHub incident resolutions, use `{"monitors":["status/github"],"kinds":["resolved"]}`.
 
 An external scheduler can call `get_feed("github/astral-sh/uv")` from the `croncierge` package and [read that source once per run](../docs/feeds.mdx#run-a-single-check). A separate worker can forward selected facts using the `post` tool. That path sends `message.published`, so subscribers can tell it apart from a server-installed feed.
 

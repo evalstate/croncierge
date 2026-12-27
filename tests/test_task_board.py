@@ -14,7 +14,7 @@ from test_amenities import call, store, until  # noqa: F401
 from test_postgres import dsn  # noqa: F401
 
 import croncierge
-from croncierge import FEED_EVENT, Croncierge, Tasks, amenities, task_board
+from croncierge import Croncierge, Tasks, amenities, task_board
 from croncierge.cli import main
 
 
@@ -46,15 +46,15 @@ async def advance(client, clock, minutes):
 
 
 class Agent:
-    """One subscription to feed.event, as {"agent": name} plus any boards."""
+    """One subscription to tasks, as {"agent": name} plus any boards."""
 
     def __init__(self, client, name, *boards):
         self.client, self.name, self.cursor = client, name, None
-        self.filters = {"agent": name} | ({"feeds": list(boards)} if boards else {})
+        self.filters = {"agent": name} | ({"boards": list(boards)} if boards else {})
 
     async def hears(self):
         batch = await poll_events_mcp(
-            self.client, FEED_EVENT, self.filters, cursor=self.cursor
+            self.client, "tasks", self.filters, cursor=self.cursor
         )
         self.cursor = batch.cursor
         return [event.data["type"] for event in batch.events]
@@ -73,9 +73,11 @@ async def agents(client):
 
 
 async def create(client, **options):
-    return await call(
+    task = await call(
         client, "create_task", board="reviews", title="Review", from_="lead", **options
     )
+    assert task.pop("subscription") == {"name": "tasks", "arguments": {"agent": "lead"}}
+    return task
 
 
 async def claim(client, task, name, **options):
@@ -397,14 +399,16 @@ async def test_a_claim_can_change_between_a_lease_and_none(client, clock):
 
 
 async def test_labels_sort_tasks_and_events(client):
-    filters = {"label": "docs"}
-    cursor = (await poll_events_mcp(client, "task.available", filters)).cursor
+    filters = {"agent": "fixer", "boards": ["reviews"], "labels": ["docs"]}
+    cursor = (await poll_events_mcp(client, "tasks", filters)).cursor
     docs = await create(client, labels=["docs", "urgent", "docs"])
     bug = await create(client, labels=["bug"])
     assert docs["labels"] == ["docs", "urgent"]
     assert await listed(client, label="docs") == [docs]
-    batch = await poll_events_mcp(client, "task.available", filters, cursor=cursor)
-    assert [event.data["task_id"] for event in batch.events] == [docs["task_id"]]
+    batch = await poll_events_mcp(client, "tasks", filters, cursor=cursor)
+    assert [event.data["payload"]["task_id"] for event in batch.events] == [
+        docs["task_id"]
+    ]
     changed = await update(client, bug, "lead", labels=["docs"])
     assert (changed["labels"], changed["update_count"]) == (["docs"], 0)
     assert len(await listed(client, label="docs")) == 2
@@ -466,26 +470,24 @@ async def test_a_list_shows_the_latest_update_and_one_task_shows_them_all(client
     assert await listed(client, task_id="nope") == []
 
 
-async def test_events_advertise_their_filters(client):
-    offered = {event.name: event for event in await list_events(client)}
-    for name in (
-        "task.available",
-        "task.blocked",
-        "task.lease_ending",
-        "task.finished",
-    ):
-        assert set(offered[name].input_schema["properties"]) == {
-            "board",
-            "label",
-            "agent",
-        }
-    filters = {"board": "reviews", "agent": "fixer"}
-    cursor = (await poll_events_mcp(client, "task.available", filters)).cursor
+async def test_the_subscription_advertises_its_filters(client):
+    offered = {event.name: event for event in await list_events(client)}["tasks"]
+    assert set(offered.input_schema["properties"]) == {
+        "agent",
+        "boards",
+        "labels",
+        "types",
+        "all",
+    }
+    filters = {"boards": ["reviews"], "agent": "fixer"}
+    cursor = (await poll_events_mcp(client, "tasks", filters)).cursor
     task = await create(client)
     await create(client, assignee="rival")
     await call(client, "create_task", board="other", title="No", from_="lead")
-    batch = await poll_events_mcp(client, "task.available", filters, cursor=cursor)
-    assert [event.data["task_id"] for event in batch.events] == [task["task_id"]]
+    batch = await poll_events_mcp(client, "tasks", filters, cursor=cursor)
+    assert [event.data["payload"]["task_id"] for event in batch.events] == [
+        task["task_id"]
+    ]
 
 
 async def test_listing_and_deleting_a_board(client):
@@ -516,7 +518,7 @@ def test_the_task_board_uses_only_the_public_api():
         if isinstance(node, ast.ImportFrom) and node.level
         for name in node.names
     }
-    assert imported == {"Amenity", "Transaction", "Addressed", "Sender"}
+    assert imported == {"Amenity", "Transaction", "Addressed", "Event", "Sender"}
     assert imported <= set(croncierge.__all__)
     private = {
         node.attr

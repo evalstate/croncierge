@@ -32,10 +32,10 @@ Choose GitHub for release notes and PyPI for the package you can install. If you
   }
   ```
 
-  [Subscribe](/subscriptions) to `feed.event` with these arguments. If you already have this feed, use its name and skip creation.
+  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this feed, use its name and skip creation.
 
-  ```json feed.event
-  {"feeds": ["fastmcp-github"]}
+  ```json web-monitors
+  {"monitors": ["fastmcp-github"]}
   ```
 
   Read the tag from `payload.details.tag` and the link from `payload.url`. Editing an existing release with the same `release_id` won’t send another callback.
@@ -44,11 +44,11 @@ Choose GitHub for release notes and PyPI for the package you can install. If you
 </Accordion>
 
 <Accordion title="Historical callback data">
-  Here’s the `data` field of a [`feed.event` callback](/reference/event) for the historical example.
+  Here’s the `data` field of a [`web-monitors` callback](/reference/event) for the historical example.
 
   ```json data
   {
-    "feed": "fastmcp-github",
+    "name": "fastmcp-github",
     "type": "github.release",
     "payload": {
       "feed": "github/prefecthq/fastmcp",

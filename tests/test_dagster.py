@@ -13,7 +13,6 @@ from fastmcp_events import EventsClientExtension, subscribe_events
 from pydantic import BaseModel
 
 from croncierge import (
-    FEED_EVENT,
     Batch,
     Croncierge,
     Feed,
@@ -74,7 +73,7 @@ async def test_dynamic_source_in_sensor_push_and_restart(tmp_path):
         await wait_due(store, "articles")
         assert calls == []
         subscription = subscribe_events(
-            client, FEED_EVENT, {"feeds": ["articles"]}, delivery="push"
+            client, "web-monitors", {"monitors": ["articles"]}, delivery="push"
         )
         async with aclosing(aiter(subscription)) as stream, asyncio.timeout(8):
             incoming = asyncio.create_task(anext(stream))

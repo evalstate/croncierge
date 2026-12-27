@@ -11,7 +11,7 @@ import pytest
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 
-from croncierge import FEED_EVENT, Feed, create_server, markets
+from croncierge import Feed, create_server, markets
 from croncierge.markets import (
     PriceConfig,
     ProductPrice,
@@ -226,7 +226,7 @@ async def test_mcp_daily_percent_across_restarts(tmp_path, monkeypatch):
                 return
             await asyncio.sleep(0.01)
 
-    filters = {"feeds": ["watch"]}
+    filters = {"monitors": ["watch"]}
     async with asyncio.timeout(5):
         async with connect() as caller:
             await caller.call_tool(
@@ -234,12 +234,12 @@ async def test_mcp_daily_percent_across_restarts(tmp_path, monkeypatch):
                 {"name": "watch", "symbol": "ABC", "percent": 2},
             )
             await wait_checked(caller)
-            cursor = (await poll_events_mcp(caller, FEED_EVENT, filters)).cursor
+            cursor = (await poll_events_mcp(caller, "web-monitors", filters)).cursor
         now += timedelta(minutes=1)
         price = 102
         async with connect() as worker:
             sub = subscribe_events(
-                worker, FEED_EVENT, filters, cursor=cursor, delivery="push"
+                worker, "web-monitors", filters, cursor=cursor, delivery="push"
             )
             async with aclosing(aiter(sub)) as stream:
                 event = await anext(stream)
@@ -251,7 +251,7 @@ async def test_mcp_daily_percent_across_restarts(tmp_path, monkeypatch):
             async with connect() as worker:
                 await wait_checked(worker)
                 replay = await poll_events_mcp(
-                    worker, FEED_EVENT, filters, cursor=cursor
+                    worker, "web-monitors", filters, cursor=cursor
                 )
                 assert [item.event_id for item in replay.events] == [event.event_id]
 

@@ -40,10 +40,10 @@ One incident can have several updates. If you’re waiting for recovery, ask “
   }
   ```
 
-  [Subscribe](/subscriptions) to `feed.event` with these arguments. If you already have this feed, use its name and skip creation.
+  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this feed, use its name and skip creation.
 
-  ```json feed.event
-  {"feeds": ["github-status"]}
+  ```json web-monitors
+  {"monitors": ["github-status"]}
   ```
 
   To receive resolutions only, add `"kinds": ["resolved"]` to the subscription. This skips `monitoring` updates. An incident disappearing from the page doesn’t count as a resolution.
@@ -52,11 +52,11 @@ One incident can have several updates. If you’re waiting for recovery, ask “
 </Accordion>
 
 <Accordion title="Historical callback data">
-  Here’s the `data` field of a [`feed.event` callback](/reference/event) for the historical example.
+  Here’s the `data` field of a [`web-monitors` callback](/reference/event) for the historical example.
 
   ```json data
   {
-    "feed": "github-status",
+    "name": "github-status",
     "type": "status.incident",
     "payload": {
       "feed": "status/github",

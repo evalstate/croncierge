@@ -12,7 +12,7 @@ from fastmcp.tools import ToolResult
 from pydantic import AwareDatetime, BaseModel, Field
 
 from .amenities import Amenity, Transaction
-from .events import Addressed
+from .events import Addressed, Event
 from .messages import Sender
 
 PAGE = [
@@ -105,6 +105,12 @@ class Task(BaseModel):
     finished_at: AwareDatetime | None
 
 
+class Created(Task):
+    subscription: dict[str, Any] = Field(
+        description="Subscribe with this, if you haven't, to be woken when it's done."
+    )
+
+
 class Shown(BaseModel):
     """What the app draws. Listed tasks have only their latest update."""
 
@@ -120,24 +126,6 @@ class TaskEvent(Addressed):
     board: str
     title: str
     labels: list[str]
-
-    def for_subscription(
-        self,
-        board: str | None = None,
-        label: str | None = None,
-        agent: str | None = None,
-    ) -> "TaskEvent | None":
-        """Select one board and/or one label, and leave out events that aren't for this
-        agent."""
-        if board is not None and board != self.board:
-            return None
-        if label is not None and label not in self.labels:
-            return None
-        if agent is not None and (
-            agent == self.from_ or (self.to is not None and agent not in self.to)
-        ):
-            return None
-        return self
 
 
 class TaskAvailable(TaskEvent):
@@ -174,12 +162,29 @@ INSTRUCTIONS = (
     "Work that exactly one agent should do: create_task offers it on a board, "
     "claim_task takes it for a limited time, and finish_task reports the result "
     "to whoever asked. Use blocked_by for work that has to wait for other tasks. "
-    'A worker subscribes to feed.event once, e.g. {"agent":"fixer","feeds":'
+    'A worker subscribes to tasks once, e.g. {"agent":"fixer","boards":'
     '["reviews"]}, to hear about new tasks on the reviews board, tasks assigned to '
-    "it, warnings before its leases end, and messages for it. list_tasks shows a "
+    "it, and warnings before its leases end. list_tasks shows a "
     "board, whether or not you subscribe. If you can't go on, call update_task "
     "with blocked=true and say what you need."
 )
+
+
+def labeled(
+    event: Event,
+    boards: list[str] | None = None,
+    labels: Annotated[
+        Labels | None,
+        Field(description="Narrow open tasks to those with any of these labels."),
+    ] = None,
+) -> bool | None:
+    if not labels:
+        return None
+    found = event.payload.get("labels")
+    if not isinstance(found, list) or not set(labels).intersection(found):
+        return False
+    # On their own, labels cover every board.
+    return True if boards is None and event.payload.get("to") is None else None
 
 
 class Tasks(Amenity):
@@ -191,7 +196,7 @@ class Tasks(Amenity):
             lease_minutes: How long an agent holds a task if it doesn't say. Pass None to
                 let agents hold tasks without a lease.
         """
-        super().__init__("tasks", instructions=INSTRUCTIONS)
+        super().__init__("tasks", instructions=INSTRUCTIONS, follow="boards")
         _build(self, lease_minutes)
 
 
@@ -200,6 +205,7 @@ def _build(tasks: Amenity, default: int | None) -> None:
     tasks.event("task.blocked")(TaskBlocked)
     tasks.event("task.lease_ending")(LeaseEnding)
     tasks.event("task.finished")(TaskFinished)
+    tasks.filter(labeled)
     page = tasks.page("Task board", *PAGE)
 
     @tasks.tool(annotations={"destructiveHint": False, "idempotentHint": False})
@@ -222,9 +228,9 @@ def _build(tasks: Amenity, default: int | None) -> None:
         ] = None,
         blocked_by: BlockedBy | None = None,
         labels: Labels | None = None,
-    ) -> Task:
+    ) -> Created:
         """Offer work that exactly one agent should do. Agents are woken once nothing
-        blocks it. Subscribe with your name first, and you are woken with task.finished."""
+        blocks it. subscription in the result wakes you with task.finished."""
         with tasks.transaction() as tx:
             task = TaskRecord(
                 board=board,
@@ -238,7 +244,8 @@ def _build(tasks: Amenity, default: int | None) -> None:
             )
             depend(tx, task, blocked_by or [])
             settle(tx, task, "created", from_=from_)
-            return view(tx, task)
+            subscription = {"name": tasks.name, "arguments": {"agent": from_}}
+            return Created(**dict(view(tx, task)), subscription=subscription)
 
     @tasks.tool(annotations={"destructiveHint": False, "idempotentHint": True})
     def claim_task(

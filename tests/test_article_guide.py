@@ -10,7 +10,7 @@ from fastmcp_events import EventsClientExtension, poll_events_mcp
 from support import next_push, serve
 from test_docs import arguments
 
-from croncierge import FEED_EVENT, Feed, create_server, web_feeds
+from croncierge import Feed, create_server, web_feeds
 from croncierge.broker import Broker
 
 ORIGIN = "https://blog.github.com"
@@ -32,7 +32,7 @@ def rss(*articles):
 
 async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
     guide = dict(arguments("catalog/articles.mdx"))
-    request, filters = guide["create_articles_feed"], guide[FEED_EVENT]
+    request, filters = guide["create_articles_feed"], guide["web-monitors"]
     name = request["name"]
     current = rss(FIRST, SECOND)
     served = asyncio.Queue()
@@ -81,7 +81,7 @@ async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
             asyncio.TaskGroup() as tasks,
         ):
             incoming, cursor = await next_push(
-                client, FEED_EVENT, filters, stack, tasks
+                client, "web-monitors", filters, stack, tasks
             )
             receipt = (
                 await client.call_tool("create_articles_feed", request)
@@ -91,27 +91,29 @@ async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
             checked = await observe_snapshot(client)
             assert not incoming.done()
             assert not (
-                await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+                await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
             ).events
 
             current = rss(SECOND, FIRST)
             checked = await observe_snapshot(client, checked)
             assert not incoming.done()
             assert not (
-                await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+                await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
             ).events
 
             current = rss(NEW, SECOND, FIRST)
             event = await incoming
             assert event.data == {
-                "feed": name,
+                "name": name,
                 "type": "article.published",
                 "payload": {"url": ORIGIN + "/security/new/", "title": "A new post"},
             }
             # The source returns the same snapshot again on the next check.
             checked = await observe_snapshot(client, checked)
             await observe_snapshot(client, checked)
-            replay = await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+            replay = await poll_events_mcp(
+                client, "web-monitors", filters, cursor=cursor
+            )
             assert replay.events == [event]
 
         # A fresh server receives the same entries in another order.
@@ -121,5 +123,7 @@ async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
             Client(url + "/mcp", extensions=[EventsClientExtension()]) as client,
         ):
             await observe_snapshot(client)
-            replay = await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+            replay = await poll_events_mcp(
+                client, "web-monitors", filters, cursor=cursor
+            )
             assert replay.events == [event]

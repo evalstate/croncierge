@@ -11,7 +11,7 @@ from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_eve
 from mcp.shared.exceptions import MCPError
 from mcp_types import Implementation
 
-from croncierge import FEED_EVENT, Amenity, Croncierge
+from croncierge import Amenity, Croncierge
 from croncierge.activity import _kind
 from croncierge.definitions import Definition
 
@@ -49,7 +49,7 @@ async def until(client, found):
 @asynccontextmanager
 async def listening(client, arguments):
     async def listen():
-        async for _ in subscribe_events(client, FEED_EVENT, arguments):
+        async for _ in subscribe_events(client, "messages", arguments):
             pass
 
     task = asyncio.create_task(listen())
@@ -89,15 +89,15 @@ async def test_it_shows_who_is_subscribed_and_what_they_got(server):
 
 async def test_a_poll_counts_as_a_connection(server):
     async with connect(server, "codex") as client:
-        everything = {"all": True}
-        cursor = (await poll_events_mcp(client, FEED_EVENT, everything)).cursor
+        everything = {"agent": "fixer", "all": True}
+        cursor = (await poll_events_mcp(client, "messages", everything)).cursor
         await post(client, "main is red")
-        await poll_events_mcp(client, FEED_EVENT, everything, cursor=cursor)
+        await poll_events_mcp(client, "messages", everything, cursor=cursor)
         with pytest.raises(MCPError):
-            await poll_events_mcp(client, FEED_EVENT, {"nope": 1})
+            await poll_events_mcp(client, "messages", {"nope": 1})
         shown = await show(client)
         [poll] = shown["subscriptions"]
-        assert (poll["delivery"], poll["agent"], poll["sent"]) == ("poll", None, 1)
+        assert (poll["delivery"], poll["agent"], poll["sent"]) == ("poll", "fixer", 1)
         assert poll["arguments"] == everything
         [receipt] = shown["events"][0]["receipts"]
         assert receipt["client"] == "codex 1.0"

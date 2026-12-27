@@ -15,7 +15,6 @@ from fastmcp.server.auth import ssrf
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 
 from croncierge import (
-    FEED_EVENT,
     Croncierge,
     Feed,
     FeedError,
@@ -393,7 +392,7 @@ async def test_sqlite_restart_and_cadence_edit(tmp_path, upstream):
 
     server = open_server()
     upstream.extend([200, 503])
-    args = {"feeds": ["health"]}
+    args = {"monitors": ["health"]}
     async with (
         asyncio.timeout(5),
         Client(server, extensions=[EventsClientExtension()]) as client,
@@ -406,7 +405,7 @@ async def test_sqlite_restart_and_cadence_edit(tmp_path, upstream):
             if details.get("check") and details["check"]["status"] == "ok":
                 break
             await asyncio.sleep(0.01)
-        cursor = (await poll_events_mcp(client, FEED_EVENT, args)).cursor
+        cursor = (await poll_events_mcp(client, "web-monitors", args)).cursor
     reopened = open_server()
     await reopened.update_feed("health", config={"every": "1h"})
     async with (
@@ -414,7 +413,7 @@ async def test_sqlite_restart_and_cadence_edit(tmp_path, upstream):
         Client(reopened, extensions=[EventsClientExtension()]) as worker,
     ):
         subscription = subscribe_events(
-            worker, FEED_EVENT, args, cursor=cursor, delivery="push"
+            worker, "web-monitors", args, cursor=cursor, delivery="push"
         )
         async with aclosing(aiter(subscription)) as stream:
             event = await anext(stream)

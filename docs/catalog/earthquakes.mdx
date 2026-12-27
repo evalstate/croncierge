@@ -32,10 +32,10 @@ The USGS feed covers the past day, so a long outage can cause missed reports. Us
   }
   ```
 
-  [Subscribe](/subscriptions) to `feed.event` with these arguments. If you already have this feed, use its name and skip creation.
+  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this feed, use its name and skip creation.
 
-  ```json feed.event
-  {"feeds": ["quakes"]}
+  ```json web-monitors
+  {"monitors": ["quakes"]}
   ```
 
   The earthquake time is in `payload.occurred_at`. The location in `payload.details.place` can be null. Changing only `every` preserves progress. After a change to the minimum, the next check records current matches quietly and keeps earlier events in history.
@@ -44,11 +44,11 @@ The USGS feed covers the past day, so a long outage can cause missed reports. Us
 </Accordion>
 
 <Accordion title="Historical callback data">
-  Here’s the `data` field of a [`feed.event` callback](/reference/event) for the historical example.
+  Here’s the `data` field of a [`web-monitors` callback](/reference/event) for the historical example.
 
   ```json data
   {
-    "feed": "quakes",
+    "name": "quakes",
     "type": "usgs.earthquake",
     "payload": {
       "feed": "earthquakes/4.5",

@@ -10,7 +10,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 
-from croncierge import FEED_EVENT, create_server
+from croncierge import create_server
 
 MESSAGE_EVENT = "message.published"
 
@@ -34,10 +34,14 @@ async def test_published_envelope_matches_push_and_exact_case_poll(server, clien
     async with Client(server) as publisher, asyncio.timeout(10):
         await call(publisher, "create_channel", name="releases")
         await call(publisher, "create_channel", name="Releases")
-        filters = {"feeds": ["releases"], "types": [MESSAGE_EVENT]}
-        other_filter = {"feeds": ["Releases"]}
-        other_cursor = (await poll_events_mcp(client, FEED_EVENT, other_filter)).cursor
-        subscription = subscribe_events(client, FEED_EVENT, filters, delivery="push")
+        filters = {
+            "agent": "listener",
+            "channels": ["releases"],
+            "types": [MESSAGE_EVENT],
+        }
+        other_filter = {"agent": "listener", "channels": ["Releases"]}
+        other_cursor = (await poll_events_mcp(client, "messages", other_filter)).cursor
+        subscription = subscribe_events(client, "messages", filters, delivery="push")
         async with (
             aclosing(aiter(subscription)) as stream,
             asyncio.TaskGroup() as tasks,
@@ -66,20 +70,20 @@ async def test_published_envelope_matches_push_and_exact_case_poll(server, clien
         assert datetime.fromisoformat(receipt["timestamp"]) == datetime.fromisoformat(
             event.timestamp
         )
-        assert event.name == FEED_EVENT
+        assert event.name == "messages"
         assert (
             event.data
             == receipt["data"]
             == {
-                "feed": "releases",
+                "name": "releases",
                 "type": MESSAGE_EVENT,
                 "payload": payload | {"thread": event.event_id},
             }
         )
-        polled = await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+        polled = await poll_events_mcp(client, "messages", filters, cursor=cursor)
         assert polled.events == [event]
         case_events = await poll_events_mcp(
-            client, FEED_EVENT, other_filter, cursor=other_cursor
+            client, "messages", other_filter, cursor=other_cursor
         )
         assert [item.event_id for item in case_events.events] == [other["event_id"]]
 
@@ -104,8 +108,8 @@ async def test_published_envelope_matches_push_and_exact_case_poll(server, clien
 )
 async def test_publish_rejects_invalid_arguments_without_emitting(client, changes):
     await call(client, "create_channel", name="releases")
-    filters = {"all": True}
-    cursor = (await poll_events_mcp(client, FEED_EVENT, filters)).cursor
+    filters = {"agent": "listener", "all": True}
+    cursor = (await poll_events_mcp(client, "messages", filters)).cursor
     with pytest.raises(ToolError):
         await call(
             client,
@@ -113,7 +117,7 @@ async def test_publish_rejects_invalid_arguments_without_emitting(client, change
             **({"from": "ci", "channel": "releases", "message": "Ready"} | changes),
         )
     assert not (
-        await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+        await poll_events_mcp(client, "messages", filters, cursor=cursor)
     ).events
 
 
@@ -166,13 +170,12 @@ async def test_delete_event_removes_a_message_from_a_channel(client):
 async def test_agents_sharing_a_channel_address_each_other_and_reply(client):
     """Each agent filters by its own name, so one channel carries both directions."""
     await call(client, "create_channel", name="builds")
-    await call(client, "create_clock", name="bell", when="in 1s")
 
     async def received(name, cursor=None):
         return await poll_events_mcp(
             client,
-            FEED_EVENT,
-            {"feeds": ["builds", "bell"], "agent": name},
+            "messages",
+            {"channels": ["builds"], "agent": name},
             cursor=cursor,
         )
 
@@ -204,18 +207,9 @@ async def test_agents_sharing_a_channel_address_each_other_and_reply(client):
         "message": "Fixed",
         "context": {},
     }
-    async with asyncio.timeout(10):
-        while not (await call(client, "list_events", feed="bell"))["events"]:
-            await asyncio.sleep(0.05)
     for name, direct in {"fixer": request, "caller": reply}.items():
         events = (await received(name, cursors[name])).events
-        assert [e.event_id for e in events if e.data["feed"] == "builds"] == [
-            news["event_id"],
-            direct["event_id"],
-        ]
-        assert [e.data["type"] for e in events if e.data["feed"] == "bell"] == [
-            "clock.fired"
-        ]
+        assert [e.event_id for e in events] == [news["event_id"], direct["event_id"]]
 
 
 @pytest.mark.parametrize(
@@ -223,28 +217,26 @@ async def test_agents_sharing_a_channel_address_each_other_and_reply(client):
     [
         ({"agent": "fixer"}, ["builds:direct", "deploys:group"]),
         (
-            {"feeds": ["builds"], "agent": "fixer"},
+            {"channels": ["builds"], "agent": "fixer"},
             ["builds:direct", "builds:everyone", "deploys:group"],
-        ),
-        (
-            {"types": ["clock.fired"], "agent": "fixer"},
-            ["builds:direct", "deploys:group"],
         ),
         (
             {"all": True, "agent": "fixer"},
             [
                 "builds:direct",
                 "builds:everyone",
+                "builds:nobody",
+                "builds:other",
                 "deploys:group",
             ],
         ),
     ],
-    ids=["alone", "feeds", "unmatched-types", "all"],
+    ids=["alone", "channels", "all"],
 )
 async def test_agent_filter_selects_messages_by_recipient(client, filters, expected):
     await call(client, "create_channel", name="builds")
     await call(client, "create_channel", name="deploys")
-    cursor = (await poll_events_mcp(client, FEED_EVENT, filters)).cursor
+    cursor = (await poll_events_mcp(client, "messages", filters)).cursor
     for feed, message, sender, recipients in (
         ("builds", "direct", "ci", {"to": ["fixer"]}),
         ("builds", "everyone", "ci", {}),
@@ -264,8 +256,8 @@ async def test_agent_filter_selects_messages_by_recipient(client, filters, expec
         )
         payload = receipt["data"]["payload"]
         assert payload.get("to") == recipients.get("to")
-    page = await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+    page = await poll_events_mcp(client, "messages", filters, cursor=cursor)
     assert (
-        sorted(f"{e.data['feed']}:{e.data['payload']['message']}" for e in page.events)
+        sorted(f"{e.data['name']}:{e.data['payload']['message']}" for e in page.events)
         == expected
     )

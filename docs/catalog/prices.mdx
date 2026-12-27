@@ -14,10 +14,10 @@ Croncierge checks every five minutes by default. If the first price is 49 USD, y
 A price can change and return to its original value between checks. Croncierge can only report prices the source supplies in the requested currency.
 
 <Accordion title="MCP request and subscription for the local test">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the price alert.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the price alert.
 
-  ```json feed.event
-  {"feeds": ["item-price"]}
+  ```json web-monitors
+  {"monitors": ["item-price"]}
   ```
 
   The [local test](#connect-a-price-source) below defines `item-1`. For a real alert, use the product ID from your catalog.

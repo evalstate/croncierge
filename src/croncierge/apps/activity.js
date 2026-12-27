@@ -19,6 +19,8 @@ const ICONS = {
 // The groups in the sidebar, and what one feed in each is called.
 const ORDER = ["messages", "tasks", "clocks"];
 const ONE = { messages: "Channel", tasks: "Board", clocks: "Clock", "web-monitors": "Monitor" };
+// What a subscription to each one calls its list of names.
+const NAMES = { messages: "channels", tasks: "boards", clocks: "clocks", "web-monitors": "monitors" };
 const MANY = 10; // A group with more feeds than this starts collapsed.
 const folds = new Map(); // Group to whether it is collapsed.
 // The small label beside a feed. Others show their type as it is.
@@ -99,23 +101,18 @@ function row(event) {
 
 // Connections
 
-// A subscription names feeds alone, so it can cover several groups.
-function selected(name) {
-  const found = shown.feeds.filter((feed) => feed.name === name);
-  return label(name, found.length === 1 ? found[0].group : "");
-}
-
 function selects({ event, arguments: input }) {
-  const { agent, feeds, types, kinds, threads, all, ...rest } = input;
-  const parts = [];
-  if (all) parts.push("Every event");
-  if (agent) parts.push(`Sent to ${agent}`);
-  if (feeds) parts.push((agent ? "plus " : "") + feeds.map(selected).join(", "));
-  for (const [name, list] of Object.entries({ types, kinds }))
+  const { agent, types, kinds, labels, threads, all, ...rest } = input;
+  const names = rest[NAMES[event] || "names"];
+  delete rest[NAMES[event] || "names"];
+  const parts = [titleOf(event)];
+  if (all) parts.push("every event");
+  if (agent) parts.push(`sent to ${agent}`);
+  if (names) parts.push((agent ? "plus " : "") + names.map((name) => label(name, event)).join(", "));
+  for (const [name, list] of Object.entries({ types, kinds, labels }))
     if (list) parts.push(`${list.length === 1 ? name.slice(0, -1) : name} ${list.join(", ")}`);
   if (threads) parts.push(count(threads.length, "thread", "threads"));
   for (const [name, value] of Object.entries(rest)) parts.push(`${name} ${value}`);
-  if (event !== "feed.event") parts.unshift(event);
   const text = parts.join(", ");
   return text[0].toUpperCase() + text.slice(1);
 }

@@ -10,7 +10,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, poll_events_mcp
 from test_postgres import dsn  # noqa: F401
 
-from croncierge import FEED_EVENT, Clock, Croncierge, Feed, PostgresStore, SQLiteStore
+from croncierge import Clock, Croncierge, Feed, PostgresStore, SQLiteStore
 from croncierge.definitions import Definition
 
 
@@ -83,9 +83,9 @@ async def test_tools_ask_for_a_type_when_a_name_is_shared(store):
 
         clock = await call(client, "get_feed", name="builds", type="clock")
         assert (clock["config"]["note"], clock["type"]) == ("Check", "clock")
-        assert clock["subscription"]["arguments"] == {
-            "feeds": ["builds"],
-            "types": ["clock.fired"],
+        assert clock["subscription"] == {
+            "name": "clocks",
+            "arguments": {"clocks": ["builds"]},
         }
         paused = await call(
             client, "update_feed", name="builds", type="clock", paused=True
@@ -127,24 +127,22 @@ async def test_deleting_one_keeps_the_others(store):
         assert await types(client) == []
 
 
-async def test_types_narrow_a_subscription_to_a_shared_name(store):
+async def test_a_subscription_hears_only_its_own_amenity(store):
     async with connect(store) as client:
-        both = {"feeds": ["builds"]}
-        only = {"feeds": ["builds"], "types": ["message.published"]}
-        cursors = [
-            (await poll_events_mcp(client, FEED_EVENT, f)).cursor for f in (both, only)
-        ]
+        filters = {
+            "messages": {"agent": "listener", "channels": ["builds"]},
+            "tasks": {"agent": "listener", "boards": ["builds"]},
+        }
+        cursors = {
+            name: (await poll_events_mcp(client, name, arguments)).cursor
+            for name, arguments in filters.items()
+        }
         await use_everywhere(client)
-        heard = [
-            [
-                event.data["type"]
-                for event in (
-                    await poll_events_mcp(client, FEED_EVENT, f, cursor=cursor)
-                ).events
-            ]
-            for f, cursor in zip((both, only), cursors, strict=True)
-        ]
-        assert heard == [["message.published", "task.available"], ["message.published"]]
+        heard = {}
+        for name, arguments in filters.items():
+            batch = await poll_events_mcp(client, name, arguments, cursor=cursors[name])
+            heard[name] = [event.data["type"] for event in batch.events]
+        assert heard == {"messages": ["message.published"], "tasks": ["task.available"]}
 
 
 async def test_a_clock_with_a_shared_name_fires_as_itself(store):
@@ -155,35 +153,28 @@ async def test_a_clock_with_a_shared_name_fires_as_itself(store):
         [fired] = (await call(client, "list_events", feed="builds", type="clock"))[
             "events"
         ]
-        assert fired["data"]["feed"] == "builds"
+        assert fired["data"]["name"] == "builds"
         assert fired["data"]["payload"]["clock"] == "builds"
 
 
-async def test_a_source_keeps_its_name_to_itself(store):
+async def test_a_source_can_share_its_name_too(store):
     async with connect(store, catalog=True) as client:
-        await call(client, "create_channel", name="builds")
-        await call(client, "create_pypi_feed", name="all", package="httpx")
-        for tool, arguments in {
-            "post": {"channel": "all", "message": "Hi", "from_": "ci"},
-            "create_channel": {"name": "all"},
-            "create_task": {"board": "all", "title": "Fix", "from_": "ci"},
-            "create_clock": {"name": "all", "when": "in 1h"},
-        }.items():
-            with pytest.raises(ToolError, match=r"already|does not accept"):
-                await call(client, tool, **arguments)
+        await call(client, "create_pypi_feed", name="builds", package="httpx")
+        await use_everywhere(client)
+        assert await types(client) == ["channel", "clock", "pypi", "tasks"]
         with pytest.raises(ToolError, match="already exists"):
             await call(client, "create_npm_feed", name="builds", package="react")
 
 
 async def test_python_can_declare_a_clock_and_a_channel_with_one_name(store):
     for _ in range(2):
-        clock = Clock("builds", "every 1h", publishable=True)
+        clock = Clock("builds", "every 1h")
         channel = Feed("builds")
         async with connect(store, feeds=[clock, channel]) as client:
             assert (await clock.get()).type == "clock"
             assert (await channel.get()).type == "channel"
             await channel.publish("Red")
-            with pytest.raises(ValueError, match="also named"):
+            with pytest.raises(ValueError, match="Post to a channel"):
                 await clock.publish("Lost")
             assert await types(client) == ["channel", "clock"]
 

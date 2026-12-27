@@ -68,8 +68,8 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
         assert set(schema["required"]) == {"name", "station"}
         assert schema["properties"]["every"]["exclusiveMinimum"] == 0
         assert schema["properties"]["every"]["default"] == 60
-        assert "Subscribe" in others["create_weather_feed"].description
-        assert "Subscribe" in others["create_clock"].description
+        assert "subscription" in others["create_weather_feed"].description
+        assert "subscription" in others["create_clock"].description
         assert (
             "github"
             in others["create_incident_feed"].input_schema["properties"]["service"][

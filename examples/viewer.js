@@ -19,7 +19,7 @@ function summary(row) {
     case "connected":
       return "Worker connected";
     case "listening":
-      return "Subscribed to feed.event";
+      return "Subscribed to clocks";
     case "created":
       return row.receipt.name + " created";
     case "observed": {
@@ -63,7 +63,7 @@ function detail(row) {
     case "connected":
       return "events/list";
     case "listening":
-      return "feed.event · push";
+      return "clocks · push";
     case "exit":
       return "create_clock · result";
     case "observed":

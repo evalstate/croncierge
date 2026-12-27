@@ -6,9 +6,8 @@ from .activity import Activity
 from .amenities import Amenity, Page, Transaction
 from .catalog import FeedInfo, available_feeds, get_feed
 from .definitions import FeedType
-from .events import Addressed, FeedEvent
+from .events import Addressed, Event
 from .feeds import (
-    FEED_EVENT,
     Batch,
     Clock,
     Feed,
@@ -31,7 +30,6 @@ from .webhooks import AllowedWebhooks
 
 __all__ = [
     "EVENT",
-    "FEED_EVENT",
     "MESSAGE_EVENT",
     "Activity",
     "Addressed",
@@ -42,9 +40,9 @@ __all__ = [
     "Clocks",
     "Croncierge",
     "DagsterDeployment",
+    "Event",
     "Feed",
     "FeedError",
-    "FeedEvent",
     "FeedInfo",
     "FeedType",
     "FeedUpdate",

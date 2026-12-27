@@ -6,18 +6,14 @@ from dataclasses import dataclass, field
 
 import pytest
 from fastmcp import Client
-from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 from pydantic import BaseModel
 
 from croncierge import (
-    FEED_EVENT,
-    MESSAGE_EVENT,
     Batch,
     Clock,
     Croncierge,
     Feed,
-    FeedEvent,
     FeedType,
     NamedEvent,
     SQLiteStore,
@@ -55,12 +51,12 @@ async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
 
 async def test_python_created_clock_fires_as_native_mcp_event(tmp_path):
     server = Croncierge(store=SQLiteStore(tmp_path / "broker.db"), catalog=False)
-    filters = {"feeds": ["rollout-review"], "types": ["clock.fired"]}
+    filters = {"clocks": ["rollout-review"], "types": ["clock.fired"]}
     async with (
         Client(server, extensions=[EventsClientExtension()]) as client,
         asyncio.timeout(10),
     ):
-        initial = await poll_events_mcp(client, FEED_EVENT, filters)
+        initial = await poll_events_mcp(client, "clocks", filters)
         receipt = await server.create_feed(
             "rollout-review",
             type="clock",
@@ -71,13 +67,13 @@ async def test_python_created_clock_fires_as_native_mcp_event(tmp_path):
             },
         )
         subscription = subscribe_events(
-            client, FEED_EVENT, filters, delivery="push", cursor=initial.cursor
+            client, "clocks", filters, delivery="push", cursor=initial.cursor
         )
         async with aclosing(aiter(subscription)) as stream:
             event = await anext(stream)
 
-        assert event.name == FEED_EVENT
-        assert event.data["feed"] == receipt.name
+        assert event.name == "clocks"
+        assert event.data["name"] == receipt.name
         assert event.data["type"] == "clock.fired"
         assert event.data["payload"]["note"] == "Review the rollout"
         assert event.data["payload"]["context"] == {"ticket": 12}
@@ -97,7 +93,7 @@ async def test_attached_feed_objects_manage_a_channel_before_serving(tmp_path):
     published = await engineering.publish("The rollout has completed")
     event = await on_call.publish("Call back")
     assert (await on_call.list_events()).events == [event]
-    assert event.data.feed == "on-call"
+    assert event.data.name == "on-call"
     assert (await engineering.get()).retention == "1h"
 
     assert await on_call.delete_event(event.event_id)
@@ -156,7 +152,6 @@ async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
             "type",
             "status",
             "retention",
-            "publishable",
             "next_at",
             "config",
             "now",
@@ -239,70 +234,31 @@ class Rollouts(Feed):
         )
 
 
-async def test_publishable_python_producer_delivers_messages_and_named_events(tmp_path):
-    rollouts = Rollouts(
-        "rollouts", events={"rollout.completed": Rollout}, publishable=True
-    )
+async def test_a_python_producer_sends_its_own_events_and_takes_no_messages(tmp_path):
+    rollouts = Rollouts("rollouts", events={"rollout.completed": Rollout})
     server = Croncierge(tmp_path / "broker.db", feeds=[rollouts], scheduler="local")
-    filters = {"feeds": ["rollouts"]}
+    filters = {"monitors": ["rollouts"]}
     async with (
         Client(server, extensions=[EventsClientExtension()]) as client,
         asyncio.timeout(10),
     ):
-        initial = await poll_events_mcp(client, FEED_EVENT, filters)
-        direct = await rollouts.publish("Manual annotation from Python")
-        response = await client.call_tool(
-            "post",
-            {
-                "from": "ci",
-                "channel": "rollouts",
-                "message": "Manual annotation from MCP",
-            },
-        )
+        initial = await poll_events_mcp(client, "web-monitors", filters)
+        with pytest.raises(ValueError, match="Post to a channel"):
+            await rollouts.publish("Rejected")
         rollouts.ready.set()
         subscription = subscribe_events(
-            client, FEED_EVENT, filters, delivery="push", cursor=initial.cursor
+            client, "web-monitors", filters, delivery="push", cursor=initial.cursor
         )
         async with aclosing(aiter(subscription)) as stream:
-            received = [await anext(stream) for _ in range(3)]
-
-        details = await rollouts.get()
-        assert details.publishable
-        assert set(details.events) == {"message.published", "rollout.completed"}
-        assert (
-            details.events["rollout.completed"]["properties"]["build"]["type"]
-            == "integer"
-        )
-        assert [(event.name, event.data["type"]) for event in received] == [
-            (FEED_EVENT, "message.published"),
-            (FEED_EVENT, "message.published"),
-            (FEED_EVENT, "rollout.completed"),
-        ]
-        assert received[0].event_id == direct.event_id
-        assert received[1].event_id == response.structured_content["event_id"]
-        assert received[2].data == {
-            "feed": "rollouts",
+            received = await anext(stream)
+        assert received.data == {
+            "name": "rollouts",
             "type": "rollout.completed",
             "payload": {"build": 61},
         }
+        assert set((await rollouts.get()).events) == {"rollout.completed"}
         saved = await rollouts.list_events()
-        assert [event.event_id for event in saved.events] == [
-            event.event_id for event in received
-        ]
-
-
-async def test_publishing_is_disabled_by_default_for_python_producer(tmp_path):
-    rollouts = Rollouts("rollouts", events={"rollout.completed": Rollout})
-    server = Croncierge(tmp_path / "broker.db", feeds=[rollouts], scheduler="local")
-    async with Client(server) as client:
-        assert not (await rollouts.get()).publishable
-        with pytest.raises(ValueError, match="does not accept messages"):
-            await rollouts.publish("Rejected")
-        with pytest.raises(ToolError):
-            await client.call_tool(
-                "post", {"from": "ci", "channel": "rollouts", "message": "Rejected"}
-            )
-        assert (await rollouts.list_events()).events == []
+        assert [event.event_id for event in saved.events] == [received.event_id]
 
 
 @pytest.mark.parametrize("handle_kind", ["attached", "retrieved"])
@@ -356,130 +312,38 @@ def build_rollouts_for_new_repository(config: RolloutConfig) -> Feed:
 
 
 @pytest.mark.parametrize(
-    ("change", "status"),
-    [
-        ("custom-removed", "unavailable"),
-        ("custom-schema-changed", "unavailable"),
-        ("custom-factory-rejects-config", "unavailable"),
-        ("custom-disabled", "active"),
-        ("attached-removed", "unavailable"),
-        ("attached-disabled", "active"),
-    ],
+    "change", ["custom-removed", "schema-changed", "rejects-config", "attached-removed"]
 )
-@pytest.mark.parametrize("interface", ["metadata", "mcp", "native"])
-async def test_reopened_feed_respects_current_publish_policy(
-    tmp_path, change, status, interface
-):
+async def test_a_reopened_feed_says_when_its_code_no_longer_fits(tmp_path, change):
     path = tmp_path / "broker.db"
-    if change.startswith("custom"):
-        initial = Croncierge(
-            path,
-            feed_types=[
-                FeedType("pipeline", RolloutConfig, build_rollouts, publishable=True)
-            ],
-            catalog=False,
-            scheduler="local",
+
+    def server(**options):
+        return Croncierge(path, catalog=False, scheduler="local", **options)
+
+    if change == "attached-removed":
+        initial = server(feeds=[Rollouts("rollouts")])
+    else:
+        initial = server(
+            feed_types=[FeedType("pipeline", RolloutConfig, build_rollouts)]
         )
         await initial.create_feed("rollouts", "pipeline", {"repository": "org/repo"})
-    else:
-        initial = Croncierge(
-            path,
-            feeds=[Rollouts("rollouts", publishable=True)],
-            catalog=False,
-            scheduler="local",
-        )
     async with Client(initial):
-        kept = await initial.post("rollouts", "before reopening", from_="ci")
+        assert (await initial.get_feed("rollouts")).status == "active"
 
-    if change == "custom-schema-changed":
-        reopened = Croncierge(
-            path,
-            feed_types=[
-                FeedType(
-                    "pipeline", UpdatedRolloutConfig, build_rollouts, publishable=True
-                )
-            ],
-            catalog=False,
-            scheduler="local",
-        )
-    elif change == "custom-factory-rejects-config":
-        reopened = Croncierge(
-            path,
-            feed_types=[
-                FeedType(
-                    "pipeline",
-                    RolloutConfig,
-                    build_rollouts_for_new_repository,
-                    publishable=True,
-                )
-            ],
-            catalog=False,
-            scheduler="local",
-        )
-    elif change == "custom-disabled":
-        reopened = Croncierge(
-            path,
-            feed_types=[FeedType("pipeline", RolloutConfig, build_rollouts)],
-            catalog=False,
-            scheduler="local",
-        )
-    elif change == "attached-disabled":
-        reopened = Croncierge(
-            path, feeds=[Rollouts("rollouts")], catalog=False, scheduler="local"
-        )
-    else:
-        reopened = Croncierge(path, catalog=False)
-
+    types = {
+        "schema-changed": [FeedType("pipeline", UpdatedRolloutConfig, build_rollouts)],
+        "rejects-config": [
+            FeedType("pipeline", RolloutConfig, build_rollouts_for_new_repository)
+        ],
+    }
+    reopened = server(feed_types=types.get(change, []))
     async with Client(reopened) as client:
-        if interface == "metadata":
-            [summary] = await reopened.list_feeds()
-            direct = await reopened.get_feed("rollouts")
-            details = await client.call_tool("get_feed", {"name": "rollouts"})
-            [mcp_summary] = (
-                await client.call_tool("list_feeds", {})
-            ).structured_content["result"]
-            assert summary.status == mcp_summary["status"] == status
-            assert direct.status == details.structured_content["status"] == status
-            assert direct.publishable is mcp_summary["publishable"] is False
-            assert (
-                summary.publishable
-                is details.structured_content["publishable"]
-                is False
-            )
-            assert MESSAGE_EVENT not in details.structured_content["events"]
-        elif interface == "mcp":
-            with pytest.raises(ToolError):
-                await client.call_tool(
-                    "post",
-                    {"from": "ci", "channel": "rollouts", "message": "rejected"},
-                )
-        else:
-            # Use the server's installed extension to cover the SDK emit path.
-            with pytest.raises(ValueError):
-                await reopened._broker.events.emit(
-                    FeedEvent(
-                        feed="rollouts",
-                        type=MESSAGE_EVENT,
-                        payload={"message": "rejected"},
-                    )
-                )
-
-        [retained] = (await reopened.list_events("rollouts")).events
-        assert retained.model_dump() == kept.model_dump()
-
-        if change == "custom-factory-rejects-config" and interface == "metadata":
-            response = await client.call_tool(
+        [summary] = await reopened.list_feeds()
+        details = await client.call_tool("get_feed", {"name": "rollouts"})
+        assert summary.status == details.structured_content["status"] == "unavailable"
+        if change == "rejects-config":
+            changed = await client.call_tool(
                 "update_feed",
                 {"name": "rollouts", "config": {"repository": "org/new-repo"}},
             )
-            assert response.structured_content["status"] == "active"
-            assert response.structured_content["publishable"] is True
-            assert MESSAGE_EVENT in response.structured_content["events"]
-            restored = await reopened.post(
-                "rollouts", "after updating the repository", from_="ci"
-            )
-            history = await reopened.list_events("rollouts")
-            assert [event.model_dump() for event in history.events] == [
-                kept.model_dump(),
-                restored.model_dump(),
-            ]
+            assert changed.structured_content["status"] == "active"

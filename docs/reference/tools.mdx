@@ -47,7 +47,7 @@ List feeds alphabetically. Optional filters `type` and `status` must both match.
 
 Pass the feed’s settings alongside its `name`. For example, `when` goes directly in the arguments to `create_clock`. To change settings later, use [`update_feed`](#update_feed) with a `config` patch.
 
-- `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A channel, a clock and a [task board](/tasks) [can share a name](/subscriptions#feeds-with-the-same-name). Any other duplicate fails.
+- `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A channel, a clock, a monitor and a [task board](/tasks) [can share a name](/subscriptions#shared-names).
 - `retention` defaults to `24h`, or `30d` for a channel. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
 - `stop_n` and `stop_at` [give a feed an ending](/catalog#stop-a-feed-automatically). Feeds that check a source accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/schedules#fixed-intervals), once called `until`.
 - Set `preview` to `true` to validate the request without saving or starting the feed.

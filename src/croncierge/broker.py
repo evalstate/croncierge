@@ -22,13 +22,13 @@ from ._producers import WORKER_REQUIRED
 from ._registrations import Registration
 from .amenities import Amenity, run_timers
 from .definitions import BUILTINS, PUBLIC_TYPES, Definition, FeedType, Producer
-from .events import FeedEvent, FeedEvents, event_schema, producer_event
+from .events import AmenityEvents, Event, event_schema, producer_event
 from .feeds import Feed, FeedCheck, MCPFeed, ProjectionError, failure
-from .log import BrokerLog
+from .log import GROUPS, BrokerLog
 from .message_board import Messages
 from .postgres import PostgresStore
 from .runtime import Timer, commit
-from .sqlite import SQLiteStore, SQLStore, _refusal
+from .sqlite import SQLiteStore, SQLStore, _group, _wrong_type
 from .storage import Store, StoredEvent
 from .weather import rain
 from .webhooks import AllowedWebhooks
@@ -109,9 +109,9 @@ class Broker:
         self.installed: dict[str, Producer] = {}
         self.amenities: dict[str, Amenity] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
-        self.log = BrokerLog(store, publish=self.publish, on_append=self.published)
+        self.log = BrokerLog(store)
         self.webhooks = webhooks
-        self.events = FeedEvents(log=self.log, webhooks=webhooks)
+        self.events = AmenityEvents(log=self.log, webhooks=webhooks)
         self.timer = Timer(self._tick)
         self.sources_changed = asyncio.Event()
         self.checks: dict[tuple[str, int], FeedCheck] = {}
@@ -122,11 +122,7 @@ class Broker:
             for saved in store.list_feeds():
                 if saved.type in self.custom:
                     try:
-                        event_schema(
-                            saved,
-                            self.producer(saved),
-                            publishable=self.accepts_messages(saved.type),
-                        )
+                        event_schema(saved, self.producer(saved))
                     except Exception as error:  # noqa: BLE001 - isolate operator code
                         self._unavailable_source(saved, error)
 
@@ -141,7 +137,7 @@ class Broker:
             # In 0.1.0a1, this type asked a question about one page.
             return "This check is now a decision monitor. Delete it and use create_decision_monitor."
         if feed.type == "aggregate":
-            return "Croncierge no longer combines feeds. Delete this one, and list each feed when you subscribe."
+            return "Croncierge no longer combines feeds. Delete this one, and list each one when you subscribe."
         config, reason = self._unavailable.get(feed.id, (None, None))
         return reason if config == feed.config else None
 
@@ -179,11 +175,6 @@ class Broker:
             raise TypeError("A feed type must build a polling Feed or an MCPFeed.")
         return source
 
-    def accepts_messages(self, kind: str) -> bool:
-        return (
-            kind == "channel" or kind in self.custom and self.custom[kind].publishable
-        )
-
     def available(self, feed: Definition) -> bool:
         if feed.type == "installed":
             return feed.name in self.installed
@@ -191,14 +182,12 @@ class Broker:
             return True
         return feed.type in self.models and self.load_error(feed) is None
 
-    def can_publish(self, feed: Definition) -> bool:
-        """The current server determines capabilities, including after a restart."""
-        if feed.type == "installed":
-            source = self.installed.get(feed.name)
-            return bool(source and source.publishable)
-        if feed.type in BUILTINS:
-            return feed.publishable
-        return self.accepts_messages(feed.type) and self.available(feed)
+    def amenity_name(self, feed: Definition) -> str:
+        """The amenity a feed belongs to, even if this server doesn't offer it."""
+        group = _group(feed.type)
+        if group == "feed" and feed.type in (*self.amenities, "tasks"):
+            return feed.type
+        return GROUPS[group]
 
     @property
     def board(self) -> Messages | None:
@@ -215,6 +204,10 @@ class Broker:
         **options: Any,
     ) -> StoredEvent:
         """Store a message, and show it on the message board if there is one."""
+        if expected_id is not None:
+            feed = self.store.get(name, expected_id=expected_id)
+            if feed.type != "channel":
+                raise ValueError(_wrong_type(feed))
         if self.board is None:
             if in_reply_to is not None:
                 raise ValueError("Replies need the messages amenity. Turn it on.")
@@ -223,31 +216,18 @@ class Broker:
                 message,
                 now=datetime.now(UTC),
                 expected_id=expected_id,
-                can_publish=self.can_publish,
                 **options,
             )
-        if expected_id is not None:
-            feed = self.store.get(name, expected_id=expected_id)
-            if not self.can_publish(feed):
-                raise ValueError(_refusal(feed, allowed=False))
-            if self.board.receiver(name) != expected_id:
-                raise ValueError(
-                    f"A channel is also named {name!r}. Rename this feed to publish to it."
-                )
         return self.board.publish(name, message, in_reply_to=in_reply_to, **options)
 
     def owner(self, name: str, expected_id: str | None = None) -> Amenity | None:
         """The amenity that keeps data for a feed."""
         named = [f for f in self.store.list_feeds() if f.name == name]
-        found = [f for f in named if expected_id in (None, f.id)]
-        if not found:
+        if not any(expected_id in (None, f.id) for f in named):
             return None
-        feed = found[0] if len(found) == 1 else self.store.get(name)
-        if owner := self.amenities.get(feed.type):
-            return owner
-        # The board keeps messages by name. Another feed with this name can own them.
-        channel = next((f for f in named if f.type == "channel"), feed)
-        return self.board if channel == feed else None
+        feed = self.store.get(name, expected_id=expected_id)
+        owner = self.amenities.get(self.amenity_name(feed))
+        return owner if owner and owner._keeps_records else None
 
     def delete(self, name: str, *, expected_id: str | None = None) -> bool:
         if owner := self.owner(name, expected_id):
@@ -505,9 +485,7 @@ class Broker:
                 async for event in stream:
                     item = source.project(event)
                     items = (
-                        {event.event_id: FeedEvent.wrap(feed.name, item)}
-                        if item
-                        else {}
+                        {event.event_id: Event.wrap(feed.name, item)} if item else {}
                     )
                     # The SDK advances the cursor on the last event of a batch.
                     # Save even an ignored event's confirmed progress.
@@ -522,7 +500,7 @@ class Broker:
     async def _save(
         self,
         feed: Definition,
-        items: dict[str, FeedEvent],
+        items: dict[str, Event],
         previous: str | None,
         position: str | None,
         *,

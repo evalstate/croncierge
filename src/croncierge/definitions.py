@@ -229,7 +229,6 @@ class FeedType(Generic[Settings]):
     name: str
     config_model: type[Settings]
     build: Callable[[Settings], Producer]
-    publishable: bool = False
     # Opt in only when changing this setting cannot change upstream identity.
     cadence_field: str | tuple[str, ...] | None = None
 
@@ -287,9 +286,6 @@ class Definition(BaseModel):
     cadence_field: str | tuple[str, ...] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    publishable: bool = Field(
-        default_factory=lambda data: data.get("type") == "channel"
-    )
     # None only in databases from when a feed could keep events until deletion.
     retention: Retention | None = DEFAULT_RETENTION
     paused: bool = False
@@ -308,7 +304,8 @@ class Definition(BaseModel):
     def old_names(cls, data: Any) -> Any:
         if not isinstance(data, dict):
             return data
-        data = {key: value for key, value in data.items() if key != "inbox"}
+        # Any feed could once accept messages or keep its events until deletion.
+        data = {k: v for k, v in data.items() if k not in ("inbox", "publishable")}
         if data.get("type") == "clock":
             return data | {"config": _renamed(data.get("config"))}
         if data.get("type") == "topic":
@@ -389,7 +386,6 @@ class Definition(BaseModel):
         *,
         type: str = "channel",
         config: dict[str, Any] | None = None,
-        publishable: bool | None = None,
         cadence_field: str | tuple[str, ...] | None = None,
         retention: str | None = None,
         stop_n: int | None = None,
@@ -406,7 +402,6 @@ class Definition(BaseModel):
             type=type,
             config=settings.model_dump(mode="json"),
             cadence_field=cadence_field,
-            publishable=type == "channel" if publishable is None else publishable,
             clock=clock,
             stop_n=stop_n,
             stop_at=_end(stop_at, now),

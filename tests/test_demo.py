@@ -15,7 +15,7 @@ import pytest
 from fastmcp import Client
 from support import serve
 
-from croncierge import FEED_EVENT, SQLiteStore, create_server
+from croncierge import SQLiteStore, create_server
 
 DEMO = Path(__file__).parents[1] / "demo.py"
 
@@ -107,15 +107,14 @@ async def test_demo_connects_independent_processes_and_verifies_saved_event(
     assert re.fullmatch(r"review/[a-f0-9]+/wake", schedule["name"])
     assert schedule["type"] == "clock"
     assert trace["listening"]["arguments"] == {
-        "feeds": [schedule["name"], schedule["name"].removesuffix("wake") + "ping"],
-        "types": ["clock.fired"],
+        "clocks": [schedule["name"], schedule["name"].removesuffix("wake") + "ping"],
     }
     request = trace["caller"]["request"]
     assert trace["caller"]["tool"] == "create_clock"
     assert request["name"] == schedule["name"]
-    assert event["name"] == FEED_EVENT
+    assert event["name"] == "clocks"
     assert event["data"] == {
-        "feed": schedule["name"],
+        "name": schedule["name"],
         "type": "clock.fired",
         "payload": {
             "clock": schedule["name"],
@@ -179,7 +178,7 @@ async def test_viewer_is_scoped_to_its_own_schedules_and_plan(viewer):
     assert paused["status"] == "paused"
     assert paused["name"] == schedule["name"]
     assert paused["config"] == schedule["config"]
-    assert listing["request"] == {"names": trace["listening"]["arguments"]["feeds"]}
+    assert listing["request"] == {"names": trace["listening"]["arguments"]["clocks"]}
     assert (await viewer.request("DELETE", "/call", json=current)).status_code == 202
 
     # An old tab must not be able to cancel a replacement ping.
@@ -263,7 +262,7 @@ async def test_chrome_shows_a_real_receipt_and_cancels_at_phone_width(
         await expect(page.locator("#connection.live")).to_have_text(
             re.compile(r"127\.0\.0\.1:\d+")
         )
-        await expect(page.get_by_text("Subscribed to feed.event")).to_be_visible()
+        await expect(page.get_by_text("Subscribed to clocks")).to_be_visible()
         assert await page.locator("aside img").evaluate("img => img.naturalWidth > 0")
 
         async def inspect(stage):
@@ -294,7 +293,7 @@ async def test_chrome_shows_a_real_receipt_and_cancels_at_phone_width(
         assert await page.evaluate("window.rings") == 1
         await expect(page.locator("#memo")).to_have_text(note)
         received = await inspect("received")
-        assert received["event"]["data"]["feed"] == schedule["name"]
+        assert received["event"]["data"]["name"] == schedule["name"]
         assert (
             received["event"]["data"]["payload"]["context"]
             == schedule["config"]["context"]
@@ -383,7 +382,7 @@ async def test_chrome_overlapping_wake_and_pings_share_a_live_worker(
             for record in records
             if record["data"]["payload"]["note"] == "Check deployment."
         ]
-        assert len(pings) == 2 and pings[0]["feed"] == pings[1]["feed"]
+        assert len(pings) == 2 and pings[0]["name"] == pings[1]["name"]
         assert pings[0]["payload"]["context"] == pings[1]["payload"]["context"]
         assert not errors
         await browser.close()
@@ -561,7 +560,7 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
             }
             release.set()
             await asyncio.wait_for(observed.wait(), timeout=5)
-            assert [v["event"]["data"]["feed"] for k, v in log if k == "observed"] == [
+            assert [v["event"]["data"]["name"] for k, v in log if k == "observed"] == [
                 "fastmcp-github"
             ]
             await watches.stop({"id": item["id"]})
@@ -798,8 +797,8 @@ async def test_viewer_holds_first_rain_match_until_create_returns(
     # Keep the real MCP stream, and signal when it actually yields the event.
     class ObservedStream:
         def __init__(self, client, name, arguments, **options):
-            assert name == FEED_EVENT
-            assert arguments == {"feeds": ["rain-watch"], "types": ["rain.forecast"]}
+            assert name == "web-monitors"
+            assert arguments == {"monitors": ["rain-watch"], "types": ["rain.forecast"]}
             assert options == {"delivery": "push"}
             self.stream = subscribe(client, name, arguments, **options)
 
@@ -897,7 +896,7 @@ async def test_viewer_does_not_attach_on_failed_creation(
                 if failure == "cancelled":
                     raise asyncio.CancelledError
                 if failure == "conflict":
-                    await server.create_feed("collision")
+                    await server.create_feed("collision", "npm", {"package": "react"})
                 receipt = await original_call(tool, args)
                 return {**receipt, "events": {"different": {}}}
             return await original_call(tool, args)
@@ -924,7 +923,7 @@ async def test_viewer_does_not_attach_on_failed_creation(
             assert not await server.list_feeds()
             return
         assert (await server.get_feed("collision")).type == (
-            "channel" if failure == "conflict" else "pypi"
+            "npm" if failure == "conflict" else "pypi"
         )
 
 

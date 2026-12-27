@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Protocol
@@ -11,14 +11,14 @@ from fastmcp_events.log import LogRead
 from pydantic import AwareDatetime, BaseModel
 
 from .definitions import Definition
-from .events import FeedEvent
+from .events import Event
 from .models import Context
 
 
 class StoredEvent(BaseModel):
     event_id: str
     timestamp: AwareDatetime
-    data: FeedEvent
+    data: Event
 
 
 class History(BaseModel):
@@ -63,7 +63,6 @@ class Store(Protocol):
         now: datetime,
         event_id: str | None = None,
         expected_id: str | None = None,
-        can_publish: Callable[[Definition], bool] | None = None,
     ) -> StoredEvent:
         """Store a message as a thread of its own."""
         ...
@@ -84,7 +83,7 @@ class Store(Protocol):
     def record(
         self,
         definition: Definition,
-        items: Mapping[str, FeedEvent],
+        items: Mapping[str, Event],
         *,
         previous: str | None,
         position: str | None,
@@ -98,4 +97,7 @@ class Store(Protocol):
         ...
 
     def head(self) -> str: ...
-    def read(self, cursor: str, *, count: int, now: datetime) -> LogRead: ...
+    def read(self, cursor: str, *, count: int, now: datetime) -> LogRead:
+        """Read events of every feed after a cursor. group in an event's data can say
+        which amenity it belongs to: channel, clock, feed or an amenity's name."""
+        ...

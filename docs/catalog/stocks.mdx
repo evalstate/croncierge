@@ -14,10 +14,10 @@ Croncierge checks every five minutes by default. If the first eligible trade is 
 For a dollar alert, the price must be strictly above or below the amount you chose. This can happen on the first check. You’ll get another alert only if the price returns to the threshold or crosses back and then meets your condition again. A move between checks can go unnoticed.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) for `msft-move` before creating the feed.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) for `msft-move` before creating the feed.
 
-  ```json feed.event
-  {"feeds": ["msft-move"]}
+  ```json web-monitors
+  {"monitors": ["msft-move"]}
   ```
 
   Use [`create_stock_feed`](/reference/tools#more-feed-tools) with exactly one of `percent`, `above`, or `below`. Use `2` for a rise of at least 2% or `-2` for a decline of at least 2%.

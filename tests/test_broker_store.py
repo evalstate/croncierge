@@ -7,7 +7,7 @@ import pytest
 
 from croncierge import Clock, Croncierge, Feed, get_feed
 from croncierge.definitions import Definition
-from croncierge.events import CLOCK_FIRED, ClockFired, FeedEvent
+from croncierge.events import CLOCK_FIRED, ClockFired, Event
 from croncierge.messages import MESSAGE_EVENT
 from croncierge.models import Schedule
 from croncierge.sqlite import SQLiteStore
@@ -158,7 +158,7 @@ def test_publish_to_empty_channel_wraps_message_and_context(store):
 
     event = store.publish("news", "hello", context={"key": 42}, now=NOW)
 
-    assert event.data.feed == "news"
+    assert event.data.name == "news"
     assert event.data.type == MESSAGE_EVENT
     assert event.data.payload == {
         "thread": event.event_id,
@@ -254,8 +254,8 @@ def producer(store):
 def test_record_rolls_back_events_and_position_if_batch_targets_wrong_feed(
     store, producer
 ):
-    valid = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
-    wrong = FeedEvent(feed="another", type="released", payload={"version": "2"})
+    valid = Event(name=producer.name, type="released", payload={"version": "1"})
+    wrong = Event(name="another", type="released", payload={"version": "2"})
 
     with pytest.raises(ValueError):
         store.record(
@@ -271,8 +271,8 @@ def test_record_rolls_back_events_and_position_if_batch_targets_wrong_feed(
 
 
 def test_record_deduplicates_upstream_keys_while_advancing_position(store, producer):
-    event = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
-    newer = FeedEvent(feed=producer.name, type="released", payload={"version": "2"})
+    event = Event(name=producer.name, type="released", payload={"version": "1"})
+    newer = Event(name=producer.name, type="released", payload={"version": "2"})
     assert store.record(
         producer, {"1": event}, previous=None, position="batch-1", now=NOW
     )
@@ -294,7 +294,7 @@ def test_record_deduplicates_upstream_keys_while_advancing_position(store, produ
 
 def test_record_with_stale_position_creates_no_events(store, producer):
     assert store.record(producer, {}, previous=None, position="batch-1", now=NOW)
-    event = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
+    event = Event(name=producer.name, type="released", payload={"version": "1"})
 
     assert not store.record(
         producer, {"1": event}, previous=None, position="late-batch", now=NOW
@@ -312,7 +312,7 @@ def test_record_from_producer_that_is_no_longer_active_is_rejected(
         store.replace(producer, producer.update(paused=True, now=NOW))
     else:
         assert store.delete(producer.name)
-    event = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
+    event = Event(name=producer.name, type="released", payload={"version": "1"})
     cursor = store.head()
 
     assert not store.record(
@@ -388,7 +388,7 @@ def test_poll_started_before_pause_and_resume_is_stale(store, producer):
     previous = store.position(producer)
     paused = store.replace(producer, producer.update(paused=True, now=NOW))
     resumed = store.replace(paused, paused.update(paused=False, now=NOW))
-    event = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
+    event = Event(name=producer.name, type="released", payload={"version": "1"})
 
     assert resumed.config == producer.config
     assert store.position(resumed) == previous
@@ -402,7 +402,7 @@ def test_poll_started_before_pause_and_resume_is_stale(store, producer):
 def test_changed_catalog_source_resets_position_and_can_reuse_upstream_key(
     store, producer
 ):
-    old_event = FeedEvent(feed=producer.name, type="released", payload={"version": "1"})
+    old_event = Event(name=producer.name, type="released", payload={"version": "1"})
     assert store.record(
         producer, {"shared-key": old_event}, previous=None, position="old", now=NOW
     )
@@ -410,7 +410,7 @@ def test_changed_catalog_source_resets_position_and_can_reuse_upstream_key(
         producer,
         producer.update(config={"source": "earthquakes/4.5"}, now=NOW),
     )
-    new_event = FeedEvent(feed=producer.name, type="earthquake", payload={"id": "2"})
+    new_event = Event(name=producer.name, type="earthquake", payload={"id": "2"})
 
     assert store.position(switched) is None
     assert store.record(

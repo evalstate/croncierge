@@ -19,7 +19,6 @@ from fastmcp_events import (
 from support import serve
 
 from croncierge import (
-    FEED_EVENT,
     MESSAGE_EVENT,
     MCPFeed,
     Message,
@@ -30,7 +29,7 @@ from croncierge import (
 FORWARDED = "io.croncierge/forwarded"
 SOURCE = "review-relay"
 INCOMING = {"topic": "incoming"}
-OUTGOING = {"feeds": [SOURCE]}
+OUTGOING = {"monitors": [SOURCE]}
 
 
 def client(url):
@@ -161,8 +160,8 @@ async def test_mcp_feed_projects_upstream_push_to_two_local_clients(tmp_path):
         ):
             requested, _ = await upstream.active.get()
             assert requested is None
-            left, cursor = await listen(first, FEED_EVENT, OUTGOING, stack, tasks)
-            right, _ = await listen(second, FEED_EVENT, OUTGOING, stack, tasks)
+            left, cursor = await listen(first, "web-monitors", OUTGOING, stack, tasks)
+            right, _ = await listen(second, "web-monitors", OUTGOING, stack, tasks)
 
             await upstream.emit("omitted-private-id", ready=False)
             await upstream.emit(
@@ -177,7 +176,7 @@ async def test_mcp_feed_projects_upstream_push_to_two_local_clients(tmp_path):
                 first_event.data
                 == second_event.data
                 == {
-                    "feed": SOURCE,
+                    "name": SOURCE,
                     "type": SOURCE,
                     "payload": {
                         "topic": "reviews",
@@ -190,21 +189,19 @@ async def test_mcp_feed_projects_upstream_push_to_two_local_clients(tmp_path):
             assert first_event.meta[FORWARDED] is True
             assert "private" not in first_event.meta
             [polled] = (
-                await poll_events_mcp(first, FEED_EVENT, OUTGOING, cursor=cursor)
+                await poll_events_mcp(first, "web-monitors", OUTGOING, cursor=cursor)
             ).events
             assert polled.event_id == first_event.event_id
             assert upstream.connections == 1
             assert upstream.methods.count("events/stream") == 1
             assert "events/poll" not in upstream.methods
 
-            alarm, _ = await listen(
-                first, FEED_EVENT, {"types": ["clock.fired"]}, stack, tasks
-            )
+            alarm, _ = await listen(first, "clocks", {"all": True}, stack, tasks)
             await second.call_tool(
                 "create_clock",
                 {"name": "review-clock", "when": "in 1s"},
             )
-            assert (await alarm).data["feed"] == "review-clock"
+            assert (await alarm).data["name"] == "review-clock"
 
 
 async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
@@ -229,7 +226,7 @@ async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
             after_skip = await wait_checkpoint(first_store)
             assert after_skip != active
             incoming, downstream_cursor = await listen(
-                host, FEED_EVENT, OUTGOING, stack, tasks
+                host, "web-monitors", OUTGOING, stack, tasks
             )
             await upstream.emit("committed-private-id", branch="already-seen")
             original = await incoming
@@ -253,7 +250,7 @@ async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
             resumed = checkpoint(reopened)
             assert resumed != committed
             replay = await poll_events_mcp(
-                host, FEED_EVENT, OUTGOING, cursor=downstream_cursor
+                host, "web-monitors", OUTGOING, cursor=downstream_cursor
             )
             assert not replay.truncated
             assert [
@@ -268,7 +265,9 @@ async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
             await upstream.emit("committed-private-id", branch="already-seen")
             await wait_checkpoint(reopened, old=resumed)
             assert not (
-                await poll_events_mcp(host, FEED_EVENT, OUTGOING, cursor=replay.cursor)
+                await poll_events_mcp(
+                    host, "web-monitors", OUTGOING, cursor=replay.cursor
+                )
             ).events
             assert upstream.connections == 2
             assert upstream.methods.count("events/stream") == 2
@@ -309,7 +308,7 @@ async def test_bad_relay_transform_does_not_emit_or_advance_checkpoint(
             ):
                 await upstream.active.get()
                 subscribe_cursor = (
-                    await poll_events_mcp(host, FEED_EVENT, OUTGOING)
+                    await poll_events_mcp(host, "web-monitors", OUTGOING)
                 ).cursor
                 await upstream.emit("ignored", ready=False)
                 committed = await wait_checkpoint(store)
@@ -319,7 +318,7 @@ async def test_bad_relay_transform_does_not_emit_or_advance_checkpoint(
                 assert resumed == checkpoint(store) == committed
                 assert not (
                     await poll_events_mcp(
-                        host, FEED_EVENT, OUTGOING, cursor=subscribe_cursor
+                        host, "web-monitors", OUTGOING, cursor=subscribe_cursor
                     )
                 ).events
     assert diagnostic in caplog.text

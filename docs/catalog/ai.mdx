@@ -22,10 +22,10 @@ If you already know the page, use a [decision monitor](/catalog/decisions). It u
 Say what counts as worth reporting. The agent sees only the task and its `context`, so include any place, date, or name it needs.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the feed. An agent can report something on its first check.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the feed. An agent can report something on its first check.
 
-  ```json feed.event
-  {"feeds": ["pycon-cfp"]}
+  ```json web-monitors
+  {"monitors": ["pycon-cfp"]}
   ```
 
   Then call [`create_agent_monitor`](/reference/tools#create_agent_monitor).

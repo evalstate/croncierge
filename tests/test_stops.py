@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from croncierge import Batch, Clock, Croncierge, Feed, FeedType, Message
 from croncierge._producers import check
 from croncierge.definitions import Definition
-from croncierge.events import FeedEvent, Published
+from croncierge.events import Event, Published
 from croncierge.feeds import NamedEvent
 from croncierge.messages import MESSAGE_EVENT
 from croncierge.sqlite import SQLiteStore
@@ -33,7 +33,7 @@ def store(tmp_path):
 def record(store, name, *keys, now=NOW):
     feed = store.get(name)
     items = {
-        key: FeedEvent.wrap(name, NamedEvent(MESSAGE_EVENT, Published(message=key)))
+        key: Event.wrap(name, NamedEvent(MESSAGE_EVENT, Published(message=key)))
         for key in keys
     }
     position = store.position(feed)

@@ -1,20 +1,18 @@
 ---
 title: "MCP Events"
 sidebarTitle: "Events"
-description: "Identify the feed that sent a callback, read its data, and handle retries and gaps."
+description: "Identify what sent a callback, read its data, and handle retries and gaps."
 ---
 
-Croncierge delivers every callback under the MCP event name `feed.event`. A client can [subscribe to several feeds](/subscriptions#choose-a-filter) at once and use `data.type` to tell a clock firing from a message or a software release. The corresponding note, message, or release details are in `data.payload`.
+Each callback has the name of its [subscription](/subscriptions#choose-a-filter), such as `clocks` or `messages`. `data.name` says which clock or channel sent it, and `data.type` what happened. The corresponding note, message, or release details are in `data.payload`.
 
 | Field | Meaning |
 | --- | --- |
 | `eventId` | Opaque ID of this occurrence, stable on replay and retry. FastMCP exposes it as `event.event_id`. |
 | `timestamp` | Time the broker recorded the occurrence. Compare with the scheduled or upstream time to measure delay. |
-| `data.feed` | Name matched by the `feeds` filter. |
-| `data.type` | Producer’s event name, matched by the `types` filter. |
-| `data.payload` | Object described by the producer’s schema. The `kinds` filter matches `payload.kind`. |
-
-A client that only wants messages can subscribe to `message.published` instead. Its optional filters are `agent`, your own name, and `thread`, a message’s event ID. It delivers the payload alone, without the channel’s name.
+| `data.name` | The clock, channel, board, or monitor. |
+| `data.type` | What happened, matched by the `types` filter. |
+| `data.payload` | Object described by the producer’s schema. |
 
 Call [`get_feed`](/reference/tools#get_feed) and look up `events[data.type]` to find the JSON schema for the payload. Discovery describes current producers. Save schemas alongside your records if they must remain available after a source is deleted.
 
@@ -25,10 +23,10 @@ The [example clock](/reference/tools#create_clock) was created at 13:00 UTC. Its
 ```json clock.fired
 {
   "eventId": "2748518fe4c142388b1c9ae402c4c14b:2028-06-12T13:01:00+00:00",
-  "name": "feed.event",
+  "name": "clocks",
   "timestamp": "2028-06-12T13:01:00Z",
   "data": {
-    "feed": "review",
+    "name": "review",
     "type": "clock.fired",
     "payload": {
       "clock": "review",
@@ -40,8 +38,6 @@ The [example clock](/reference/tools#create_clock) was created at 13:00 UTC. Its
 }
 ```
 
-A client that only wants clocks can subscribe to `clock.fired` instead. Its optional filter is `clock`, the name of one clock. It delivers the payload alone, which is why the payload repeats the name.
-
 ## Published message
 
 [`post`](/reference/tools#post) and [`reply`](/reference/tools#reply) return the same ID and timestamp as the event received by a subscriber. `thread` is the event ID of the first message in the thread. A reply also has `in_reply_to`, the ID of the message it answers, and `to`, the agents it’s for. The sender chooses its own name, which Croncierge [doesn’t verify](/messages#who-a-message-is-for).
@@ -49,10 +45,10 @@ A client that only wants clocks can subscribe to `clock.fired` instead. Its opti
 ```json message.published
 {
   "eventId": "56d523ae1f87480b8dd90239bce84e80",
-  "name": "feed.event",
+  "name": "messages",
   "timestamp": "2028-06-12T13:03:10Z",
   "data": {
-    "feed": "reviews",
+    "name": "reviews",
     "type": "message.published",
     "payload": {
       "from": "clock-dev",
@@ -75,19 +71,19 @@ The [task board](/tasks) sends four event types. All of them have the `task_id`,
 | `task.lease_ending` | `lease_until` and `reason`: `expiring` or `reassigned` |
 | `task.finished` | `result` and `cancelled` |
 
-`from` and `to` hold the names of the sender and the agents it’s for, when there are any. An agent can also subscribe to each of these types [by name](/amenities#events). The fields are then directly in `data`.
+`from` and `to` hold the names of the sender and the agents it’s for, when there are any.
 
 ## GitHub release
 
-The [GitHub releases feed](/catalog/github) observed [uv 0.14.0](https://github.com/astral-sh/uv/releases/tag/0.14.0) at 23:01 UTC. GitHub’s `occurred_at` was just over a minute earlier. If you name the feed `uv`, `data.feed` becomes `uv` and `payload.feed` still identifies the upstream source.
+The [GitHub releases feed](/catalog/github) observed [uv 0.14.0](https://github.com/astral-sh/uv/releases/tag/0.14.0) at 23:01 UTC. GitHub’s `occurred_at` was just over a minute earlier. If you name the feed `uv`, `data.name` becomes `uv` and `payload.feed` still identifies the upstream source.
 
 ```json github.release
 {
   "eventId": "3793d6bf484d47db80c80b90893f4a94:c87b21cba8f0f7fbcede546121402c9f9cf802d6b98a04536dc5915954a90620",
-  "name": "feed.event",
+  "name": "web-monitors",
   "timestamp": "2026-12-17T23:01:00Z",
   "data": {
-    "feed": "github/astral-sh/uv",
+    "name": "github/astral-sh/uv",
     "type": "github.release",
     "payload": {
       "feed": "github/astral-sh/uv",

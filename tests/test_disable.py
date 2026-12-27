@@ -19,18 +19,18 @@ from croncierge.broker import datetime as real_datetime
 
 OWNED = {
     "activity": ({"show_activity"}, set()),
-    "clocks": ({"create_clock"}, {"clock.fired"}),
+    "clocks": ({"create_clock"}, {"clocks"}),
     "messages": (
         {"create_channel", "post", "reply", "read_board", "read_channel"},
-        {"message.published"},
+        {"messages"},
     ),
     "tasks": (
         {"create_task", "claim_task", "list_tasks"},
-        {"task.available", "task.blocked", "task.finished", "task.lease_ending"},
+        {"tasks"},
     ),
     "web-monitors": (
         {"create_decision_monitor", "create_agent_monitor"} if installed() else set(),
-        set(),
+        {"web-monitors"},
     ),
 }
 
@@ -65,7 +65,7 @@ async def test_one_amenity_leaves_with_its_tools_and_events(tmp_path, name):
 async def test_only_an_alarm_clock(tmp_path):
     server = Croncierge(tmp_path / "b.db", amenities=[Clocks()])
     tools, events = await surface(server)
-    assert events == {"feed.event", "clock.fired"}
+    assert events == {"clocks"}
     assert tools == {
         "create_clock",
         "list_feeds",
@@ -136,12 +136,12 @@ def count_ticks(client, monkeypatch):
     return ticks
 
 
-async def test_clocks_have_their_own_event_type(tmp_path):
+async def test_a_clock_subscription_lists_clocks_by_name(tmp_path):
     server = Croncierge(tmp_path / "b.db", catalog=False, scheduler="local")
     async with connect(server) as client:
-        filters = {"one": {"clock": "a"}, "every": {}}
+        filters = {"one": {"clocks": ["a"]}, "every": {"all": True}}
         cursors = {
-            name: (await poll_events_mcp(client, "clock.fired", options)).cursor
+            name: (await poll_events_mcp(client, "clocks", options)).cursor
             for name, options in filters.items()
         }
         for name in ("a", "b"):
@@ -149,9 +149,11 @@ async def test_clocks_have_their_own_event_type(tmp_path):
 
         async def notes(name):
             batch = await poll_events_mcp(
-                client, "clock.fired", filters[name], cursor=cursors[name]
+                client, "clocks", filters[name], cursor=cursors[name]
             )
-            return sorted((e.data["clock"], e.data["note"]) for e in batch.events)
+            return sorted(
+                (e.data["name"], e.data["payload"]["note"]) for e in batch.events
+            )
 
         await until(lambda: notes("every"), [("a", "aa"), ("b", "bb")])
         assert await notes("one") == [("a", "aa")]
@@ -185,4 +187,4 @@ def test_a_clock_cannot_be_declared_with_clocks_off(tmp_path):
 def test_every_amenity_and_event_is_covered():
     assert OWNED.keys() == AMENITIES.keys()
     owned = set().union(*(events for _, events in OWNED.values()))
-    assert owned | {"feed.event"} == set(EVENT_NAMES)
+    assert owned == set(EVENT_NAMES)

@@ -16,7 +16,6 @@ from fastmcp_events import (
 )
 from support import EVENT_NAMES, serve
 
-from croncierge import FEED_EVENT
 from croncierge.cli import main
 
 
@@ -84,7 +83,7 @@ async def test_cli_loads_webhook_settings_and_defaults_to_loopback(
     ):
         events = {event.name: event for event in await list_events(host)}
         assert list(events) == EVENT_NAMES
-        assert set(events[FEED_EVENT].delivery) == {"webhook", "push", "poll"}
+        assert set(events["messages"].delivery) == {"webhook", "push", "poll"}
 
 
 @pytest.fixture
@@ -116,7 +115,10 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
             endpoint, auth="operator", extensions=[EventsClientExtension()]
         ) as worker:
             sub = subscribe_events(
-                worker, FEED_EVENT, {"feeds": ["release"]}, delivery="push"
+                worker,
+                "clocks",
+                {"clocks": ["release"]},
+                delivery="push",
             )
             async with aclosing(aiter(sub)) as stream, asyncio.TaskGroup() as tasks:
                 incoming = tasks.create_task(anext(stream))
@@ -135,9 +137,9 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
                 assert not caller.is_connected()
                 assert not incoming.done()
                 event = await incoming
-                assert event.name == FEED_EVENT
+                assert event.name == "clocks"
                 assert event.data == {
-                    "feed": "release",
+                    "name": "release",
                     "type": "clock.fired",
                     "payload": {
                         "clock": "release",
@@ -157,13 +159,11 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
     "arguments",
     [
         [],
-        ["reviews", "--all"],
         ["--all", "--type", "message.published"],
         ["--all", "--kind", "release"],
         ["--agent", "Claude Code"],
-        ["reviews", "--all", "--agent", "reviewer"],
-        ["reviews", "--url", "http://user:secret@127.0.0.1:8765/mcp"],
-        ["reviews", "--url", "http://example.invalid/mcp"],
+        ["messages", "--url", "http://user:secret@127.0.0.1:8765/mcp"],
+        ["messages", "--url", "http://example.invalid/mcp"],
     ],
 )
 def test_listen_rejects_unsafe_or_missing_selectors_before_connecting(
@@ -192,14 +192,15 @@ async def test_listen_waits_for_authenticated_stream_then_prints_one_matching_ev
             "-m",
             "croncierge.cli",
             "listen",
+            "messages",
             "reviews",
             "builds",
+            "--agent",
+            "reviewer",
             "--url",
             endpoint,
             "--type",
             "message.published",
-            "--type",
-            "clock.fired",
             "--once",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -229,7 +230,7 @@ async def test_listen_waits_for_authenticated_stream_then_prints_one_matching_ev
             event = EventOccurrence.model_validate_json(output)
             receipt = expected.structured_content
             assert receipt is not None
-            assert event.name == FEED_EVENT
+            assert event.name == "messages"
             assert event.event_id == receipt["event_id"]
             assert event.data == receipt["data"]
         finally:

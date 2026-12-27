@@ -13,7 +13,7 @@ import pytest
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 
-from croncierge import FEED_EVENT, MESSAGE_EVENT, Croncierge, Feed, SQLiteStore
+from croncierge import MESSAGE_EVENT, Croncierge, Feed, SQLiteStore
 from croncierge.definitions import Definition
 
 
@@ -88,9 +88,9 @@ async def test_ctrl_c_is_quiet_and_preserves_future_alarms(tmp_path):
 async def test_restart_materializes_overdue_clock_and_replays_same_durable_event(
     tmp_path,
 ):
-    filters = {"feeds": ["review"]}
+    filters = {"clocks": ["review"]}
     async with running_server(tmp_path) as client:
-        cursor = (await poll_events_mcp(client, FEED_EVENT, filters)).cursor
+        cursor = (await poll_events_mcp(client, "clocks", filters)).cursor
         result = await client.call_tool(
             "create_clock",
             {"name": "review", "when": "in 2s"},
@@ -102,7 +102,7 @@ async def test_restart_materializes_overdue_clock_and_replays_same_durable_event
         async with asyncio.timeout(10):
             while True:
                 page = await poll_events_mcp(
-                    restarted, FEED_EVENT, filters, cursor=cursor
+                    restarted, "clocks", filters, cursor=cursor
                 )
                 if page.events:
                     break
@@ -113,13 +113,13 @@ async def test_restart_materializes_overdue_clock_and_replays_same_durable_event
             == result.structured_content["next_at"]
         )
     async with running_server(tmp_path) as restarted:
-        replay = await poll_events_mcp(restarted, FEED_EVENT, filters, cursor=cursor)
+        replay = await poll_events_mcp(restarted, "clocks", filters, cursor=cursor)
         assert replay.events == [event]
         followup = await poll_events_mcp(
-            restarted, FEED_EVENT, filters, cursor=replay.cursor
+            restarted, "clocks", filters, cursor=replay.cursor
         )
         assert followup.events == []
-        assert not (await poll_events_mcp(restarted, FEED_EVENT, filters)).events
+        assert not (await poll_events_mcp(restarted, "clocks", filters)).events
         history = await restarted.call_tool("list_events", {"feed": "review"})
         assert [item["event_id"] for item in history.structured_content["events"]] == [
             event.event_id
@@ -127,11 +127,14 @@ async def test_restart_materializes_overdue_clock_and_replays_same_durable_event
 
 
 @pytest.mark.parametrize(
-    ("operation", "event_type"),
-    [("clock", "clock.fired"), ("publish", MESSAGE_EVENT)],
+    ("operation", "event_type", "subscription"),
+    [
+        ("clock", "clock.fired", ("clocks", {"clocks": ["handoff"]})),
+        ("publish", MESSAGE_EVENT, ("messages", {"agent": "me", "all": True})),
+    ],
 )
 async def test_subscriber_receives_committed_event_after_caller_cancellation(
-    tmp_path, monkeypatch, operation, event_type
+    tmp_path, monkeypatch, operation, event_type, subscription
 ):
     entered_write = Event()
     release_write = Event()
@@ -185,11 +188,9 @@ async def test_subscriber_receives_committed_event_after_caller_cancellation(
         asyncio.timeout(8),
         Client(server, extensions=[EventsClientExtension()]) as subscriber,
     ):
-        subscription = subscribe_events(
-            subscriber, FEED_EVENT, {"feeds": ["handoff"]}, delivery="push"
-        )
+        opened = subscribe_events(subscriber, *subscription, delivery="push")
         async with (
-            aclosing(aiter(subscription)) as stream,
+            aclosing(aiter(opened)) as stream,
             asyncio.TaskGroup() as tasks,
         ):
             incoming = tasks.create_task(anext(stream))
@@ -222,7 +223,7 @@ async def test_subscriber_receives_committed_event_after_caller_cancellation(
             async with asyncio.timeout(3):
                 delivered = await incoming
 
-    assert delivered.data["feed"] == "handoff"
+    assert delivered.data["name"] == "handoff"
     assert delivered.data["type"] == event_type
     if operation == "publish":
         assert delivered.data["payload"]["message"] == "committed after cancellation"

@@ -31,8 +31,6 @@ if TYPE_CHECKING:
     from .server import Croncierge, FeedDetails
     from .storage import History, StoredEvent
 
-FEED_EVENT = "feed.event"
-
 
 class FeedError(ValueError):
     """A failed check whose message every client of the server may read."""
@@ -65,7 +63,7 @@ class FeedUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # This is the upstream ID. The local routing name in FeedEvent stays a Topic.
+    # This is the upstream ID. An event also has the name it was given here.
     feed: str = Field(
         min_length=1, max_length=205, pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9._/-]*$"
     )
@@ -230,15 +228,11 @@ class _Source(FeedActions, ABC):
     """A producer controls its logical event names and payload schemas."""
 
     name: str
-    publishable: bool | None = field(default=None, kw_only=True)
     retention: str | None = field(default=None, kw_only=True)
     events: Mapping[str, type[BaseModel]] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         TypeAdapter(Topic).validate_python(self.name)
-        if self.publishable is None:
-            channel = isinstance(self, Feed) and not self.polling
-            object.__setattr__(self, "publishable", channel)
         # Validate the effective declaration, including subclass event_models.
         models = self.event_models
         if not models:
@@ -300,8 +294,6 @@ class Feed(_Source):
             raise ValueError("Feed interval must be positive and finite.")
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             raise ValueError("Feed timeout must be positive and finite.")
-        if not self.polling and not self.publishable:
-            raise ValueError("A channel needs to accept publications.")
         if not self.polling and (
             self.events is not None or self.model is not Message or self.every != 60
         ):
@@ -356,7 +348,6 @@ def feed(
     every: float,
     model: type[BaseModel] = Message,
     events: Mapping[str, type[BaseModel]] | None = None,
-    publishable: bool = False,
 ) -> Callable[[Poll], Feed]:
     """Check an upstream source every N seconds. Return None if unchanged."""
 
@@ -369,7 +360,6 @@ def feed(
             function=poll,
             model=model,
             events=events,
-            publishable=publishable,
         )
 
     return register

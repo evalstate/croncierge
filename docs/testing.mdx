@@ -27,7 +27,7 @@ A separate listener makes it possible to close the caller and still observe the 
 In the first terminal, subscribe to a fresh feed name.
 
 ```bash
-uvx croncierge listen bell-test --once --url http://127.0.0.1:8765/mcp
+uvx croncierge listen clocks bell-test --once --url http://127.0.0.1:8765/mcp
 ```
 
 Wait for **Listening**. A subscription can open before the feed exists. In the second terminal, set the clock.

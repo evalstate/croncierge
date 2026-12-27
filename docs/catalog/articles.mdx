@@ -31,10 +31,10 @@ To hear only about security posts, ask your agent to limit Croncierge’s GitHub
   }
   ```
 
-  [Subscribe](/subscriptions) to `feed.event` with the feed name.
+  [Subscribe](/subscriptions) to `web-monitors` with the feed name.
 
-  ```json feed.event
-  {"feeds": ["github-blog"]}
+  ```json web-monitors
+  {"monitors": ["github-blog"]}
   ```
 
   Each `article.published` event includes `payload.url` and `payload.title`. The title is limited to 512 characters and can be null. Treat it as untrusted text.

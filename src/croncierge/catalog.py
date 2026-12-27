@@ -11,7 +11,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter
 from . import _snapshots
 from ._http import PublicFeed, snapshot
 from ._http import client as _client
-from .feeds import FEED_EVENT, Batch, Feed, FeedUpdate, MCPFeed, NamedEvent
+from .feeds import Batch, Feed, FeedUpdate, MCPFeed, NamedEvent
 from .models import Topic
 from .npm import NpmRelease, NpmReleases, package_name
 from .releases import (
@@ -212,8 +212,8 @@ def available_feeds() -> tuple[FeedInfo, ...]:
             id=source.id,
             description=source.description,
             every_seconds=source.default_seconds,
-            event=FEED_EVENT,
-            arguments={"feeds": [source.id]},
+            event="web-monitors",
+            arguments={"monitors": [source.id]},
             kinds=source.kinds,
         )
         for source in map(resolve_source, names)

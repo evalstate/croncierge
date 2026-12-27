@@ -19,7 +19,6 @@ from mcp_types import INVALID_PARAMS
 from support import EVENT_NAMES, serve
 
 from croncierge import (
-    FEED_EVENT,
     Batch,
     FeedUpdate,
     available_feeds,
@@ -50,11 +49,11 @@ def test_catalog_lists_available_sources_and_stable_subscription_arguments():
         assert info.description.strip()
         assert info.every_seconds > 0
         assert info.kinds
-    assert catalog[UV].event == FEED_EVENT
-    assert catalog[UV].arguments == {"feeds": [UV]}
+    assert catalog[UV].event == "web-monitors"
+    assert catalog[UV].arguments == {"monitors": [UV]}
     assert "release" in catalog[UV].kinds
-    assert catalog["fastmcp"].event == FEED_EVENT
-    assert catalog["fastmcp"].arguments == {"feeds": ["fastmcp"]}
+    assert catalog["fastmcp"].event == "web-monitors"
+    assert catalog["fastmcp"].arguments == {"monitors": ["fastmcp"]}
 
 
 async def test_default_server_advertises_broker_without_installed_catalog_feeds(
@@ -82,8 +81,6 @@ async def test_default_server_advertises_broker_without_installed_catalog_feeds(
             for item in await server.list_feed_types()
         }
         assert {"channel", "clock", "catalog"} <= available.keys()
-        assert available["channel"]["publishable"]
-        assert not available["catalog"]["publishable"]
         assert available["catalog"]["description"]
         assert "source" in available["catalog"]["config_schema"]["properties"]
 
@@ -146,8 +143,8 @@ async def test_installed_fastmcp_feed_exposes_typed_schema(tmp_path, monkeypatch
         assert details is not None
         assert details["type"] == "installed"
         assert details["subscription"] == {
-            "name": FEED_EVENT,
-            "arguments": {"feeds": ["fastmcp"]},
+            "name": "web-monitors",
+            "arguments": {"monitors": ["fastmcp"]},
         }
         assert (
             details["events"]["pypi.release"]["properties"]["version"]["type"]
@@ -187,11 +184,6 @@ async def test_dynamic_catalog_feed_can_be_paused_and_resumed(tmp_path, monkeypa
             )
         with pytest.raises(ToolError, match="release-watch"):
             await client.call_tool("get_feed", {"name": "fastmcp"})
-        with pytest.raises(ToolError):
-            await client.call_tool(
-                "post",
-                {"from": "ci", "channel": "release-watch", "message": "fake release"},
-            )
 
 
 async def test_catalog_feed_cannot_emit_for_another_source(monkeypatch):
@@ -216,11 +208,13 @@ async def test_subscription_can_target_a_feed_not_yet_installed(tmp_path):
     server = create_server(tmp_path / "agenda.db")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         for identifier in (UV, STATUS, "future/topic"):
-            result = await poll_events_mcp(client, FEED_EVENT, {"feeds": [identifier]})
+            result = await poll_events_mcp(
+                client, "web-monitors", {"monitors": [identifier]}
+            )
             assert result.cursor is not None
             assert not result.events
         with pytest.raises(MCPError) as error:
-            await poll_events_mcp(client, FEED_EVENT, {})
+            await poll_events_mcp(client, "web-monitors", {})
         assert error.value.error.code == INVALID_PARAMS
 
 
@@ -270,53 +264,52 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
 
         event_types = {event.name: event for event in await list_events(client)}
         assert list(event_types) == EVENT_NAMES
-        assert set(event_types[FEED_EVENT].input_schema["properties"]) == {
-            "feeds",
+        assert set(event_types["web-monitors"].input_schema["properties"]) == {
+            "monitors",
             "types",
             "kinds",
             "all",
-            "agent",
-            "threads",
         }
 
         filters = (
-            {"feeds": [UV], "types": ["github.release"], "kinds": ["release"]},
-            {"feeds": [UV]},
-            {"feeds": [UV], "kinds": ["investigating"]},
-            {"feeds": [STATUS]},
+            {"monitors": [UV], "types": ["github.release"], "kinds": ["release"]},
+            {"monitors": [UV]},
+            {"monitors": [UV], "kinds": ["investigating"]},
+            {"monitors": [STATUS]},
         )
         cursors = [
-            (await poll_events_mcp(client, FEED_EVENT, args)).cursor for args in filters
+            (await poll_events_mcp(client, "web-monitors", args)).cursor
+            for args in filters
         ]
-        with pytest.raises(ToolError):
-            await client.call_tool(
-                "post",
-                {
-                    "from": "ci",
-                    "channel": UV,
-                    "message": "Impersonation attempt",
-                    "context": update.model_dump(mode="json"),
-                },
-            )
+        # A channel can have the same name. Its messages stay in the messages amenity.
+        await client.call_tool(
+            "post",
+            {
+                "from": "ci",
+                "channel": UV,
+                "message": "Impersonation attempt",
+                "context": update.model_dump(mode="json"),
+            },
+        )
         assert not (
-            await poll_events_mcp(client, FEED_EVENT, filters[0], cursor=cursors[0])
+            await poll_events_mcp(client, "web-monitors", filters[0], cursor=cursors[0])
         ).events
 
         stream = subscribe_events(
-            client, FEED_EVENT, filters[0], cursor=cursors[0], delivery="push"
+            client, "web-monitors", filters[0], cursor=cursors[0], delivery="push"
         )
         async with aclosing(aiter(stream)) as pushed:
             seed.set_result(Batch(cursor="next", events={"release-123": update}))
             event = await anext(pushed)
-        assert event.name == FEED_EVENT
+        assert event.name == "web-monitors"
         assert event.event_id
-        assert event.data["feed"] == UV
+        assert event.data["name"] == UV
         assert event.data["type"] == "github.release"
         assert FeedUpdate.model_validate(event.data["payload"]) == update
         for args, cursor, expected in zip(
             filters, cursors, ([event.event_id], [event.event_id], [], []), strict=True
         ):
-            results = await poll_events_mcp(client, FEED_EVENT, args, cursor=cursor)
+            results = await poll_events_mcp(client, "web-monitors", args, cursor=cursor)
             assert [record.event_id for record in results.events] == expected
 
 

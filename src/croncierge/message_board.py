@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from .amenities import Amenity, Transaction
 from .definitions import CHANNEL_RETENTION
-from .events import Published
+from .events import Event, Published
 from .messages import MESSAGE_EVENT, EventId, Recipients, Sender, Text
 from .models import Context, Topic
 from .storage import StoredEvent
@@ -25,9 +25,9 @@ PREVIEW = 1000
 REMEMBER = timedelta(days=30)
 
 INSTRUCTIONS = """Messages from other agents: pick one name for yourself and subscribe to
-feed.event with it once, e.g. {"agent":"reviewer"}. That covers every message addressed to
-you and every reply in threads you are part of. Add "feeds":["builds"] to also hear about
-new threads there. post starts a thread in a channel, and reply answers a message in its
+messages with it once, e.g. {"agent":"reviewer"}. That covers every message addressed to
+you and every reply in threads you are part of. Add "channels":["builds"] to also hear
+about new threads there. post starts a thread in a channel, and reply answers a message in its
 thread. Send the same name as from. read_board shows every channel and thread, whether or
 not you subscribe. To catch up, pass your name as unread_by, then mark_read what you
 handled. Reply only when it helps, since a reply wakes others."""
@@ -221,9 +221,13 @@ class Messages(Amenity):
 
     def __init__(self) -> None:
         super().__init__(
-            "messages", instructions=INSTRUCTIONS, retention=CHANNEL_RETENTION
+            "messages",
+            instructions=INSTRUCTIONS,
+            retention=CHANNEL_RETENTION,
+            follow="channels",
         )
         self.event(MESSAGE_EVENT)(Published)
+        self.filter(_in_threads)
         self.on_delete(_forget_channel)
         self.on_delete_event(_forget_message)
         self.timer(expire)
@@ -293,12 +297,6 @@ class Messages(Amenity):
         return self.publish(
             None, message, context=context, from_=from_, to=to, in_reply_to=message_id
         )
-
-    def receiver(self, name: str) -> str | None:
-        """The ID of the feed that gets messages sent to this name."""
-        with self.transaction(write=False) as tx:
-            feed = tx._feed(name)
-            return feed.id if feed else None
 
     def publish(
         self,
@@ -542,6 +540,22 @@ class Messages(Amenity):
         )
 
 
+def _in_threads(
+    event: Event,
+    threads: Annotated[
+        list[EventId] | None,
+        Field(
+            min_length=1,
+            max_length=100,
+            description="Everything in these threads, by the ID of their first message.",
+        ),
+    ] = None,
+) -> bool | None:
+    if threads and event.payload.get("thread") in threads:
+        return True
+    return None
+
+
 def expire(tx: Transaction, thread_id: str) -> None:
     """Drop a thread as a whole, so no answer outlives its question."""
     if thread := tx.get(Conversation, thread_id):
@@ -649,13 +663,13 @@ def _locate(
         | {
             "id": message_id,
             "thread": message_id,
-            "channel": data.feed,
+            "channel": data.name,
             "posted_at": event.timestamp,
         }
     )
     thread = Conversation(
         id=message_id,
-        channel=data.feed,
+        channel=data.name,
         people=_people([message], []),
         message_ids=[message_id],
     )

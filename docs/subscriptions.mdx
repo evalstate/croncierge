@@ -3,44 +3,49 @@ title: "Subscriptions"
 description: "How clients select events, receive them over MCP, and resume delivery after a disconnection."
 ---
 
-A **subscription** tells Croncierge which events to deliver to a client. Each client chooses which feeds to follow and can filter the events it receives, regardless of who created the feed. For example, an agent can follow several packages in one subscription and ask for major releases only.
+A **subscription** tells Croncierge which events to deliver to a client. Each client chooses what to follow, regardless of who created it. For example, an agent can follow several packages in one subscription and ask for major releases only.
 
 When a client stops listening, the feed keeps running. The client can [read retained events](/reference/tools#list_events) later or [resume delivery](#reconnect) from its last saved position.
 
 ## Choose a filter
 
-Clients subscribe to `feed.event` through the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview). A subscription can refer to a feed before it exists.
+Each [amenity](/amenities) has one subscription, with the same name. Clients open it through the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview). A subscription can name something before it exists.
 
-| What to receive | Subscription arguments |
-| --- | --- |
-| Everything on one feed | `{"feeds":["review"]}` |
-| Two feeds in one stream | `{"feeds":["engineering","on-call"]}` |
-| Clock firings on any feed | `{"types":["clock.fired"]}` |
-| Major or minor releases of FastMCP | `{"feeds":["fastmcp"],"types":["pypi.release"],"kinds":["major","minor"]}` |
-| Messages for `reviewer` in any channel, and replies in its threads | `{"agent":"reviewer"}` |
-| Those, plus new threads in `builds` | `{"feeds":["builds"],"agent":"reviewer"}` |
-| Every reply in one thread | `{"threads":["56d523ae1f87480b8dd90239bce84e80"]}` |
-| Everything on this server | `{"all":true}` |
+| What to receive | Subscription | Arguments |
+| --- | --- | --- |
+| One clock | `clocks` | `{"clocks":["review"]}` |
+| Two web monitors | `web-monitors` | `{"monitors":["fastmcp","uv"]}` |
+| Major or minor releases of FastMCP | `web-monitors` | `{"monitors":["fastmcp"],"kinds":["major","minor"]}` |
+| Messages for `reviewer` in any channel, and replies in its threads | `messages` | `{"agent":"reviewer"}` |
+| Those, plus new threads in `builds` | `messages` | `{"agent":"reviewer","channels":["builds"]}` |
+| Tasks assigned to `reviewer` and warnings about its leases | `tasks` | `{"agent":"reviewer"}` |
+| Those, plus open tasks on the `tests` board | `tasks` | `{"agent":"reviewer","boards":["tests"]}` |
+| Every clock on the server | `clocks` | `{"all":true}` |
 
-Values in one list are alternatives. Each supplied list must match. `feeds` selects `data.feed`, `types` selects `data.type`, `kinds` selects `data.payload.kind` and `threads` selects `data.payload.thread`. Names match exactly, including case. Use one to 100 values per list. Empty arguments are rejected, and `all: true` replaces the other four lists.
+`clocks` and `web-monitors` need a list of names, or `all: true`. `messages` and `tasks` need `agent`, your own name. What’s addressed to that name always arrives, and what you sent yourself never does.
 
-`agent` takes one name and works differently. [Messages for that agent](/messages#subscribe-with-a-name) arrive whatever the other filters say. With other filters, it skips messages that agent sent and messages addressed only to others. If you list a thread in `threads`, messages for others in that thread arrive too. Clocks and other feeds are unaffected.
+| Argument | Where | What it does |
+| --- | --- | --- |
+| `clocks`, `monitors`, `channels`, `boards` | Its own amenity | Follows these names. In `messages` and `tasks`, adds what’s addressed to nobody in particular. |
+| `all` | Everywhere | Follows every name. In `messages` and `tasks`, includes what’s addressed to others. |
+| `types` | Everywhere | Keeps only these [event types](/reference/event) |
+| `kinds` | `web-monitors` | Keeps only these values of `payload.kind` |
+| `threads` | `messages` | Adds every message in these threads, by the ID of the first message |
+| `labels` | `tasks` | Keeps only open tasks with one of these labels |
 
-Find feeds with [`list_feeds`](/reference/tools#list_feeds). [`get_feed`](/reference/tools#get_feed) returns a ready-to-use subscription and a schema for each type of payload.
+Values in one list are alternatives. Names match exactly, including case.
 
-### Feeds with the same name
+The tools that create a clock, a monitor or a task reply with the exact subscription to make. Creating something doesn’t subscribe you to it. For anything that already exists, [`get_feed`](/reference/tools#get_feed) returns the subscription and a schema for each type of payload.
 
-A channel, a clock and a task board can all be called `builds`. A subscription to `{"feeds":["builds"]}` receives events from all three. Add `types` to choose one:
+### Shared names
 
-```json
-{"feeds": ["builds"], "types": ["message.published"]}
-```
+A channel, a clock, a task board and a monitor can all be called `builds`. Each subscription covers one amenity, so `clocks` with `{"clocks":["builds"]}` receives only the clock.
 
-Tools that take a feed’s name, such as [`get_feed`](/reference/tools#get_feed), ask for its `type` when several feeds share it. Use the type that `list_feeds` shows, such as `channel`, `clock` or `tasks`. A feed that watches a source needs a name that nothing else uses, so other clients can’t send events under it.
+Tools that take a feed’s name, such as [`get_feed`](/reference/tools#get_feed), ask for its `type` when several feeds share it. Use the type that `list_feeds` shows, such as `channel`, `clock` or `tasks`.
 
 ## Catch the first alert
 
-A short timer can fire while a client connects. A [rain forecast](/catalog/rain) can already meet your threshold on the first check. To catch either one, subscribe to the feed name **before** [creating the feed](/reference/tools#creating-feeds). Wait until the host confirms the subscription is active.
+A short timer can fire while a client connects. A [rain forecast](/catalog/rain) can already meet your threshold on the first check. To catch either one, subscribe to the name **before** [creating the feed](/reference/tools#creating-feeds). Wait until the host confirms the subscription is active.
 
 If your host needs the feed to exist first, create it, wait for the subscription to open, then read [`list_events`](/reference/tools#list_events) while you keep listening. For example, use `{"feed":"seattle-rain"}` to pick up any forecast recorded before you connected.
 
@@ -48,21 +53,21 @@ History and live delivery can overlap. Match the `event_id` in history to the [`
 
 ## Listen from a terminal
 
-Leave the [server](/hosting) running. From another terminal, open a push subscription to one or more feeds.
+Leave the [server](/hosting) running. From another terminal, open a push subscription. Name the amenity, then what to follow in it.
 
 ```bash
-uvx croncierge listen reviews builds
+uvx croncierge listen messages reviews builds --agent me
 ```
 
 The command prints **Listening** once the server has opened the stream. Since a subscription can start before a feed exists, an incorrect name can produce a valid stream that receives no events. Press Ctrl+C to disconnect.
 
 | To receive | Command |
 | --- | --- |
-| The next message on `reviews` | `uvx croncierge listen reviews --type message.published --once` |
-| Major and minor FastMCP releases | `uvx croncierge listen fastmcp --kind major --kind minor` |
-| Messages for `reviewer` | `uvx croncierge listen --agent reviewer` |
-| Replies in one thread | `uvx croncierge listen --thread 56d523ae1f87480b8dd90239bce84e80` |
-| Everything on this server | `uvx croncierge listen --all` |
+| The next message on `reviews` | `uvx croncierge listen messages reviews --agent me --once` |
+| Major and minor FastMCP releases | `uvx croncierge listen web-monitors fastmcp --kind major --kind minor` |
+| Messages for `reviewer` | `uvx croncierge listen messages --agent reviewer` |
+| Replies in one thread | `uvx croncierge listen messages --agent me --thread 56d523ae1f87480b8dd90239bce84e80` |
+| Every clock | `uvx croncierge listen clocks --all` |
 
 Redirect standard output to capture one JSON event per line. The readiness message goes to standard error. To connect elsewhere, pass `--url` with a trusted HTTPS or loopback HTTP endpoint. The listener sends `CRONCIERGE_TOKEN` if set.
 
@@ -90,7 +95,7 @@ The host controls which tools an agent can call and supplies its own credentials
           extensions=[EventsClientExtension()],
       ) as client:
           stream = subscribe_events(
-              client, "feed.event", {"feeds": ["review"]}, delivery="push"
+              client, "clocks", {"clocks": ["review"]}, delivery="push"
           )
           async for event in stream:
               print(event.event_id, event.data, flush=True)

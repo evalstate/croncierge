@@ -26,10 +26,10 @@ Look for **Listening** and a **Checked** time. Together they tell you the viewer
 You can also choose **today** to check from the current hour through the end of the local day. **Rain chance (%)** accepts a whole number from 1 to 100.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the feed so you can receive a forecast that already qualifies.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the feed so you can receive a forecast that already qualifies.
 
-  ```json feed.event
-  {"feeds": ["seattle-rain"]}
+  ```json web-monitors
+  {"monitors": ["seattle-rain"]}
   ```
 
   Once the subscription is active, call [`create_weather_feed`](/reference/tools#create_weather_feed) with numeric coordinates. The feed accepts `today` or `tomorrow` for `day`.

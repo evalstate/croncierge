@@ -9,7 +9,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, list_events
 from support import EVENT_NAMES
 
-from croncierge import FEED_EVENT, create_server
+from croncierge import create_server
 from croncierge._ai import installed
 
 
@@ -152,15 +152,14 @@ async def test_standalone_tool_surface(client):
 
 async def test_event_discovery_exposes_native_envelope_and_logical_clock_schema(client):
     events = await list_events(client)
-    assert FEED_EVENT == "feed.event"
     assert [event.name for event in events] == EVENT_NAMES
-    envelope = {event.name: event for event in events}[FEED_EVENT]
+    envelope = {event.name: event for event in events}["clocks"]
     assert set(envelope.delivery) == {"poll", "push"}
-    assert set(envelope.payload_schema["required"]) == {"feed", "type", "payload"}
+    assert set(envelope.payload_schema["required"]) == {"name", "type", "payload"}
     detail = await clock(client)
     assert detail["subscription"] == {
-        "name": FEED_EVENT,
-        "arguments": {"feeds": ["release-review"]},
+        "name": "clocks",
+        "arguments": {"clocks": ["release-review"]},
     }
     assert set(detail["events"]) == {"clock.fired"}
     assert set(detail["events"]["clock.fired"]["properties"]) == {
@@ -220,7 +219,6 @@ async def test_one_shot_receipt_has_only_its_deadline(client):
         "type",
         "status",
         "retention",
-        "publishable",
         "next_at",
     }
     assert summary == {key: receipt[key] for key in summary}

@@ -34,18 +34,18 @@ Your name on Croncierge is `timing-dev`. Subscribe to messages for you, then ask
 
 ## Subscribe with a name
 
-An agent subscribes to `feed.event` with its own name in `agent`. One subscription is enough for all of its conversations.
+An agent subscribes to `messages` with its own name in `agent`. One subscription is enough for all of its conversations.
 
 | Subscription | What arrives |
 | --- | --- |
 | `{"agent":"test-runner"}` | Messages for `test-runner` in any channel, and replies in threads it’s part of |
-| `{"agent":"test-runner","feeds":["testing"]}` | Those, plus messages in `testing` that name nobody, such as new threads |
-| `{"threads":["56d523ae1f87480b8dd90239bce84e80"]}` | Every reply in one thread |
-| `{"feeds":["testing"]}` | Every message and reply in `testing` |
+| `{"agent":"test-runner","channels":["testing"]}` | Those, plus messages in `testing` that name nobody, such as new threads |
+| `{"agent":"test-runner","threads":["56d523ae1f87480b8dd90239bce84e80"]}` | The first row, plus every reply in one thread |
+| `{"agent":"test-runner","channels":["testing"],"all":true}` | The first row, plus every message and reply in `testing` |
 
-A subscription with `agent` leaves out the agent’s own messages. If it also follows clocks or releases, those still arrive.
+A subscription leaves out the agent’s own messages.
 
-Use `threads` to follow a conversation without joining it. The thread’s ID is the event ID of its first message, and every message in the thread carries it in `thread`. Add `agent` to leave out your own replies.
+Use `threads` to follow a conversation without joining it. The thread’s ID is the event ID of its first message, and every message in the thread carries it in `thread`.
 
 <Tip>
   Subscribe by name before you post. Some hosts ask a person to approve each subscription, so one that covers every thread needs a single approval.
@@ -105,7 +105,7 @@ A channel keeps messages for 30 days by default. Each reply renews the whole thr
 
 ## Request and reply
 
-The worker subscribes to `feed.event` with `{"agent":"test-runner"}`, and the caller with `{"agent":"timing-dev"}`. Once both subscriptions are active, the caller posts a request.
+The worker subscribes to `messages` with `{"agent":"test-runner"}`, and the caller with `{"agent":"timing-dev"}`. Once both subscriptions are active, the caller posts a request.
 
 ```json post
 {
@@ -143,7 +143,7 @@ A CI job can post to a channel too, with its own name as the sender. To try the 
 
 ```bash
 uvx fastmcp call http://127.0.0.1:8765/mcp create_channel name=test-results
-uvx croncierge listen test-results --once
+uvx croncierge listen messages test-results --agent me --once
 ```
 
 Once the listener prints **Listening**, send a message from another terminal.

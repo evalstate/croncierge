@@ -3,13 +3,16 @@
 import json
 import os
 from collections.abc import Iterable
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from ._ai import installed
 from .agent_monitors import agent_monitor_type
 from .amenities import Amenity
 from .decision_monitors import decision_monitor_type
 from .definitions import FeedType
+from .events import Event, Names
 
 # Scheduled checks run in another process, which reads the operator's limits here.
 LIMITS = "CRONCIERGE_WEB_MONITORS"
@@ -21,6 +24,11 @@ class WebMonitors(Amenity):
 
     _creates = frozenset({"decision", "agent"})
     _keeps_records = False
+
+    @property
+    def sends_events(self) -> bool:
+        """Each monitor brings its own event types."""
+        return True
 
     def __init__(
         self,
@@ -41,7 +49,8 @@ class WebMonitors(Amenity):
             ai: A Dagster AI client that sets default models or limits the choice. Checks
                 have to run in this process to use it, with scheduler="local".
         """
-        super().__init__("web-monitors")
+        super().__init__("web-monitors", follow="monitors")
+        self.filter(_of_kinds)
         limits = {
             "sites": None if sites is None else sorted(sites),
             "min_every": min_every,
@@ -50,6 +59,16 @@ class WebMonitors(Amenity):
         self._in_process = ai is not None
         self._worker_env = {LIMITS: json.dumps(limits)}
         self._types = _types(limits, ai)
+
+
+def _of_kinds(
+    event: Event,
+    kinds: Annotated[
+        Names | None,
+        Field(description="Only events with one of these in payload.kind."),
+    ] = None,
+) -> bool | None:
+    return False if kinds and event.payload.get("kind") not in kinds else None
 
 
 def _types(limits: dict[str, Any], ai: Any = None) -> tuple[FeedType[Any], ...]:

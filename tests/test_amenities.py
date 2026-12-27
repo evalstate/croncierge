@@ -18,7 +18,6 @@ from support import skip_ahead
 from test_postgres import dsn  # noqa: F401
 
 from croncierge import (
-    FEED_EVENT,
     Addressed,
     Amenity,
     Clocks,
@@ -45,9 +44,6 @@ class Saved(Addressed):
     book: str
     text: str
 
-    def for_subscription(self, book: str | None = None) -> "Saved | None":
-        return self if book in (None, self.book) else None
-
 
 class Due(BaseModel):
     """A note is due."""
@@ -57,9 +53,15 @@ class Due(BaseModel):
 
 def notebook():
     """A small amenity that uses every part of the API."""
-    notes = Amenity("notes", instructions="Use save_note to keep a note.")
+    notes = Amenity(
+        "notes", instructions="Use save_note to keep a note.", follow="books"
+    )
     notes.event("note.saved")(Saved)
     notes.event("note.due")(Due)
+
+    @notes.filter
+    def about(event, word: str | None = None):
+        return None if word is None or word in event.payload["text"] else False
 
     @notes.timer
     def remind(tx, key):
@@ -151,65 +153,56 @@ async def until(check, expected):
 
 
 async def test_tools_events_and_instructions_reach_agents(store):
-    async with connect(store, notebook()) as client:
+    async with connect(store, notebook(), Amenity("quiet")) as client:
         assert "Use save_note to keep a note." in client.transport.server.instructions
         assert "save_note" in {tool.name for tool in await client.list_tools()}
         offered = {event.name: event for event in await list_events(client)}
-        assert set(offered) >= {FEED_EVENT, "note.saved", "note.due"}
-        assert set(offered["note.saved"].input_schema["properties"]) == {"book"}
-        assert offered["note.saved"].description == "Someone saved a note."
-
-
-async def test_a_named_event_and_feed_event_deliver_the_same_occurrence(store):
-    async with connect(store, notebook()) as client:
-        everything = await poll_events_mcp(client, FEED_EVENT, {"feeds": ["work"]})
-        named = await poll_events_mcp(client, "note.saved", {"book": "work"})
-        await call(client, "create_channel", name="all")
-        await call(client, "save_note", book="work", key="a", text="One", from_="ann")
-        await call(client, "save_note", book="work", key="b", text="Two", from_="ann")
-        await call(client, "save_note", book="home", key="c", text="No", from_="ann")
-
-        everything = await poll_events_mcp(
-            client, FEED_EVENT, {"feeds": ["work"]}, cursor=everything.cursor
+        assert "quiet" not in offered
+        schema = offered["notes"].input_schema
+        assert set(schema["properties"]) == {"agent", "books", "word", "types", "all"}
+        assert schema["required"] == ["agent"]
+        assert "- note.saved: Someone saved a note." in (
+            offered["notes"].description or ""
         )
-        named = await poll_events_mcp(
-            client, "note.saved", {"book": "work"}, cursor=named.cursor
-        )
-    assert [e.data["text"] for e in named.events] == ["One", "Two"]
-    assert [e.event_id for e in named.events] == [e.event_id for e in everything.events]
-    assert everything.events[0].data == {
-        "feed": "work",
-        "type": "note.saved",
-        "payload": {"from": "ann", "book": "work", "text": "One"},
-    }
 
 
-async def test_one_subscription_by_name_covers_addressed_amenity_events(store):
-    async with connect(store, notebook()) as client:
-        cursors = {}
-        for name in ("ann", "bob", "cat"):
-            batch = await poll_events_mcp(client, FEED_EVENT, {"agent": name})
-            cursors[name] = batch.cursor
-        await call(
-            client,
-            "save_note",
-            book="work",
-            key="a",
-            text="Hi",
-            from_="ann",
-            to=["ann", "bob"],
-        )
-        heard = {
-            name: len(
-                (
-                    await poll_events_mcp(
-                        client, FEED_EVENT, {"agent": name}, cursor=cursor
-                    )
-                ).events
-            )
-            for name, cursor in cursors.items()
-        }
-    assert heard == {"ann": 0, "bob": 1, "cat": 0}
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ({"agent": "ann"}, ["To ann"]),
+        ({"agent": "ann", "books": ["work"]}, ["To ann", "Open", "Due"]),
+        ({"agent": "ann", "books": ["work"], "word": "Op"}, ["To ann", "Open"]),
+        ({"agent": "ann", "books": ["work"], "types": ["note.due"]}, ["Due"]),
+        ({"agent": "ann", "books": ["home"]}, ["To ann", "Home"]),
+        ({"agent": "ann", "all": True}, ["To ann", "To bob", "Open", "Due", "Home"]),
+        ({"agent": "bob"}, ["To bob"]),
+        ({"agent": "eve", "all": True}, ["Due"]),
+    ],
+)
+async def test_one_subscription_covers_an_amenity(store, arguments, expected):
+    notes = notebook()
+    async with connect(store, notes) as client:
+        start = await poll_events_mcp(client, "notes", arguments)
+        # Events of other amenities with the same name stay out.
+        await call(client, "post", channel="work", message="Hi", from_="eve")
+        with notes.transaction() as tx:
+            for book, text, to in (
+                ("work", "To ann", ["ann"]),
+                ("work", "To bob", ["bob"]),
+                ("work", "Open", None),
+            ):
+                tx.emit(book, Saved(from_="eve", to=to, book=book, text=text))
+            tx.emit("work", Due(text="Due"))
+            last = tx.emit("home", Saved(from_="eve", book="home", text="Home"))
+        batch = await poll_events_mcp(client, "notes", arguments, cursor=start.cursor)
+        assert [e.data["payload"]["text"] for e in batch.events] == expected
+        if expected[-1] == "Home":
+            assert batch.events[-1].event_id == last.event_id
+            assert batch.events[-1].data == {
+                "name": "home",
+                "type": "note.saved",
+                "payload": {"from": "eve", "book": "home", "text": "Home"},
+            }
 
 
 async def test_an_error_undoes_records_events_and_timers(store):
@@ -311,7 +304,7 @@ async def test_turned_off_it_disappears_and_its_data_waits(store, monkeypatch):
         assert ticks < 5
         assert "save_note" not in {tool.name for tool in await client.list_tools()}
         with pytest.raises(MCPError, match="Unknown event"):
-            await poll_events_mcp(client, "note.saved")
+            await poll_events_mcp(client, "notes", {"agent": "ann"})
         (feed,) = await call(client, "list_feeds")
         assert (feed["name"], feed["status"]) == ("w", "unavailable")
         assert await sent(client, "w") == ["note.saved"]
@@ -436,10 +429,8 @@ def test_mistakes_have_clear_errors(tmp_path):
         server.add_amenity(Amenity("notes"))
     with pytest.raises(ValueError, match="Duplicate or reserved"):
         server.add_amenity(Amenity("channel"))
-    clash = Amenity("clash")
-    clash.event(FEED_EVENT)(Saved)
-    with pytest.raises(ValueError, match="already named"):
-        server.add_amenity(clash)
+    with pytest.raises(ValueError, match="plain word"):
+        Amenity("clash", follow="agent")
     with notes.transaction() as tx:
         with pytest.raises(ValueError, match="Declare Saved"):
             tx.emit("w", Saved(book="w", text=""))

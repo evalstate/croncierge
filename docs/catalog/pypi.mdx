@@ -32,13 +32,13 @@ You can combine a check interval with a filter. For example, “Have Croncierge 
   }
   ```
 
-  [Subscribe](/subscriptions) to `feed.event` with these arguments. If you already have this feed, use its name and skip creation.
+  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this feed, use its name and skip creation.
 
-  ```json feed.event
-  {"feeds": ["fastmcp-releases"]}
+  ```json web-monitors
+  {"monitors": ["fastmcp-releases"]}
   ```
 
-  For major and minor releases only, add `"kinds": ["major", "minor"]` to the subscription. From a terminal, you can listen for all stable releases with `uvx croncierge listen fastmcp-releases`.
+  For major and minor releases only, add `"kinds": ["major", "minor"]` to the subscription. From a terminal, you can listen for all stable releases with `uvx croncierge listen web-monitors fastmcp-releases`.
 
   Croncierge reads the [PyPI Simple API](https://docs.pypi.org/api/index-api/). It considers wheels and `.tar.gz` source archives, skips yanked files, and excludes prereleases, development releases, post-releases, and local versions. A patch on an older maintenance branch still qualifies. PyPI caching can delay detection.
 
@@ -46,11 +46,11 @@ You can combine a check interval with a filter. For example, “Have Croncierge 
 </Accordion>
 
 <Accordion title="Historical callback data">
-  Here’s the `data` field of a [`feed.event` callback](/reference/event) for the historical example.
+  Here’s the `data` field of a [`web-monitors` callback](/reference/event) for the historical example.
 
   ```json data
   {
-    "feed": "fastmcp-releases",
+    "name": "fastmcp-releases",
     "type": "pypi.release",
     "payload": {
       "version": "4.2.0",

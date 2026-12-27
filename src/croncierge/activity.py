@@ -23,10 +23,8 @@ PAGE = [
 LONG = 300
 # What an event is about, by the first of these that its payload has.
 SUBJECTS = ("message", "title", "note", "summary", "text", "name", "url")
-# The amenity behind each type that has another name. Otherwise they share one, and
-# whatever is left watches something outside the server.
+# Where events go whose source was deleted.
 WATCHED = "web-monitors"
-GROUPS = {"channel": "messages", "clock": "clocks", "tasks": "tasks"}
 # Catalog sources that have another name than the feed type for them.
 KINDS = {"status": "incidents", "earthquakes": "earthquake"}
 DETAILS = ("blocker", "result", "reason")
@@ -109,11 +107,7 @@ class Activity(Amenity):
         assert broker is not None
         feeds = await asyncio.to_thread(broker.store.list_feeds)
         # Different amenities can each have a feed with the same name.
-        groups = {
-            each.id: GROUPS.get(each.type)
-            or (each.type if each.type in broker.amenities else WATCHED)
-            for each in feeds
-        }
+        groups = {each.id: broker.amenity_name(each) for each in feeds}
         chosen = None
         if feed is not None or amenity is not None:
             chosen = [
@@ -198,7 +192,7 @@ def _seen(
     return Seen(
         event_id=event.event_id,
         position=position,
-        feed=data.feed,
+        feed=data.name,
         group=group,
         type=data.type,
         timestamp=event.timestamp,

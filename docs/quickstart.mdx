@@ -45,7 +45,7 @@ From here you can try any prompt in the [use cases](/use-cases) the same way. To
   fast-agent names the server after its address. At the fast-agent prompt, subscribe to the first event from `bell` before creating the clock.
 
   ```text
-  /events subscribe 127_0_0_1_8765_mcp feed.event 'feeds=["bell"]' --push --once
+  /events subscribe 127_0_0_1_8765_mcp clocks 'clocks=["bell"]' --push --once
   ```
 
   Wait for `by push` in the confirmation. At the same prompt, set the clock.

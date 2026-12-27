@@ -44,7 +44,7 @@ Feed settings, events and upstream checkpoints persist in SQLite. A [webhook lea
 The timer marks an unreadable clock as invalid in the `feeds` table and logs its name. Other clocks continue. Back up the database before inspecting or replacing it.
 
 <Warning>
-  Before upgrading an older scheduling server, stop it and back up the database. Croncierge imports saved schedules as clock feeds and preserves their resolved deadlines. Check their new names with `list_feeds`. Update clients to use the new [tools](/reference/tools) and open new [`feed.event` subscriptions](/subscriptions). Old subscription filters do not carry over.
+  Before upgrading an older scheduling server, stop it and back up the database. Croncierge imports saved schedules as clocks and preserves their resolved deadlines. Check their new names with `list_feeds`. Update clients to use the new [tools](/reference/tools) and open new [subscriptions](/subscriptions). Old subscription filters do not carry over.
 </Warning>
 
 ## Protect access

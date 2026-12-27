@@ -32,7 +32,7 @@ Then send this to the agent that plans the work.
 Your name on Croncierge is `planner`. Subscribe to Croncierge with that name. Create one task on the `tests` board for each failing test. End your turn, and review each result when it arrives.
 </Prompt>
 
-Each worker needs one subscription to `feed.event`, with `{"agent":"fixer-1","feeds":["tests"]}`. It covers new tasks on the board, warnings about its own leases, and messages for it. The planner uses `{"agent":"planner"}`.
+Each worker needs one subscription to `tasks`, with `{"agent":"fixer-1","boards":["tests"]}`. It covers new tasks on the board, tasks assigned to it, and warnings about its own leases. The planner uses `{"agent":"planner"}`.
 
 ## Leases
 

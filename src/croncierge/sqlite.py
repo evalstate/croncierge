@@ -6,7 +6,7 @@ import json
 import logging
 import sqlite3
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, closing
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -14,12 +14,12 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
 
-from fastmcp_events.extension import Event
+from fastmcp_events.extension import Event as LogEvent
 from fastmcp_events.log import LogRead
 from pydantic import TypeAdapter
 
 from .definitions import ClockConfig, Definition
-from .events import CLOCK_FIRED, ClockFired, FeedEvent, Published
+from .events import CLOCK_FIRED, ClockFired, Event, Published
 from .feeds import _FORWARDED, FeedCheck, NamedEvent
 from .messages import MESSAGE_EVENT
 from .models import Context, Schedule, Topic
@@ -50,31 +50,22 @@ def _parse(name: str, identity: str, body: str) -> Definition:
     return feed
 
 
-def _refusal(feed: Definition, allowed: bool) -> str:
+def _refusal(feed: Definition) -> str:
     """Tell a sender why the feed refused a message and what to do next."""
-    if not allowed:
-        return (
-            f"Feed {feed.name!r} is of type {feed.type} and does not accept messages. "
-            "Post to a channel instead."
-        )
     if feed.completed_at:
         return f"Feed {feed.name!r} has completed and no longer accepts messages."
     return f"Feed {feed.name!r} is paused. Resume it with update_feed and paused=false."
 
 
+def _wrong_type(feed: Definition) -> str:
+    return f"{feed.name!r} is of type {feed.type}. Post to a channel instead."
+
+
 def _group(kind: str) -> str:
-    """Names are unique within a group. Channels, clocks and each amenity's feeds are
-    groups that can share a name. Every other feed needs a name that nothing else has, so
-    that no message or note reaches subscribers under the name of a source they trust."""
+    """Names are unique within a group, which is what one amenity offers. The last group
+    is everything that watches a source. Agents subscribe to one group at a time, so
+    nothing sent in another reaches them under a name they trust."""
     return kind if kind in ("channel", "clock") else "feed"
-
-
-def _exclusive(db: Transaction, name: str) -> Definition | None:
-    """The feed with this name, if it doesn't share it."""
-    row = db.execute(
-        "SELECT id,body FROM feeds WHERE title=? AND grouping='feed'", (name,)
-    ).fetchone()
-    return _parse(name, *row) if row else None
 
 
 def _named(db: Transaction, name: str) -> list[Definition]:
@@ -182,24 +173,14 @@ def _save(
             )
     if new:
         group = group or _group(feed.type)
-        others = {
-            other
-            for (other,) in db.execute(
-                "SELECT grouping FROM feeds WHERE title=?", (feed.name,)
-            ).fetchall()
-        }
-        conflict = others if group == "feed" else others & {"feed", group}
         # ':' is never part of a name, so this can't match another feed's key.
         taken = db.execute("SELECT 1 FROM feeds WHERE name=?", (feed.name,)).fetchone()
         key = f"{group}:{feed.name}" if taken else feed.name
-        if (
-            conflict
-            or not db.execute(
-                "INSERT INTO feeds(id,body,state,deadline,ttl,catalog,name,title,grouping) "
-                "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-                (*fields, key, feed.name, group),
-            ).rowcount
-        ):
+        if not db.execute(
+            "INSERT INTO feeds(id,body,state,deadline,ttl,catalog,name,title,grouping) "
+            "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+            (*fields, key, feed.name, group),
+        ).rowcount:
             raise ValueError(
                 f"Feed {feed.name!r} already exists. Call get_feed or choose a different name."
             )
@@ -208,14 +189,6 @@ def _save(
             "UPDATE feeds SET id=?,body=?,state=?,deadline=?,ttl=?,catalog=? WHERE id=?",
             (*fields, feed.id),
         )
-
-
-def _receiver(
-    feeds: list[Definition], accepts: Callable[[Definition], bool]
-) -> Definition | None:
-    """The feed that takes messages. A channel goes before a clock with its name."""
-    allowed = sorted(filter(accepts, feeds), key=lambda f: f.type != "channel")
-    return allowed[0] if allowed else None
 
 
 def _append(
@@ -441,24 +414,13 @@ class SQLStore(ABC):
                         raise ValueError(
                             f"Feed {feed.name} conflicts with a saved feed."
                         )
-                    # Operator choices govern direct publishing. Preserve current
-                    # settings, progress, deadlines and any pause across restarts.
+                    # Preserve current settings, progress, deadlines and any pause
+                    # across restarts.
                     config = (
                         feed.config if feed.type == "installed" else previous.config
                     )
-                    if (
-                        previous.publishable != feed.publishable
-                        or previous.config != config
-                    ):
-                        _save(
-                            db,
-                            previous.model_copy(
-                                update={
-                                    "publishable": feed.publishable,
-                                    "config": config,
-                                }
-                            ),
-                        )
+                    if previous.config != config:
+                        _save(db, previous.model_copy(update={"config": config}))
                     continue
                 _save(db, feed, new=True)
                 if feed.type == "installed" and "feed_positions" in tables:
@@ -585,7 +547,7 @@ class SQLStore(ABC):
                     item = StoredEvent(
                         event_id=f"{clock.id}:{clock.next_at.isoformat()}",
                         timestamp=now,
-                        data=FeedEvent.wrap(name, NamedEvent(CLOCK_FIRED, payload)),
+                        data=Event.wrap(name, NamedEvent(CLOCK_FIRED, payload)),
                     )
                 except (ValueError, OverflowError):
                     db.execute(
@@ -620,7 +582,6 @@ class SQLStore(ABC):
         now: datetime,
         event_id: str | None = None,
         expected_id: str | None = None,
-        can_publish: Callable[[Definition], bool] | None = None,
     ) -> StoredEvent:
         event_id = event_id or uuid4().hex
         payload = Published(
@@ -633,15 +594,19 @@ class SQLStore(ABC):
         event = StoredEvent(
             event_id=event_id,
             timestamp=now,
-            data=FeedEvent.wrap(name, NamedEvent(MESSAGE_EVENT, payload)),
+            data=Event.wrap(name, NamedEvent(MESSAGE_EVENT, payload)),
         )
         with self._transaction(write=True) as db:
-            accepts = can_publish or (lambda feed: feed.publishable)
-            feed = _receiver(_named(db, name), accepts) if expected_id is None else None
-            feed = feed or _lookup(db, name, expected_id)
-            allowed = accepts(feed)
-            if not allowed or feed.paused or feed.completed_at:
-                raise ValueError(_refusal(feed, allowed))
+            found = [f for f in _named(db, name) if f.type == "channel"]
+            feed = (
+                found[0]
+                if found and expected_id is None
+                else _lookup(db, name, expected_id)
+            )
+            if feed.type != "channel":
+                raise ValueError(_wrong_type(feed))
+            if feed.paused:
+                raise ValueError(_refusal(feed))
             _append(db, event, _key(db, feed))
         return event
 
@@ -760,7 +725,7 @@ class SQLStore(ABC):
     def record(
         self,
         definition: Definition,
-        items: Mapping[str, FeedEvent],
+        items: Mapping[str, Event],
         *,
         previous: str | None,
         position: str | None,
@@ -821,7 +786,7 @@ class SQLStore(ABC):
                     # An edit can lower the limit below what the feed already sent.
                     limit = max(limit, sent + 1)
             for key, data in items.items():
-                if data.feed != definition.name or not key:
+                if data.name != definition.name or not key:
                     raise ValueError("An upstream feed can only emit its own events.")
                 digest = sha256(f"{namespace}\0{key}".encode()).hexdigest()
                 event = StoredEvent(
@@ -922,13 +887,14 @@ class SQLStore(ABC):
             if start > end:
                 start, truncated = end, True
             rows = db.execute(
-                """SELECT seq,body,forwarded FROM entries WHERE seq>?
+                """SELECT seq,entries.body,forwarded,grouping FROM entries
+                LEFT JOIN feeds ON feeds.name=entries.feed WHERE seq>?
                 AND (expires IS NULL OR expires>?) ORDER BY seq LIMIT ?""",
                 (start, now.timestamp(), count + 1),
             ).fetchall()
         entries = []
         previous = start
-        for seq, body, forwarded in rows[:count]:
+        for seq, body, forwarded, group in rows[:count]:
             truncated |= seq != previous + 1
             previous = seq
             try:
@@ -937,10 +903,10 @@ class SQLStore(ABC):
                 logger.error("Skipping unreadable event at position %s", seq)
                 truncated = True
                 continue
-            event = Event(
+            event = LogEvent(
                 event_id=item.event_id,
                 timestamp=item.timestamp,
-                data=item.data.model_dump(mode="json"),
+                data={"group": group, **item.data.model_dump(mode="json")},
                 meta={_FORWARDED: True} if forwarded else None,
             )
             entries.append((f"{self.epoch}:{seq}", event))

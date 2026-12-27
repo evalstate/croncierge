@@ -13,15 +13,18 @@ def test_channel_defaults_and_databases_with_inboxes():
     assert channel.type == "channel"
     assert channel.name == "updates"
     assert channel.config == {}
-    assert channel.publishable
     assert channel.retention == "30d"
     assert channel.clock is None
 
     # A feed could once keep its events until someone deleted them. It still does.
-    saved = channel.model_dump(mode="json") | {"inbox": True, "retention": None}
+    saved = channel.model_dump(mode="json") | {
+        "inbox": True,
+        "publishable": True,
+        "retention": None,
+    }
     inbox = Definition.model_validate(saved)
     assert inbox.lifetime is None
-    assert "inbox" not in inbox.model_dump()
+    assert not {"inbox", "publishable"} & inbox.model_dump().keys()
 
 
 @pytest.mark.parametrize("retention", ["never", "0s", "-1d"])

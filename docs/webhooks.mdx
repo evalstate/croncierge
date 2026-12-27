@@ -77,8 +77,8 @@ async def subscribe():
     ) as host:
         lease = await subscribe_webhook(
             host,
-            "feed.event",
-            {"feeds": ["review"]},
+            "clocks",
+            {"clocks": ["review"]},
             url="https://hooks.example.org/events",
             secret=os.environ["RECEIVER_SECRET"],
             cursor=os.getenv("RECEIVER_CURSOR"),

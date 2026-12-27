@@ -15,7 +15,7 @@ from fastmcp import Client
 from fastmcp_events import EventsClientExtension, list_events, subscribe_events
 from pydantic import AwareDatetime, BaseModel
 
-from croncierge import FEED_EVENT, FeedEvent
+from croncierge import Event
 from croncierge.definitions import ClockConfig
 from croncierge.events import CLOCK_FIRED, ClockFired
 
@@ -170,8 +170,8 @@ class Worker:
         return snapshot
 
     async def _deliver(self, event, received: datetime):
-        data = FeedEvent.model_validate(event.data)
-        kind = next((k for k, s in self.active.items() if s.name == data.feed), None)
+        data = Event.model_validate(event.data)
+        kind = next((k for k, s in self.active.items() if s.name == data.name), None)
         if kind is None:
             self.report(
                 "ignored", event_id=event.event_id, reason="No matching demo clock."
@@ -179,7 +179,7 @@ class Worker:
             return
         item = self.active[kind]
         if (
-            event.name != FEED_EVENT
+            event.name != "clocks"
             or data.type != CLOCK_FIRED
             or item.next_at is None
             or ClockFired.model_validate(data.payload)
@@ -274,10 +274,8 @@ async def connected(
     ):
         events = await list_events(client)
         tools = [tool.name for tool in await sink.list_tools()]
-        if not any(e.name == FEED_EVENT and "push" in e.delivery for e in events):
-            raise RuntimeError(
-                "The connected server did not offer feed.event over push."
-            )
+        if not any(e.name == "clocks" and "push" in e.delivery for e in events):
+            raise RuntimeError("The connected server did not offer clocks over push.")
         if "record_callback" not in tools:
             raise RuntimeError("The review inbox did not offer record_callback.")
         report(
@@ -292,8 +290,8 @@ async def connected(
             tools=tools,
         )
         worker = Worker(client, sink, url, directory, report)
-        arguments = {"feeds": list(worker.names.values()), "types": [CLOCK_FIRED]}
-        subscription = subscribe_events(client, FEED_EVENT, arguments, delivery="push")
+        arguments = {"clocks": list(worker.names.values())}
+        subscription = subscribe_events(client, "clocks", arguments, delivery="push")
         listener = asyncio.create_task(worker.listen(subscription))
         try:
             async with asyncio.timeout(25):
@@ -306,7 +304,7 @@ async def connected(
                 arguments=arguments,
                 cursor=subscription.cursor,
                 delivery="push",
-                event=FEED_EVENT,
+                event="clocks",
             )
 
             def done(task):

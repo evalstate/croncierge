@@ -102,7 +102,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         prog="croncierge",
         description="Run Croncierge at http://127.0.0.1:8765/mcp for callbacks, messages and public feeds.",
-        epilog="Connect your agent to the running server. In a second terminal, try 'croncierge listen reviews' to see events from the reviews feed.",
+        epilog="Connect your agent to the running server. In a second terminal, try 'croncierge listen messages reviews --agent me' to see messages in the reviews channel.",
         allow_abbrev=False,
     )
     commands = parser.add_subparsers(
@@ -118,7 +118,14 @@ def main() -> None:
         allow_abbrev=False,
     )
     listen.add_argument(
-        "feeds", nargs="*", metavar="FEED", help="One or more feed names"
+        "amenity",
+        help="messages, tasks, clocks, web-monitors, or one that the server added",
+    )
+    listen.add_argument(
+        "names",
+        nargs="*",
+        metavar="NAME",
+        help="Channels, boards, clocks or monitors to listen to",
     )
     listen.add_argument(
         "--type",
@@ -130,14 +137,23 @@ def main() -> None:
     )
     listen.add_argument(
         "--agent",
-        help="Agent name. Prints messages addressed to it, in any channel.",
+        help="Your name, which messages and tasks require. Also prints what is addressed to it.",
+    )
+    listen.add_argument(
+        "--label",
+        action="append",
+        help="Only open tasks with this label. Repeat to add more.",
     )
     listen.add_argument(
         "--thread",
         action="append",
-        help="Thread ID, from any message in it. Repeat to add more.",
+        help="Everything in this thread, by the ID of its first message. Repeat to add more.",
     )
-    listen.add_argument("--all", action="store_true", help="Subscribe to every feed")
+    listen.add_argument(
+        "--all",
+        action="store_true",
+        help="Listen to every channel, board, clock or monitor of the amenity",
+    )
     listen.add_argument("--once", action="store_true", help="Exit after one event")
     listen.add_argument(
         "--url",

@@ -20,10 +20,10 @@ Croncierge reads the page you specify. It asks a decision model about the text o
 If the model finds an active incident on the first check, you’ll get an alert with the page link. Otherwise, the feed waits for a “yes.” You’ll hear again when the incident clears. An uncertain answer leaves the last definite answer in place.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the feed.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the feed.
 
-  ```json feed.event
-  {"feeds": ["npm-publishing"]}
+  ```json web-monitors
+  {"monitors": ["npm-publishing"]}
   ```
 
   Call [`create_decision_monitor`](/reference/tools#create_decision_monitor) with a question the page can answer on its own.
@@ -56,8 +56,8 @@ If the site publishes an RSS feed or sitemap and you want every post, an [articl
 <Accordion title="MCP request and subscription">
   Subscribe to the feed by name.
 
-  ```json feed.event
-  {"feeds": ["prefect-fastmcp"]}
+  ```json web-monitors
+  {"monitors": ["prefect-fastmcp"]}
   ```
 
   Then call [`create_decision_monitor`](/reference/tools#create_decision_monitor) with the path that posts have in common.
@@ -91,10 +91,10 @@ With a `prompt` feed, a model chooses which approved pages to read and can reque
 You’ll get the first “yes” and a link to the cited page, even if the incident was already active. The model must quote a page it read during that check. Croncierge verifies that the quote appears in the text. Check the source before acting because the model can still misinterpret it.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the feed.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the feed.
 
-  ```json feed.event
-  {"feeds": ["npm-provenance"]}
+  ```json web-monitors
+  {"monitors": ["npm-provenance"]}
   ```
 
   Your operator must have approved npm’s status page. The [`create_prompt_feed`](/reference/tools#more-feed-tools) tool lists the approved page IDs. Pass a question and an optional check interval. The default interval is one hour. Set `model` to use something other than the operator’s default.

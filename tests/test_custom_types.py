@@ -14,7 +14,6 @@ from fastmcp_events import EventsClientExtension, poll_events_mcp
 from pydantic import BaseModel, Field
 
 from croncierge import (
-    FEED_EVENT,
     Batch,
     Feed,
     FeedType,
@@ -137,9 +136,9 @@ async def test_registered_type_preview_cadences_and_shared_producer(
         with pytest.raises(ToolError):
             await second.call_tool("get_feed", {"name": "fast-watch"})
 
-        arguments = {"feeds": ["fast-watch"]}
+        arguments = {"monitors": ["fast-watch"]}
         cursors = [
-            (await poll_events_mcp(host, FEED_EVENT, arguments)).cursor
+            (await poll_events_mcp(host, "web-monitors", arguments)).cursor
             for host in (first, second)
         ]
         await first.call_tool("create_repository_feed", settings)
@@ -160,10 +159,15 @@ async def test_registered_type_preview_cadences_and_shared_producer(
         ).structured_content
         assert result is not None
         assert result["events"]["repo.release"]["required"] == ["version"]
-        assert result["subscription"] == {"name": FEED_EVENT, "arguments": arguments}
+        assert result["subscription"] == {
+            "name": "web-monitors",
+            "arguments": arguments,
+        }
 
         received = [
-            (await poll_events_mcp(host, FEED_EVENT, arguments, cursor=cursor)).events
+            (
+                await poll_events_mcp(host, "web-monitors", arguments, cursor=cursor)
+            ).events
             for host, cursor in zip((first, second), cursors, strict=True)
         ]
         [left], [right] = received
@@ -172,7 +176,7 @@ async def test_registered_type_preview_cadences_and_shared_producer(
             left.data
             == right.data
             == {
-                "feed": "fast-watch",
+                "name": "fast-watch",
                 "type": "repo.release",
                 "payload": {"version": "1.0"},
             }

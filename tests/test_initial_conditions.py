@@ -8,12 +8,12 @@ from fastmcp import Client
 from fastmcp_events import EventsClientExtension, poll_events_mcp
 from support import next_push, serve
 
-from croncierge import FEED_EVENT, Feed, create_server, web_feeds
+from croncierge import Feed, create_server, web_feeds
 from croncierge.broker import Broker
 
 ORIGIN = "https://status.example.com"
 URL = ORIGIN + "/health"
-FILTER = {"feeds": ["ready"]}
+FILTER = {"monitors": ["ready"]}
 
 
 async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
@@ -64,19 +64,19 @@ async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
             AsyncExitStack() as stack,
             asyncio.TaskGroup() as tasks,
         ):
-            pending, _ = await next_push(early, FEED_EVENT, FILTER, stack, tasks)
+            pending, _ = await next_push(early, "web-monitors", FILTER, stack, tasks)
             await early.call_tool(
                 "create_json_feed",
                 {"name": "ready", "url": URL, "path": "/ready", "equals": True},
             )
             first = await pending
             assert first.data == {
-                "feed": "ready",
+                "name": "ready",
                 "type": "json.matched",
                 "payload": {"url": URL, "matched": True},
             }
             async with client(url) as late:
-                fresh = await poll_events_mcp(late, FEED_EVENT, FILTER, cursor=None)
+                fresh = await poll_events_mcp(late, "web-monitors", FILTER, cursor=None)
                 assert fresh.cursor is not None and not fresh.events
                 [stored] = await history(late)
                 assert stored["event_id"] == first.event_id

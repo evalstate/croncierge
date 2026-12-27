@@ -20,7 +20,7 @@ from dagster import (
 from fastmcp import Client
 from fastmcp_events import EventOccurrence, EventsClientExtension, subscribe_events
 
-from croncierge import FEED_EVENT, Croncierge, SQLiteStore
+from croncierge import Croncierge, SQLiteStore
 from croncierge.storage import History
 
 pytestmark = [
@@ -107,7 +107,7 @@ async def push_events(
     tuple[AsyncGenerator[EventOccurrence, None], asyncio.Task[EventOccurrence]], None
 ]:
     subscription = subscribe_events(
-        client, FEED_EVENT, {"feeds": feeds}, delivery="push"
+        client, "web-monitors", {"monitors": feeds}, delivery="push"
     )
     async with aclosing(aiter(subscription)) as stream, asyncio.TaskGroup() as tasks:
         pending = tasks.create_task(anext(stream))
@@ -128,7 +128,7 @@ async def receive(
 
 
 async def find_run(instance: DagsterInstance, event: EventOccurrence) -> DagsterRun:
-    name = event.data["feed"]
+    name = event.data["name"]
     worker_pid = event.data["payload"]["context"]["pid"]
     runs = []
     try:
@@ -188,7 +188,7 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
                 {"name": "first", "fixture": "first"},
             )
             first = await receive(pending, "starting the first native job")
-            assert first.name == FEED_EVENT and first.data["feed"] == "first"
+            assert first.name == "web-monitors" and first.data["name"] == "first"
             assert first.data["payload"]["message"] == "first sample"
             context = first.data["payload"]["context"]
             assert context["previous_cursor"] is None
@@ -213,7 +213,7 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
                 observed = {}
                 for _ in range(2):
                     event = await receive(anext(stream), "reloading native definitions")
-                    observed[event.data["feed"]] = event
+                    observed[event.data["name"]] = event
                 assert set(observed) == {"first", "second"}
                 assert (
                     observed["first"].data["payload"]["message"] == "next first sample"
@@ -274,7 +274,7 @@ async def test_native_minute_schedule_pushes_a_scheduled_event(
         scheduled = await receive(
             anext(stream), "waiting for a UTC minute tick", timeout=145
         )
-        assert scheduled.name == FEED_EVENT and scheduled.data["feed"] == "first"
+        assert scheduled.name == "web-monitors" and scheduled.data["name"] == "first"
         assert scheduled.data["payload"]["message"] == "scheduled sample"
         assert scheduled.data["payload"]["context"]["previous_cursor"] == "1"
 

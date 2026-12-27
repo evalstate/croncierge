@@ -35,7 +35,7 @@
   <g class="code">
     <text x="53" y="166">08:00</text>
     <text x="53" y="252">09:00</text>
-    <text x="487" y="230">feed.event</text>
+    <text x="487" y="230">clocks</text>
   </g>
   <path d="M102 246H336" stroke="var(--line)" stroke-width="2" stroke-dasharray="3 6"/>
   <g transform="translate(340 218) scale(1.4)">

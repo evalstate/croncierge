@@ -16,10 +16,10 @@ Use Croncierge’s uptime feed to check `https://www.githubstatus.com/api/v2/sta
 A first response of 200 stays quiet. If the first response is 503, you’ll hear about the failure right away. Further failures stay quiet until the endpoint returns 200 and you get a recovery alert.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before starting the check.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before starting the check.
 
-  ```json feed.event
-  {"feeds": ["github-endpoint"]}
+  ```json web-monitors
+  {"monitors": ["github-endpoint"]}
   ```
 
   Once the subscription is active, call [`create_uptime_feed`](/reference/tools#more-feed-tools).
@@ -47,10 +47,10 @@ Use Croncierge’s JSON feed to check `https://www.githubstatus.com/api/v2/statu
 GitHub uses `"none"` for normal service. If that’s the first reading, you’ll get a confirmation right away. If the feed starts at `"minor"`, it waits for `"none"`. Once service is normal, you’ll hear when GitHub reports an impact and again when service recovers.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the feed to catch an immediate match.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the feed to catch an immediate match.
 
-  ```json feed.event
-  {"feeds": ["github-health"]}
+  ```json web-monitors
+  {"monitors": ["github-health"]}
   ```
 
   Call [`create_json_feed`](/reference/tools#more-feed-tools) to compare the `indicator` field inside `status` to the string `"none"`.
@@ -88,9 +88,9 @@ Use this for a Statuspage site outside the [built-in list](/catalog/incidents#se
   }
   ```
 
-  ```json feed.event
+  ```json web-monitors
   {
-    "feeds": ["twilio-incidents"],
+    "monitors": ["twilio-incidents"],
     "kinds": ["investigating", "resolved"]
   }
   ```

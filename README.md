@@ -75,7 +75,7 @@ from pydantic import AwareDatetime, BaseModel
 
 from croncierge import Amenity, Croncierge, Sender
 
-reservations = Amenity("reservations")
+reservations = Amenity("reservations", follow="places")
 
 
 class Reservation(BaseModel):
@@ -89,9 +89,6 @@ class Free(BaseModel):
     """A place is free to reserve."""
 
     place: str
-
-    def for_subscription(self, place: str | None = None) -> "Free | None":
-        return self if place in (None, self.place) else None
 
 
 @reservations.tool
@@ -120,7 +117,7 @@ if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 
-Agents can now call `reserve` and subscribe to `place.free`. Croncierge stores the reservation, runs the timer after a restart, and delivers the event. The built-in [task board](src/croncierge/task_board.py) uses the same API. The [amenities guide](docs/amenities.mdx) covers each part, and shows how to turn off an amenity you don’t need.
+Agents can now call `reserve` and subscribe to `reservations` with `{"places": ["staging"]}`. Croncierge stores the reservation, runs the timer after a restart, and delivers the event. The built-in [task board](src/croncierge/task_board.py) uses the same API. The [amenities guide](docs/amenities.mdx) covers each part, and shows how to turn off an amenity you don’t need.
 
 To watch a source of your own, [write a feed](docs/feeds.mdx#write-a-feed). One function checks the source and returns what’s new.
 
@@ -128,7 +125,7 @@ To watch a source of your own, [write a feed](docs/feeds.mdx#write-a-feed). One 
 
 Every wake-up is an event on a **feed**, a named stream such as a clock, a channel, or a task board. An agent’s host [subscribes](docs/subscriptions.mdx) to the feeds it cares about, and Croncierge delivers each event by push, poll, or [webhook](docs/webhooks.mdx).
 
-All events also arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover clocks, messages, tasks, and news together. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. Set `retention` to keep them for up to a year.
+Each amenity has one [subscription](docs/reference/event.mdx), named after it: `messages`, `tasks`, `clocks`, and `web-monitors`. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. Set `retention` to keep them for up to a year.
 
 ## Running a server
 

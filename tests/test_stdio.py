@@ -8,8 +8,6 @@ from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 from fastmcp_events import EventsClientExtension, subscribe_events
 
-from croncierge import FEED_EVENT
-
 
 async def test_stdio_new_alarm_preempts_long_wait(tmp_path, monkeypatch):
     monkeypatch.delenv("CRONCIERGE_TOKEN", raising=False)
@@ -26,9 +24,7 @@ async def test_stdio_new_alarm_preempts_long_wait(tmp_path, monkeypatch):
             "create_clock",
             {"name": "later", "when": "in 12h"},
         )
-        stream = subscribe_events(
-            client, FEED_EVENT, {"types": ["clock.fired"]}, delivery="push"
-        )
+        stream = subscribe_events(client, "clocks", {"all": True}, delivery="push")
         async with (
             asyncio.timeout(10),
             aclosing(aiter(stream)) as events,
@@ -43,7 +39,7 @@ async def test_stdio_new_alarm_preempts_long_wait(tmp_path, monkeypatch):
                 {"name": "sooner", "when": "in 1s"},
             )
             event = await received
-            assert event.data["feed"] == "sooner"
+            assert event.data["name"] == "sooner"
 
 
 async def test_a_second_stdio_process_cannot_compete_for_the_same_agenda(

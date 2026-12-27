@@ -28,7 +28,6 @@ from fastmcp_events import (
 from support import next_push, serve, skip_ahead
 
 from croncierge import (
-    FEED_EVENT,
     AllowedWebhooks,
     Feed,
     available_feeds,
@@ -111,16 +110,16 @@ async def test_message_reference_examples_work_through_mcp(tmp_path):
     documented = EventOccurrence.model_validate(
         dict(arguments("reference/event.mdx"))[name]
     )
-    assert documented.name == FEED_EVENT
+    assert documented.name == "messages"
     async with Client(
         create_server(tmp_path / "agenda.db"), extensions=[EventsClientExtension()]
     ) as client:
         await client.call_tool("create_channel", {"name": request["channel"]})
-        filters = {"feeds": [request["channel"]], "types": [name]}
-        cursor = (await poll_events_mcp(client, FEED_EVENT, filters)).cursor
+        filters = {"agent": "me", "channels": [request["channel"]]}
+        cursor = (await poll_events_mcp(client, "messages", filters)).cursor
         result = await client.call_tool("post", request)
         [event] = (
-            await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+            await poll_events_mcp(client, "messages", filters, cursor=cursor)
         ).events
         history = await client.call_tool("list_events", tools["list_events"])
         [item] = history.structured_content["events"]
@@ -136,7 +135,7 @@ async def test_message_reference_examples_work_through_mcp(tmp_path):
     assert datetime.fromisoformat(receipt["timestamp"]) == datetime.fromisoformat(
         event.timestamp
     )
-    assert event.name == FEED_EVENT
+    assert event.name == "messages"
     expected = documented.data["payload"] | {"thread": event.event_id}
     assert event.data == documented.data | {"payload": expected}
 
@@ -165,7 +164,7 @@ def test_calendar_examples_use_the_dates_and_cadence_in_the_guide():
 def test_documented_event_matches_the_documented_request(tmp_path):
     raw = dict(arguments("reference/event.mdx"))["clock.fired"]
     event = EventOccurrence.model_validate(raw)
-    assert event.name == FEED_EVENT
+    assert event.name == "clocks"
     request = dict(arguments("reference/tools.mdx"))["create_clock"]
     now = datetime(2028, 6, 12, 13, tzinfo=UTC)
     definition = Definition.create(
@@ -239,7 +238,7 @@ async def test_docs_catalog_family_examples_work_through_mcp(
     examples = dict(arguments(f"catalog/{page}.mdx"))
     [tool] = [name for name in examples if name.startswith("create_")]
     request = examples[tool]
-    filters = examples[FEED_EVENT]
+    filters = examples["web-monitors"]
     sample = catalog_snapshots[page]
     if page == "incidents":
         assert request["service"] == "github"
@@ -275,13 +274,15 @@ async def test_docs_catalog_family_examples_work_through_mcp(
         AsyncExitStack() as stack,
         asyncio.TaskGroup() as tasks,
     ):
-        incoming, cursor = await next_push(client, FEED_EVENT, filters, stack, tasks)
+        incoming, cursor = await next_push(
+            client, "web-monitors", filters, stack, tasks
+        )
         receipt = (await client.call_tool(tool, request)).structured_content
         assert {"name": receipt["name"], **receipt["config"]} == request
         assert examples["data"]["type"] in receipt["events"]
         event = await incoming
         assert event.data == examples["data"]
-        replay = await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+        replay = await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
         assert replay.events == [event]
 
 
@@ -290,7 +291,7 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
 ):
     examples = dict(arguments("catalog/rain.mdx"))
     request = examples["create_weather_feed"]
-    filters = examples[FEED_EVENT]
+    filters = examples["web-monitors"]
     zone = ZoneInfo("America/Los_Angeles")
     observed_at = datetime(2026, 12, 25, 22, tzinfo=UTC)
 
@@ -364,7 +365,9 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
         AsyncExitStack() as stack,
         asyncio.TaskGroup() as tasks,
     ):
-        incoming, cursor = await next_push(client, FEED_EVENT, filters, stack, tasks)
+        incoming, cursor = await next_push(
+            client, "web-monitors", filters, stack, tasks
+        )
         receipt = (
             await client.call_tool("create_weather_feed", request)
         ).structured_content
@@ -374,7 +377,7 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
         event = await incoming
         assert reads >= 2
         assert event.data == {
-            "feed": "seattle-rain",
+            "name": "seattle-rain",
             "type": "rain.forecast",
             "payload": {
                 "date": tomorrow.isoformat(),
@@ -384,7 +387,7 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
                 "summary": "Rain Likely",
             },
         }
-        replay = await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+        replay = await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
         assert replay.events == [event]
 
 
@@ -419,7 +422,7 @@ async def test_documented_catalog_event_matches_a_parsed_github_release(
         config={"source": source.name},
         now=datetime.now(UTC),
     )
-    assert documented.name == FEED_EVENT
+    assert documented.name == "web-monitors"
     assert documented.data == producer_event(definition, source, update).model_dump(
         mode="json"
     )
@@ -451,14 +454,14 @@ async def test_messages_guide_request_and_reply(private_endpoint):
     ):
         results, _ = await next_push(
             caller,
-            FEED_EVENT,
+            "messages",
             {"agent": "timing-dev"},
             stack,
             tasks,
         )
         requests, _ = await next_push(
             worker,
-            FEED_EVENT,
+            "messages",
             {"agent": "test-runner"},
             stack,
             tasks,
@@ -542,6 +545,7 @@ async def test_standalone_listener_receives_documented_schedule(private_endpoint
         "-m",
         "croncierge.cli",
         "listen",
+        "clocks",
         request["name"],
         "--url",
         private_endpoint,
@@ -562,8 +566,8 @@ async def test_standalone_listener_receives_documented_schedule(private_endpoint
             raw, errors = await listener.communicate()
             assert listener.returncode == 0, errors.decode()
             event = EventOccurrence.model_validate_json(raw)
-            assert event.name == FEED_EVENT
-            assert event.data["feed"] == request["name"]
+            assert event.name == "clocks"
+            assert event.data["name"] == request["name"]
             assert event.data["type"] == "clock.fired"
             payload = event.data["payload"]
             [due] = receipt.structured_content["upcoming"]
@@ -628,7 +632,7 @@ async def test_wheels_guide_emits_a_new_build_after_its_baseline(tmp_path, monke
         asyncio.timeout(10),
     ):
         subscription = subscribe_events(
-            client, FEED_EVENT, {"feeds": ["local-wheels"]}, delivery="push"
+            client, "web-monitors", {"monitors": ["local-wheels"]}, delivery="push"
         )
         async with (
             aclosing(aiter(subscription)) as stream,
@@ -646,7 +650,7 @@ async def test_wheels_guide_emits_a_new_build_after_its_baseline(tmp_path, monke
             wheel.write_bytes(b"new build")
             event = await incoming
             assert event.data == {
-                "feed": "local-wheels",
+                "name": "local-wheels",
                 "type": "wheel.built",
                 "payload": {"file": wheel.name},
             }
@@ -674,7 +678,10 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
         ):
             await publisher.call_tool("create_channel", {"name": report["channel"]})
             subscription = subscribe_events(
-                reviewer, FEED_EVENT, {"feeds": ["passed-builds"]}, delivery="push"
+                reviewer,
+                "web-monitors",
+                {"monitors": ["passed-builds"]},
+                delivery="push",
             )
             async with (
                 aclosing(aiter(subscription)) as stream,
@@ -697,7 +704,7 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
 
                 await publisher.call_tool("post", report)
                 assert (await incoming).data == {
-                    "feed": "passed-builds",
+                    "name": "passed-builds",
                     "type": "review.ready",
                     "payload": {"branch": report["context"]["branch"]},
                 }
@@ -739,8 +746,8 @@ async def test_amenities_guide_announces_a_free_place(tmp_path, monkeypatch):
     )
     server = namespace["server"]
     async with Client(server, extensions=[EventsClientExtension()]) as client:
-        filters = {"place": "staging"}
-        cursor = (await poll_events_mcp(client, "place.free", filters)).cursor
+        filters = {"places": ["staging"]}
+        cursor = (await poll_events_mcp(client, "reservations", filters)).cursor
         staging = {"place": "staging", "minutes": 30}
         await client.call_tool("reserve", {**staging, "from": "ann"})
         with pytest.raises(ToolError, match="ann has staging until"):
@@ -751,11 +758,16 @@ async def test_amenities_guide_announces_a_free_place(tmp_path, monkeypatch):
         async with asyncio.timeout(5):
             while not (
                 batch := await poll_events_mcp(
-                    client, "place.free", filters, cursor=cursor
+                    client, "reservations", filters, cursor=cursor
                 )
             ).events:
                 await asyncio.sleep(0.02)
-        assert [event.data for event in batch.events] == [filters]
+        [event] = batch.events
+        assert event.data == {
+            "name": "staging",
+            "type": "place.free",
+            "payload": {"place": "staging"},
+        }
         await client.call_tool("reserve", {**staging, "from": "bob"})
 
 

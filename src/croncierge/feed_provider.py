@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Awaitable, Callable
 from hashlib import sha256
@@ -9,7 +10,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 from fastmcp.tools import Tool, ToolResult
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 from .definitions import UNSTOPPABLE, ConfigModels, EventCount, Retention
@@ -123,7 +124,17 @@ class CreateFeed(Tool):
         result = await self.create(
             type=self.kind, config=config, **options.model_dump()
         )
-        return self.convert_result(result)
+        reply = self.convert_result(result)
+        if (subscription := result.subscription) and not result.preview:
+            arguments = subscription["arguments"]
+            text = (
+                f"Created. To be woken by it, subscribe to {subscription['name']} "
+                f"with {json.dumps(arguments)}."
+            )
+            if "agent" in arguments:
+                text += " Use your own name as agent."
+            reply.content = [TextContent(type="text", text=text), *reply.content]
+        return reply
 
 
 def creation_tools(
@@ -146,7 +157,7 @@ def creation_tools(
         if kind in {"pypi", "github", "npm", "incidents", "earthquake"}:
             description += " The first check records a quiet baseline."
         if kind != "channel":
-            description += " Subscribe to feed.event by name before creating the feed to catch immediate events."
+            description += " The result has the subscription to make. Make it first, with the name you chose, to catch an event that comes at once."
         tools.append(
             CreateFeed(
                 name=name,

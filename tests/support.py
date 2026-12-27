@@ -10,17 +10,12 @@ import trustme
 import uvicorn
 from fastmcp_events import subscribe_events
 
-from croncierge import FEED_EVENT
-
 # What a server advertises with every built-in amenity on.
 EVENT_NAMES = [
-    "clock.fired",
-    FEED_EVENT,
-    "message.published",
-    "task.available",
-    "task.blocked",
-    "task.finished",
-    "task.lease_ending",
+    "clocks",
+    "messages",
+    "tasks",
+    "web-monitors",
 ]
 
 
