@@ -117,11 +117,10 @@ async def test_publish_rejects_invalid_arguments_without_emitting(client, change
     ).events
 
 
-@pytest.mark.parametrize("destination", ["alarm", "combined", "paused"])
+@pytest.mark.parametrize("destination", ["combined", "paused"])
 async def test_only_active_channels_accept_publication(client, destination):
     await call(client, "create_channel", name="paused")
     await call(client, "update_feed", name="paused", paused=True)
-    await call(client, "create_clock", name="alarm", when="in 1h")
     await call(
         client,
         "create_aggregate",

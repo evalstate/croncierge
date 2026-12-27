@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from pydantic import SecretStr
 
-from .sqlite import _SCHEMA, SQLStore, Transaction
+from .sqlite import _SCHEMA, SQLStore, Transaction, _name_feeds
 from .store import AlreadyRunning
 
 logger = logging.getLogger(__name__)
@@ -78,11 +78,17 @@ class PostgresStore(SQLStore):
             with self._transaction(write=not existing) as db:
                 if not existing:
                     db.execute(_SCHEMA_POSTGRES)
+                    for column in ("title", "grouping"):
+                        db.execute(
+                            f"ALTER TABLE feeds ADD COLUMN IF NOT EXISTS {column} TEXT"
+                        )
+                    _name_feeds(db)
                     db.execute(
                         "INSERT INTO broker(id,epoch) VALUES(1,?) ON CONFLICT DO NOTHING",
                         (uuid4().hex,),
                     )
                 db.execute("SELECT revision FROM feed_polls LIMIT 0")
+                db.execute("SELECT title FROM feeds LIMIT 0")
                 row = db.execute("SELECT epoch,seq FROM broker WHERE id=1").fetchone()
                 if not row:
                     raise ValueError("Missing broker identity.")

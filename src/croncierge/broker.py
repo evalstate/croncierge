@@ -28,7 +28,7 @@ from .log import BrokerLog
 from .message_board import MessageBoard
 from .postgres import PostgresStore
 from .runtime import Timer, commit
-from .sqlite import SQLiteStore, SQLStore
+from .sqlite import SQLiteStore, SQLStore, _refusal
 from .storage import Store, StoredEvent
 from .weather import rain
 from .webhooks import AllowedWebhooks
@@ -221,25 +221,38 @@ class Broker:
                 can_publish=self.can_publish,
                 **options,
             )
-        self.store.get(name, expected_id=expected_id)
+        if expected_id is not None:
+            feed = self.store.get(name, expected_id=expected_id)
+            if not self.can_publish(feed):
+                raise ValueError(_refusal(feed, allowed=False))
+            if self.board.receiver(name) != expected_id:
+                raise ValueError(
+                    f"A channel is also named {name!r}. Rename this feed to publish to it."
+                )
         return self.board.publish(name, message, in_reply_to=in_reply_to, **options)
 
-    def owner(self, name: str) -> Amenity | None:
+    def owner(self, name: str, expected_id: str | None = None) -> Amenity | None:
         """The amenity that keeps data for a feed."""
-        for feed in self.store.list_feeds():
-            if feed.name == name:
-                return self.amenities.get(feed.type) or self.board
-        return None
+        named = [f for f in self.store.list_feeds() if f.name == name]
+        found = [f for f in named if expected_id in (None, f.id)]
+        if not found:
+            return None
+        feed = found[0] if len(found) == 1 else self.store.get(name)
+        if owner := self.amenities.get(feed.type):
+            return owner
+        # The board keeps messages by name. Another feed with this name can own them.
+        channel = next((f for f in named if f.type == "channel"), feed)
+        return self.board if channel == feed else None
 
     def delete(self, name: str, *, expected_id: str | None = None) -> bool:
-        if owner := self.owner(name):
+        if owner := self.owner(name, expected_id):
             return owner._delete_feed(name, expected_id)
         return self.store.delete(name, expected_id=expected_id)
 
     def delete_event(
         self, name: str, event_id: str, *, expected_id: str | None = None
     ) -> bool:
-        if owner := self.owner(name):
+        if owner := self.owner(name, expected_id):
             return owner._delete_from(name, event_id, expected_id)
         return self.store.delete_event(name, event_id, expected_id=expected_id)
 
@@ -347,7 +360,7 @@ class Broker:
                     self.sources_changed.set()
                     continue
                 desired = {
-                    f.name: f
+                    f.id: f
                     for f in feeds
                     if not f.paused
                     and not f.completed_at
@@ -355,16 +368,16 @@ class Broker:
                     and f.type not in self.amenities
                     and self.available(f)
                 }
-                for name, (old, task) in list(running.items()):
-                    if old != desired.get(name) or (
+                for key, (old, task) in list(running.items()):
+                    if old != desired.get(key) or (
                         isinstance(task, asyncio.Task) and task.done()
                     ):
                         if isinstance(task, asyncio.Task):
                             task.cancel()
                         self.checks.pop((old.id, old.revision), None)
-                        del running[name]
-                for name, definition in desired.items():
-                    if name in running:
+                        del running[key]
+                for key, definition in desired.items():
+                    if key in running:
                         continue
                     try:
                         source = self.producer(definition)
@@ -375,15 +388,15 @@ class Broker:
                             # must act on its own saved feed, including inside poll().
                             if getattr(source, "_owner", None) is not None:
                                 source = copy(source)
-                            source._bind(self.server, name, definition.id)
+                            source._bind(self.server, definition.name, definition.id)
                     except Exception as error:  # noqa: BLE001 - isolate operator code
                         self._unavailable_source(definition, error)
                         continue
                     if self.polls and isinstance(source, Feed):
                         self.checks[definition.id, definition.revision] = FeedCheck()
-                        running[name] = (definition, source)
+                        running[key] = (definition, source)
                     else:
-                        running[name] = (
+                        running[key] = (
                             definition,
                             tasks.create_task(self._run(definition, source)),
                         )
