@@ -29,7 +29,11 @@ class ClockFired(BaseModel):
 class Published(BaseModel):
     """The sender chooses every field, including its own name. Nothing is verified."""
 
-    sender: Topic | None = Field(default=None, exclude_if=lambda value: value is None)
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    from_: Topic | None = Field(
+        default=None, alias="from", exclude_if=lambda value: value is None
+    )
     to: Recipients | None = Field(default=None, exclude_if=lambda value: value is None)
     in_reply_to: EventId | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -72,7 +76,7 @@ class FeedEvent(BaseModel):
         """Select by feed name, payload type and/or payload.kind. An agent also gets
         messages addressed to it, and skips its own and those for others."""
         if agent is not None and self.type == MESSAGE_EVENT:
-            if self.payload.get("sender") == agent:
+            if self.payload.get("from") == agent:
                 return None
             to = self.payload.get("to")
             if isinstance(to, list):

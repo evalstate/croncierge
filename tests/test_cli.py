@@ -212,12 +212,12 @@ async def test_listen_waits_for_authenticated_stream_then_prints_one_matching_ev
                 pytest.fail("Listener exited before its push stream was ready")
             await caller.call_tool(
                 "publish",
-                {"sender": "ci", "feed": "ignored", "message": "Should never print"},
+                {"from": "ci", "feed": "ignored", "message": "Should never print"},
             )
             expected = await caller.call_tool(
                 "publish",
                 {
-                    "sender": "ci",
+                    "from": "ci",
                     "feed": "builds",
                     "message": "Ready",
                     "context": {"branch": "main"},

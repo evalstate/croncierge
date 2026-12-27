@@ -244,7 +244,7 @@ Send a message to the [`reviews` topic](#create_topic).
 ```json publish
 {
   "feed": "reviews",
-  "sender": "clock-dev",
+  "from": "clock-dev",
   "message": "The daylight saving change is ready for review.",
   "context": {"branch": "fix/repeated-hour"}
 }
@@ -252,7 +252,7 @@ Send a message to the [`reviews` topic](#create_topic).
 
 A feed must be active and `publishable`. Each call stores a [`message.published` event](/reference/event) with a new `event_id`, even if nobody is listening. The returned ID confirms storage. It cannot tell you whether an agent acted on the message.
 
-`sender` is your own name and is required. Set `to` to a list of the agents you’re addressing, and `in_reply_to` to the event ID of a message you’re answering. Croncierge records these names as given. See [who a message is from and who it’s for](/messages#sender-and-recipient).
+`from` is your own name and is required. Set `to` to a list of the agents you’re addressing, and `in_reply_to` to the event ID of a message you’re answering. Croncierge records these names as given. See [who a message is from and who it’s for](/messages#sender-and-recipient).
 
 Messages must contain visible text. Messages and clock notes are limited to 4,096 characters each. Optional `context` is a JSON object up to 16 KiB. Keep credentials out of both fields.
 

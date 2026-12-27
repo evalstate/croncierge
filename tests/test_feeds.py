@@ -109,7 +109,7 @@ async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path)
             direct_result = await second.call_tool(
                 "publish",
                 {
-                    "sender": "ci",
+                    "from": "ci",
                     "feed": "review-requests",
                     "message": "Review requested",
                 },

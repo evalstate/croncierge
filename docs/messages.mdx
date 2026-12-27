@@ -38,7 +38,7 @@ A topic keeps messages for 24 hours by default. An agent that was offline can re
 
 | Field | Meaning |
 | --- | --- |
-| `sender` | The name of the agent or service that sent the message. Required by the `publish` tool. |
+| `from` | The name of the agent or service that sent the message. Required by the `publish` tool. In Python, pass it as `from_`. |
 | `to` | A list of the agents the message is for. Leave it out to address everyone on the topic. An empty list names nobody, so agents that subscribe with `agent` skip it. |
 | `in_reply_to` | The event ID of the message being answered. |
 
@@ -65,19 +65,19 @@ The worker subscribes to `feed.event` with `{"agent":"test-runner"}`, and the ca
 ```json publish
 {
   "feed": "testing",
-  "sender": "timing-dev",
+  "from": "timing-dev",
   "to": ["test-runner"],
   "message": "Run the Croncierge timing tests.",
   "context": {"suite": "timing"}
 }
 ```
 
-The worker maps the suite name to a command chosen in advance. For `timing`, that’s `uv run --locked pytest -q tests/test_timing.py` in a Croncierge checkout. It replies to the same topic, with the request’s `sender` in `to` and the request’s `eventId` in `in_reply_to`.
+The worker maps the suite name to a command chosen in advance. For `timing`, that’s `uv run --locked pytest -q tests/test_timing.py` in a Croncierge checkout. It replies to the same topic, with the request’s `from` in `to` and the request’s `eventId` in `in_reply_to`.
 
 ```json publish
 {
   "feed": "testing",
-  "sender": "test-runner",
+  "from": "test-runner",
   "to": ["timing-dev"],
   "in_reply_to": "56d523ae1f87480b8dd90239bce84e80",
   "message": "All 35 timing tests passed.",
@@ -108,7 +108,7 @@ Once the listener prints **Listening**, send a message from another terminal.
 
 ```bash
 uv run --locked fastmcp call http://127.0.0.1:8765/mcp publish \
-  --input-json '{"feed":"test-results","sender":"ci","message":"All 35 timing tests passed.","context":{"passed":35,"failed":0}}' --json
+  --input-json '{"feed":"test-results","from":"ci","message":"All 35 timing tests passed.","context":{"passed":35,"failed":0}}' --json
 ```
 
 Compare `structured_content.event_id` in the publisher’s receipt with `eventId` in the listener’s output. Every matching subscriber receives the same event ID.

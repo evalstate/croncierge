@@ -48,10 +48,14 @@ async def test_published_envelope_matches_push_and_exact_case_poll(server, clien
                 await asyncio.sleep(0.01)
             cursor = subscription.cursor
             other = await call(
-                publisher, "publish", sender="ci", feed="Releases", message="Ignored"
+                publisher,
+                "publish",
+                **{"from": "ci"},
+                feed="Releases",
+                message="Ignored",
             )
             payload = {
-                "sender": "ci",
+                "from": "ci",
                 "message": "  A release is ready.\n",
                 "context": {"package": "fastmcp", "versions": [4, None, True]},
             }
@@ -92,8 +96,8 @@ async def test_published_envelope_matches_push_and_exact_case_poll(server, clien
         {"message": "x" * 4097},
         {"context": ["not", "an", "object"]},
         {"context": {"blob": "é" * 8192}},
-        {"sender": "Claude Code"},
-        {"sender": None},
+        {"from": "Claude Code"},
+        {"from": None},
         {"to": "reviewer"},
         {"to": [""]},
         {"in_reply_to": ""},
@@ -108,7 +112,7 @@ async def test_publish_rejects_invalid_arguments_without_emitting(client, change
         await call(
             client,
             "publish",
-            **({"sender": "ci", "feed": "releases", "message": "Ready"} | changes),
+            **({"from": "ci", "feed": "releases", "message": "Ready"} | changes),
         )
     assert not (
         await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
@@ -127,7 +131,9 @@ async def test_only_active_topics_accept_publication(client, destination):
         sources=["paused"],
     )
     with pytest.raises(ToolError):
-        await call(client, "publish", sender="ci", feed=destination, message="Ready")
+        await call(
+            client, "publish", **{"from": "ci"}, feed=destination, message="Ready"
+        )
     assert (await call(client, "list_events", feed=destination))["events"] == []
 
 
@@ -137,7 +143,7 @@ async def test_history_pages_independent_repeats_with_bounded_unicode_payload(cl
     await call(client, "create_topic", name="other")
     context = {"text": "é" * 8186}
     assert len(json.dumps(context, ensure_ascii=False).encode()) == 16384
-    args = {"sender": "ci", "feed": topic, "message": "é" * 4096, "context": context}
+    args = {"from": "ci", "feed": topic, "message": "é" * 4096, "context": context}
     first = await call(client, "publish", **args)
     second = await call(client, "publish", **args)
     assert first["event_id"] != second["event_id"]
@@ -154,7 +160,7 @@ async def test_history_pages_independent_repeats_with_bounded_unicode_payload(cl
 async def test_aggregate_inbox_keeps_forwarded_event_after_source_deletion(client):
     await call(client, "create_topic", name="source")
     await call(
-        client, "publish", sender="ci", feed="source", message="Before aggregation"
+        client, "publish", **{"from": "ci"}, feed="source", message="Before aggregation"
     )
     inbox = await call(
         client,
@@ -169,7 +175,7 @@ async def test_aggregate_inbox_keeps_forwarded_event_after_source_deletion(clien
     assert (await call(client, "list_events", feed="inbox"))["events"] == []
     start = await poll_events_mcp(client, FEED_EVENT, {"feeds": ["inbox"]})
     original = await call(
-        client, "publish", sender="ci", feed="source", message="Keep this"
+        client, "publish", **{"from": "ci"}, feed="source", message="Keep this"
     )
     native = await poll_events_mcp(
         client, FEED_EVENT, {"feeds": ["inbox"]}, cursor=start.cursor
@@ -192,7 +198,7 @@ async def test_aggregate_inbox_keeps_forwarded_event_after_source_deletion(clien
 async def test_delete_event_rejects_regular_feed(client):
     await call(client, "create_topic", name="regular")
     event = await call(
-        client, "publish", sender="ci", feed="regular", message="Keep this"
+        client, "publish", **{"from": "ci"}, feed="regular", message="Keep this"
     )
     with pytest.raises(ToolError):
         await call(client, "delete_event", feed="regular", event_id=event["event_id"])
@@ -230,14 +236,14 @@ async def test_agents_sharing_a_topic_address_each_other_and_reply(client):
 
     cursors = {name: (await received(name)).cursor for name in ("fixer", "caller")}
     news = await call(
-        client, "publish", feed="builds", message="Main is red", sender="ci"
+        client, "publish", feed="builds", message="Main is red", **{"from": "ci"}
     )
     request = await call(
         client,
         "publish",
         feed="builds",
         message="Fix main",
-        sender="caller",
+        **{"from": "caller"},
         to=["fixer"],
     )
     reply = await call(
@@ -245,13 +251,13 @@ async def test_agents_sharing_a_topic_address_each_other_and_reply(client):
         "publish",
         feed=request["data"]["feed"],
         message="Fixed",
-        sender="fixer",
-        to=[request["data"]["payload"]["sender"]],
+        **{"from": "fixer"},
+        to=[request["data"]["payload"]["from"]],
         in_reply_to=request["event_id"],
     )
     assert "to" not in news["data"]["payload"]
     assert reply["data"]["payload"] == {
-        "sender": "fixer",
+        "from": "fixer",
         "to": ["caller"],
         "in_reply_to": request["event_id"],
         "message": "Fixed",
@@ -325,7 +331,7 @@ async def test_agent_filter_selects_messages_by_recipient(client, filters, expec
             "publish",
             feed=feed,
             message=message,
-            sender=sender,
+            **{"from": sender},
             **recipients,
         )
         payload = receipt["data"]["payload"]

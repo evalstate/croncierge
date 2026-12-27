@@ -265,7 +265,7 @@ async def test_mcp_preview_clocks_and_topics_never_activate_dagster(tmp_path):
         await client.call_tool("create_clock", {"name": "timer", "when": "every 5m"})
         await client.call_tool("create_topic", {"name": "review", "inbox": True})
         await client.call_tool(
-            "publish", {"sender": "ci", "feed": "review", "message": "ready"}
+            "publish", {"from": "ci", "feed": "review", "message": "ready"}
         )
         assert len((await server.list_events("review")).events) == 1
     assert not SQLiteStore(path).registered_polls()

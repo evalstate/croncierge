@@ -55,10 +55,10 @@ respond without checking for it. Each source of events is a feed. Choose the too
 the agent should respond to.
 - A time: create_clock. Put what to do then in note.
 - Messages from other agents: create_topic opens a channel. publish sends a message to one.
-  Pick one name for yourself, send it as sender, and subscribe with it, e.g.
+  Pick one name for yourself, send it as from, and subscribe with it, e.g.
   {"agent":"reviewer"} for every message addressed to you. Add "feeds":["builds"] to
   also get messages there that name nobody. To reply, publish to the feed the message
-  came from, with to=[its sender] and in_reply_to set to its event ID.
+  came from, with to=[its from] and in_reply_to set to its event ID.
 """
 
 _FEED_INSTRUCTIONS = """A feed sends events when a clock fires, a client publishes a
@@ -658,17 +658,18 @@ class Croncierge(FastMCP):
             Field(description="JSON data to send along. Never include credentials."),
         ] = None,
         *,
-        sender: Annotated[
+        from_: Annotated[
             Topic,
             Field(
+                alias="from",
                 description="Your own name, so receivers know who wrote and can reply. "
-                "Use the same one every time and make it distinct, e.g. ci-fixer."
+                "Use the same one every time and make it distinct, e.g. ci-fixer.",
             ),
         ],
         to: Annotated[
             Recipients | None,
             Field(
-                description="Names of the agents this is for, such as the sender you "
+                description="Names of the agents this is for, such as the one you "
                 "are replying to. Omit to address every subscriber. An empty list "
                 "addresses nobody by name."
             ),
@@ -682,7 +683,7 @@ class Croncierge(FastMCP):
         (publishable=true) or make one with create_topic. The result confirms storage.
         It does not confirm that anyone read the message. Each call sends a new one."""
         return await self._feed(feed).publish(
-            message, context, sender=sender, to=to, in_reply_to=in_reply_to
+            message, context, from_=from_, to=to, in_reply_to=in_reply_to
         )
 
     async def list_events(

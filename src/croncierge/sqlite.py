@@ -474,7 +474,7 @@ class SQLStore(ABC):
         message: str,
         *,
         context: Context | None = None,
-        sender: str | None = None,
+        from_: str | None = None,
         to: list[str] | None = None,
         in_reply_to: str | None = None,
         now: datetime,
@@ -483,7 +483,7 @@ class SQLStore(ABC):
         can_publish: Callable[[Definition], bool] | None = None,
     ) -> StoredEvent:
         payload = Published(
-            sender=sender,
+            from_=from_,
             to=to,
             in_reply_to=in_reply_to,
             message=message,
