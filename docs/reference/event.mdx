@@ -73,6 +73,10 @@ The [task board](/tasks) sends four event types. All of them have the `task_id`,
 
 `from` and `to` hold the names of the sender and the agents it’s for, when there are any.
 
+## Ping
+
+A [ping](/pings) has the type `ping.sent`. Its payload holds the `text` and the `data` sent along. Nothing in it says who sent it.
+
 ## GitHub release
 
 The [GitHub releases monitor](/catalog/github) observed [uv 0.14.0](https://github.com/astral-sh/uv/releases/tag/0.14.0) at 23:01 UTC. GitHub’s `occurred_at` was just over a minute earlier. If you name the monitor `uv`, `data.name` becomes `uv` and `payload.source` still identifies the upstream source.

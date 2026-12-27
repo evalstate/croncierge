@@ -45,6 +45,7 @@ OWNED = {
         },
         {"messages"},
     ),
+    "pings": ({"send_ping"}, {"pings"}),
     "tasks": (
         {"create_task", "claim_task", "list_tasks", "delete_board"},
         {"tasks"},

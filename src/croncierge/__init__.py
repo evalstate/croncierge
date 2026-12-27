@@ -21,6 +21,7 @@ from .monitors import (
     SourceUpdate,
     monitor,
 )
+from .pings import Pings
 from .postgres import PostgresStore
 from .server import EVENT, Croncierge, create_server
 from .sqlite import SQLiteStore
@@ -52,6 +53,7 @@ __all__ = [
     "MonitorType",
     "NamedEvent",
     "Page",
+    "Pings",
     "PostgresStore",
     "SQLiteStore",
     "Schedule",

@@ -118,7 +118,7 @@ def main() -> None:
     )
     listen.add_argument(
         "amenity",
-        help="messages, tasks, clocks, web-monitors, or one that the server added",
+        help="messages, tasks, pings, clocks, web-monitors, or one that the server added",
     )
     listen.add_argument(
         "names",

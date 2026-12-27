@@ -7,6 +7,7 @@ from .amenities import Amenity
 from .events import CLOCK_FIRED, ClockFired
 from .message_board import Messages
 from .monitors import Clock
+from .pings import Pings
 from .task_board import Tasks
 from .web_monitors import WebMonitors
 
@@ -32,6 +33,7 @@ AMENITIES: dict[str, Callable[[], Amenity]] = {
     "activity": Activity,
     "clocks": Clocks,
     "messages": Messages,
+    "pings": Pings,
     "tasks": Tasks,
     "web-monitors": WebMonitors,
 }

@@ -17,6 +17,7 @@ from croncierge._builtin import AMENITIES
 EVENT_NAMES = [
     "clocks",
     "messages",
+    "pings",
     "tasks",
     "web-monitors",
 ]

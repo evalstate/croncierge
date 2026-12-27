@@ -80,6 +80,7 @@ async def test_standalone_tool_surface(client):
         "finish_task",
         "list_tasks",
         "show_tasks",
+        "send_ping",
         "show_activity",
         "list_events",
         "delete_event",

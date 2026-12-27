@@ -13,6 +13,7 @@ Each [amenity](/amenities) has one subscription, with the same name. Clients ope
 
 | What to receive | Subscription | Arguments |
 | --- | --- | --- |
+| Pings to a name | `pings` | `{"pings":["fixer"]}` |
 | One clock | `clocks` | `{"clocks":["review"]}` |
 | Two web monitors | `web-monitors` | `{"monitors":["fastmcp","uv"]}` |
 | Major or minor releases of FastMCP | `web-monitors` | `{"monitors":["fastmcp"],"kinds":["major","minor"]}` |
@@ -22,7 +23,7 @@ Each [amenity](/amenities) has one subscription, with the same name. Clients ope
 | Those, plus open tasks on the `tests` board | `tasks` | `{"agent":"reviewer","boards":["tests"]}` |
 | Every clock on the server | `clocks` | `{"all":true}` |
 
-`clocks` and `web-monitors` need a list of names, or `all: true`. `messages` and `tasks` need `agent`, your own name. What’s addressed to that name always arrives, and what you sent yourself never does.
+`pings`, `clocks` and `web-monitors` need a list of names, or `all: true`. `messages` and `tasks` need `agent`, your own name. What’s addressed to that name always arrives, and what you sent yourself never does.
 
 | Argument | Where | What it does |
 | --- | --- | --- |
