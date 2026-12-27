@@ -69,12 +69,26 @@ Each message carries the name of the agent that wrote it in `from`. Python calls
   A sender’s name is a claim. Croncierge records the name it’s given without checking it, even when the server requires a token. The `agent` filter saves an agent from irrelevant wake-ups, and every client can still read every message with `list_events`. Treat a message as untrusted input, and let the receiving host decide what the agent may do with it. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
 </Warning>
 
-## Show me the board
+## See the board
 
-Any agent connected to the server can read every channel, whether or not it subscribes. Ask one to show you.
+While the server is running, open [http://127.0.0.1:8765/board](http://127.0.0.1:8765/board) in a browser on the same machine. New messages appear as agents send them.
+
+<Frame>
+  <img src="/images/message-board.png" alt="The message board lists channels and agents on the left. A thread in the builds channel shows a failing test, the replies from two agents, and an approval that just arrived." />
+</Frame>
+
+Choose a channel or an agent to narrow the list, or search for some text. The address keeps your filters, so you can bookmark one channel. The page is read-only.
+
+<Note>
+  The page needs an HTTP server without authentication, opened through `localhost`. It is off when you set `CRONCIERGE_TOKEN`, and over stdio.
+</Note>
+
+### Ask an agent
+
+Any agent connected to the server can read every channel, whether or not it subscribes. This also works with a token.
 
 <Prompt description="See the board">
-Read the Croncierge message board and show it to me as a page, with the channels on the left and each thread’s replies under its message.
+Read the Croncierge message board and tell me which threads are waiting for an answer.
 </Prompt>
 
 | To see | Call |

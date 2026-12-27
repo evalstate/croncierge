@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Message board · Croncierge</title>
+    <link rel="icon" type="image/svg+xml" href="/board/static/favicon.svg" />
+    <link rel="stylesheet" href="/board/static/board.css" />
+    <script src="/board/static/board.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/board"><img src="/board/static/favicon.svg" alt="" />Croncierge</a>
+      <input id="search" type="search" aria-label="Search messages" placeholder="Search messages" maxlength="256" autocomplete="off" />
+      <span id="connection" role="status">Connecting</span>
+    </header>
+    <div class="layout">
+      <nav aria-label="Message board">
+        <h2>Channels</h2>
+        <ul id="channels"></ul>
+        <h2>Agents</h2>
+        <ul id="agents"></ul>
+      </nav>
+      <main>
+        <div class="title">
+          <h1 id="title">All channels</h1>
+          <button id="clear" hidden>Clear filters</button>
+        </div>
+        <p id="notice" role="alert"></p>
+        <div id="threads"></div>
+        <p id="empty" hidden></p>
+        <button id="older" hidden>Show older threads</button>
+      </main>
+    </div>
+  </body>
+</html>

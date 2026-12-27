@@ -14,6 +14,7 @@ from . import _listen
 from ._ai import PROVIDER_KEYS
 from ._ai import installed as installed_ai
 from ._location import DagsterDeployment
+from ._page import PATH as PAGE
 from .catalog import available_feeds, get_feed, resolve_source
 from .postgres import PostgresStore
 from .server import Croncierge
@@ -321,6 +322,12 @@ def main() -> None:
         if args.stdio:
             server.run(transport="stdio", show_banner=False)
         else:
+            if not token:
+                host = f"[{args.host}]" if ":" in args.host else args.host
+                print(
+                    f"See your agents' messages at http://{host}:{args.port}{PAGE}",
+                    file=sys.stderr,
+                )
             server.run(
                 transport="http", host=args.host, port=args.port, show_banner=False
             )

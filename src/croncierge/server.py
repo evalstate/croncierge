@@ -14,6 +14,7 @@ from fastmcp import FastMCP
 from fastmcp.server.auth import AuthProvider
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
+from . import _page
 from ._ai import installed as installed_ai
 from ._location import DagsterDeployment
 from ._producers import WORKER_REQUIRED, declarations
@@ -438,6 +439,7 @@ class Croncierge(FastMCP):
                 annotations={"destructiveHint": False, "idempotentHint": False},
             )
         self.tool(self.update_feed)
+        _page.install(self)
 
     def add_feed(self, feed: Attached) -> Attached:
         """Attach a feed and return that same instance, ready for use."""
