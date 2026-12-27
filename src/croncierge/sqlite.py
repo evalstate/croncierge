@@ -474,12 +474,21 @@ class SQLStore(ABC):
         message: str,
         *,
         context: Context | None = None,
+        from_: str | None = None,
+        to: list[str] | None = None,
+        in_reply_to: str | None = None,
         now: datetime,
         event_id: str | None = None,
         expected_id: str | None = None,
         can_publish: Callable[[Definition], bool] | None = None,
     ) -> StoredEvent:
-        payload = Published(message=message, context=context or {})
+        payload = Published(
+            from_=from_,
+            to=to,
+            in_reply_to=in_reply_to,
+            message=message,
+            context=context or {},
+        )
         event = StoredEvent(
             event_id=event_id or uuid4().hex,
             timestamp=now,

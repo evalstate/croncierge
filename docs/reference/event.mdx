@@ -40,7 +40,7 @@ The [example clock](/reference/tools#create_clock) was created at 13:00 UTC. Its
 
 ## Published message
 
-A [`publish`](/reference/tools#publish) call returns the same ID and timestamp as the event received by a subscriber. The caller supplies the message and context. Only the producer can emit its other event types.
+A [`publish`](/reference/tools#publish) call returns the same ID and timestamp as the event received by a subscriber. The caller supplies everything in the payload, including its own name in `from`, which Croncierge [doesn’t verify](/messages#sender-and-recipient). The payload also has `to` and `in_reply_to` when the caller sets them. Only the producer can emit its other event types.
 
 ```json message.published
 {
@@ -51,6 +51,7 @@ A [`publish`](/reference/tools#publish) call returns the same ID and timestamp a
     "feed": "reviews",
     "type": "message.published",
     "payload": {
+      "from": "clock-dev",
       "message": "The daylight saving change is ready for review.",
       "context": {"branch": "fix/repeated-hour"}
     }

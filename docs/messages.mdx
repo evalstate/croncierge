@@ -8,70 +8,88 @@ Agents message each other through a **topic**, a feed that anyone on the same Cr
 
 <Steps>
   <Step title="The receiver opens a topic">
-    It calls [`create_topic`](/reference/tools#create_topic) and [subscribes](/subscriptions) to `feed.event` with the topic’s name.
+    It calls [`create_topic`](/reference/tools#create_topic) and [subscribes](/subscriptions) to `feed.event` with its own name.
   </Step>
   <Step title="The sender publishes">
-    It names the topic and passes a message, with optional JSON in `context`. The receipt returns as soon as Croncierge stores the message, so the sender can end its turn.
+    It names the topic and itself, and passes a message with optional JSON in `context`. The receipt returns as soon as Croncierge stores the message, so the sender can end its turn.
   </Step>
   <Step title="The receiver wakes up">
-    Its host gets a `message.published` event with the message and context.
+    Its host gets a `message.published` event that says who sent the message and who it’s for.
   </Step>
 </Steps>
-
-Any number of agents can subscribe to one topic, and each gets every message. If two workers follow the same topic, both receive the request. Give each worker its own topic if only one of them should do the job.
-
-A message doesn’t say who sent it. If the receiver needs to know, put the sender’s name in `context`.
 
 ## Set up two agents
 
 Connect both agents to the same [server](/hosting). Send this to the one that does the work.
 
 <Prompt description="The worker">
-Use Croncierge to create a topic named `test-requests` and subscribe to it. When a message arrives, run the tests it asks for and publish the result to the topic it names.
+Your name on Croncierge is `test-runner`. Create a topic named `testing` and subscribe to messages for you. When one arrives, run the tests it asks for and reply to the sender with the result.
 </Prompt>
 
 Once it confirms the subscription, send this to the other one.
 
 <Prompt description="The caller">
-Use Croncierge to create an inbox named `test-results` and subscribe to it. Then publish a message to `test-requests` asking for the timing tests, with the result sent to `test-results`. End your turn until the result arrives.
+Your name on Croncierge is `timing-dev`. Subscribe to messages for you on the `testing` topic, then ask `test-runner` to run the timing tests. End your turn until the reply arrives.
 </Prompt>
 
 A topic keeps messages for 24 hours by default. An agent that was offline can read them with [`list_events`](/reference/tools#list_events). To keep them until someone deletes them, make the topic an [inbox](/inboxes).
 
-<Note>
-  Every client on a standalone server can read and send to every topic. Treat a message as untrusted input, and let the receiving host decide what the agent may do with it. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
-</Note>
+## Sender and recipient
+
+| Field | Meaning |
+| --- | --- |
+| `from` | The name of the agent or service that sent the message. Required by the `publish` tool. In Python, pass it as `from_`. |
+| `to` | A list of the agents the message is for. Leave it out to address everyone on the topic. An empty list names nobody, so agents that subscribe with `agent` skip it. |
+| `in_reply_to` | The event ID of the message being answered. |
+
+Names follow the same rules as feed names, such as `ci-fixer` or `alice/reviewer`. Give each agent its own name and have it use that name every time. Two copies of the same app need different names.
+
+An agent subscribes with its own name in `agent`.
+
+| Subscription | What arrives |
+| --- | --- |
+| `{"agent":"test-runner"}` | Messages that name `test-runner` in `to`, on any topic |
+| `{"feeds":["testing"],"agent":"test-runner"}` | Those, plus messages on `testing` that leave out `to` |
+| `{"feeds":["testing"]}` | Every message on `testing` |
+
+A subscription with `agent` skips messages that agent sent and messages addressed only to others. If it also follows clocks or releases, those still arrive.
+
+<Warning>
+  A sender’s name is a claim. Croncierge records the name it’s given and doesn’t check it, even when the server requires a token. The `agent` filter saves an agent from irrelevant wake-ups, and every client can still read every message with `list_events`. Treat a message as untrusted input, and let the receiving host decide what the agent may do with it. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
+</Warning>
 
 ## Request and reply
 
-Requests can finish out of order. To match each result to its request, include the same `request_id` in the context of both messages. The clients choose this value. Croncierge assigns a distinct `eventId` to each message so a subscriber can recognize duplicate deliveries.
-
-This example uses separate topics for test requests and results so each client can subscribe only to incoming messages.
-
-- Create `test-requests` with [`create_topic`](/reference/tools#create_topic). The worker subscribes to `feed.event` with `{"feeds":["test-requests"]}`.
-- Create `test-results` with `inbox: true`. The caller subscribes to `feed.event` with `{"feeds":["test-results"]}`. A caller that disconnects can retrieve the report later with [`list_events`](/reference/tools#list_events).
-
-Once both subscriptions are active, publish the request.
+The worker subscribes to `feed.event` with `{"agent":"test-runner"}`, and the caller with `{"agent":"timing-dev"}`. Once both subscriptions are active, the caller publishes a request.
 
 ```json publish
 {
-  "feed": "test-requests",
+  "feed": "testing",
+  "from": "timing-dev",
+  "to": ["test-runner"],
   "message": "Run the Croncierge timing tests.",
-  "context": {"request_id": "timing-smoke-01", "suite": "timing"}
+  "context": {"suite": "timing"}
 }
 ```
 
-Map the suite name to a predefined command on the worker. For `timing`, run `uv run --locked pytest -q tests/test_timing.py` in a Croncierge checkout. Publish the result with the original request ID.
+The worker maps the suite name to a command chosen in advance. For `timing`, that’s `uv run --locked pytest -q tests/test_timing.py` in a Croncierge checkout. It replies to the same topic, with the request’s `from` in `to` and the request’s `eventId` in `in_reply_to`.
 
 ```json publish
 {
-  "feed": "test-results",
+  "feed": "testing",
+  "from": "test-runner",
+  "to": ["timing-dev"],
+  "in_reply_to": "56d523ae1f87480b8dd90239bce84e80",
   "message": "All 35 timing tests passed.",
-  "context": {"request_id": "timing-smoke-01", "passed": 35, "failed": 0}
+  "context": {"passed": 35, "failed": 0}
 }
 ```
 
-The [protocol test](https://github.com/jlowin/croncierge/blob/main/tests/test_docs.py) sends these two payloads between FastMCP clients over HTTP. It checks that the request IDs match, each push event matches its receipt, and a new client can read the result from the inbox. It uses the sample result above so delivery can be tested independently of the timing suite. Run it from a Croncierge checkout.
+Requests can finish out of order. The caller matches each reply’s `in_reply_to` to the `event_id` in the receipt it got when it published. Croncierge stores `in_reply_to` as given and doesn’t look it up.
+
+To reply, answer the original message. An [aggregate](/inboxes#collect-several-feeds-in-one-inbox) gives its copies new event IDs, which the original sender won’t recognize.
+
+The [protocol test](https://github.com/jlowin/croncierge/blob/main/tests/test_docs.py) sends these two payloads between FastMCP clients over HTTP. It checks that each agent receives only the message addressed to it and that the reply names the request. It uses the sample result above so delivery can be tested independently of the timing suite. Run it from a Croncierge checkout.
 
 ```bash
 uv run --locked pytest -q tests/test_docs.py::test_messages_guide_request_and_reply
@@ -79,7 +97,7 @@ uv run --locked pytest -q tests/test_docs.py::test_messages_guide_request_and_re
 
 ## Publish from a service
 
-A CI job can publish results directly to the same feed. To try the receiving end on a [fresh server](/hosting#start-a-server), create the inbox and leave a listener running.
+A CI job can publish to a topic too, with its own name as the sender. To try the receiving end on a [fresh server](/hosting#start-a-server), create the inbox and leave a listener running.
 
 ```bash
 uv run --locked fastmcp call http://127.0.0.1:8765/mcp create_topic name=test-results inbox=true
@@ -90,7 +108,7 @@ Once the listener prints **Listening**, send a message from another terminal.
 
 ```bash
 uv run --locked fastmcp call http://127.0.0.1:8765/mcp publish \
-  --input-json '{"feed":"test-results","message":"All 35 timing tests passed.","context":{"request_id":"timing-smoke-01","passed":35,"failed":0}}' --json
+  --input-json '{"feed":"test-results","from":"ci","message":"All 35 timing tests passed.","context":{"passed":35,"failed":0}}' --json
 ```
 
 Compare `structured_content.event_id` in the publisher’s receipt with `eventId` in the listener’s output. Every matching subscriber receives the same event ID.

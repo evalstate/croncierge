@@ -159,6 +159,8 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
         ["reviews", "--all"],
         ["--all", "--type", "message.published"],
         ["--all", "--kind", "release"],
+        ["--agent", "Claude Code"],
+        ["reviews", "--all", "--agent", "reviewer"],
         ["reviews", "--url", "http://user:secret@127.0.0.1:8765/mcp"],
         ["reviews", "--url", "http://example.invalid/mcp"],
     ],
@@ -209,11 +211,17 @@ async def test_listen_waits_for_authenticated_stream_then_prints_one_matching_ev
             else:
                 pytest.fail("Listener exited before its push stream was ready")
             await caller.call_tool(
-                "publish", {"feed": "ignored", "message": "Should never print"}
+                "publish",
+                {"from": "ci", "feed": "ignored", "message": "Should never print"},
             )
             expected = await caller.call_tool(
                 "publish",
-                {"feed": "builds", "message": "Ready", "context": {"branch": "main"}},
+                {
+                    "from": "ci",
+                    "feed": "builds",
+                    "message": "Ready",
+                    "context": {"branch": "main"},
+                },
             )
             output, errors = await listener.communicate()
             assert listener.returncode == 0, errors.decode()

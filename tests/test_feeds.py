@@ -107,7 +107,12 @@ async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path)
             )
             second_cursor = (await poll_events_mcp(second, FEED_EVENT, MESSAGES)).cursor
             direct_result = await second.call_tool(
-                "publish", {"feed": "review-requests", "message": "Review requested"}
+                "publish",
+                {
+                    "from": "ci",
+                    "feed": "review-requests",
+                    "message": "Review requested",
+                },
             )
             assert (await direct).event_id == direct_result.structured_content[
                 "event_id"

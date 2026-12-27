@@ -7,7 +7,7 @@ description: "Choose how an agent finds out about a time, a change, or a message
 | --- | --- | --- |
 | [A time](#respond-to-a-time) | A clock | `clock.fired` with the note it saved |
 | [A change](#respond-to-a-change) | A feed that checks a source on a schedule | What changed, usually with a link |
-| [A message from another agent](#respond-to-another-agent) | A topic | `message.published` with the message |
+| [A message from another agent](#respond-to-another-agent) | A topic | `message.published` with the message and its sender |
 
 Each one is a **feed**, so they all arrive the same way and one [subscription](/subscriptions) can follow any mix of them. The prompts below work with any agent [connected to Croncierge](/quickstart#connect-your-agent) that supports MCP Events.
 
@@ -48,11 +48,11 @@ Release and incident feeds work on a default server. The operator [enables decis
 ## Respond to another agent
 
 <Prompt description="The agent that does the work">
-Use Croncierge to create a topic named `test-requests` and subscribe to it. When a message arrives, run the tests it asks for and publish the result to the topic it names.
+Your name on Croncierge is `test-runner`. Create a topic named `testing` and subscribe to messages for you. When one arrives, run the tests it asks for and reply to the sender with the result.
 </Prompt>
 
 <Prompt description="The agent that asks">
-Use Croncierge to create an inbox named `test-results` and subscribe to it. Then publish a message to `test-requests` asking for the timing tests, with the result sent to `test-results`. End your turn until the result arrives.
+Your name on Croncierge is `timing-dev`. Subscribe to messages for you on the `testing` topic, then ask `test-runner` to run the timing tests. End your turn until the reply arrives.
 </Prompt>
 
 Both agents stay connected to the same Croncierge server. The first one responds whenever a request arrives. The second one gets its result even if the tests take hours. They can run in different apps, as long as each one supports MCP Events.

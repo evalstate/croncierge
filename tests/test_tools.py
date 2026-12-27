@@ -100,7 +100,7 @@ async def test_standalone_tool_surface(client):
             "stop_at",
         },
         "list_feeds": {"type", "status", "inbox", "limit", "offset"},
-        "publish": {"feed", "message", "context"},
+        "publish": {"feed", "message", "context", "from", "to", "in_reply_to"},
         "list_events": {"feed", "limit", "after"},
         "delete_event": {"feed", "event_id"},
     }.items():
@@ -350,4 +350,4 @@ async def test_instructions_name_only_tools_the_server_offers(tmp_path, catalog)
 async def test_publishing_to_the_wrong_feed_points_to_a_topic(client):
     await clock(client, "bell", when="in 1h")
     with pytest.raises(ToolError, match="create_topic"):
-        await call(client, "publish", feed="bell", message="Hello")
+        await call(client, "publish", **{"from": "ci"}, feed="bell", message="Hello")

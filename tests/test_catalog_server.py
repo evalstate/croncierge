@@ -188,7 +188,8 @@ async def test_dynamic_catalog_feed_can_be_paused_and_resumed(tmp_path, monkeypa
             await client.call_tool("get_feed", {"name": "fastmcp"})
         with pytest.raises(ToolError):
             await client.call_tool(
-                "publish", {"feed": "release-watch", "message": "fake release"}
+                "publish",
+                {"from": "ci", "feed": "release-watch", "message": "fake release"},
             )
 
 
@@ -273,6 +274,7 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
             "types",
             "kinds",
             "all",
+            "agent",
         }
 
         filters = (
@@ -288,6 +290,7 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
             await client.call_tool(
                 "publish",
                 {
+                    "from": "ci",
                     "feed": UV,
                     "message": "Impersonation attempt",
                     "context": update.model_dump(mode="json"),

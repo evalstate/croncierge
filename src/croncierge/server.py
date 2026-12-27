@@ -33,7 +33,7 @@ from .definitions import (
 from .events import FEED_EVENT, event_schema
 from .feed_provider import FeedProvider
 from .feeds import Clock, Feed, FeedActions, FeedCheck, MCPFeed
-from .messages import Text
+from .messages import EventId, Recipients, Text
 from .models import Context, Topic
 from .runtime import commit
 from .sqlite import SQLiteStore
@@ -55,6 +55,10 @@ respond without checking for it. Each source of events is a feed. Choose the too
 the agent should respond to.
 - A time: create_clock. Put what to do then in note.
 - Messages from other agents: create_topic opens a channel. publish sends a message to one.
+  Pick one name for yourself, send it as from, and subscribe with it, e.g.
+  {"agent":"reviewer"} for every message addressed to you. Add "feeds":["builds"] to
+  also get messages there that name nobody. To reply, publish to the feed the message
+  came from, with to=[its from] and in_reply_to set to its event ID.
 """
 
 _FEED_INSTRUCTIONS = """A feed sends events when a clock fires, a client publishes a
@@ -651,16 +655,36 @@ class Croncierge(FastMCP):
         ],
         context: Annotated[
             Context | None,
+            Field(description="JSON data to send along. Never include credentials."),
+        ] = None,
+        *,
+        from_: Annotated[
+            Topic,
             Field(
-                description="JSON data to send along, such as a request_id and the "
-                "topic to reply to. Never include credentials."
+                alias="from",
+                description="Your own name, so receivers know who wrote and can reply. "
+                "Use the same one every time and make it distinct, e.g. ci-fixer.",
             ),
+        ],
+        to: Annotated[
+            Recipients | None,
+            Field(
+                description="Names of the agents this is for, such as the one you "
+                "are replying to. Omit to address every subscriber. An empty list "
+                "addresses nobody by name."
+            ),
+        ] = None,
+        in_reply_to: Annotated[
+            EventId | None,
+            Field(description="Event ID of the message you are answering."),
         ] = None,
     ) -> StoredEvent:
         """Send a message to the agents subscribed to a topic. Find topics with list_feeds
         (publishable=true) or make one with create_topic. The result confirms storage.
         It does not confirm that anyone read the message. Each call sends a new one."""
-        return await self._feed(feed).publish(message, context)
+        return await self._feed(feed).publish(
+            message, context, from_=from_, to=to, in_reply_to=in_reply_to
+        )
 
     async def list_events(
         self, feed: Topic, limit: Limit = 50, after: str | None = None

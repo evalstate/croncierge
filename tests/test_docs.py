@@ -503,31 +503,41 @@ async def test_messages_guide_request_and_reply(private_endpoint):
         AsyncExitStack() as stack,
         asyncio.TaskGroup() as tasks,
     ):
-        await caller.call_tool("create_topic", {"name": "test-requests"})
-        await caller.call_tool("create_topic", {"name": "test-results", "inbox": True})
+        await worker.call_tool("create_topic", {"name": "testing"})
         results, _ = await next_push(
-            caller, FEED_EVENT, {"feeds": ["test-results"]}, stack, tasks
+            caller,
+            FEED_EVENT,
+            {"agent": "timing-dev"},
+            stack,
+            tasks,
         )
         requests, _ = await next_push(
-            worker, FEED_EVENT, {"feeds": ["test-requests"]}, stack, tasks
+            worker,
+            FEED_EVENT,
+            {"agent": "test-runner"},
+            stack,
+            tasks,
         )
         sent = await caller.call_tool(*request)
         job = await requests
         assert job.event_id == sent.structured_content["event_id"]
-        request_id = job.data["payload"]["context"]["request_id"]
-        inbox = await caller.call_tool("get_feed", {"name": "test-results"})
-        assert inbox.structured_content["retention"] is None
         assert not results.done()
 
-        response = await worker.call_tool(*reply)
+        tool, answer = reply
+        assert answer["to"] == [job.data["payload"]["from"]]
+        response = await worker.call_tool(tool, {**answer, "in_reply_to": job.event_id})
         report = await results
         assert report.event_id == response.structured_content["event_id"]
         assert report.event_id != job.event_id
-        assert report.data["payload"]["context"]["request_id"] == request_id
+        assert [report.data["payload"]["from"]] == request[1]["to"]
+        assert report.data["payload"]["in_reply_to"] == job.event_id
 
     async with client() as returning:
-        history = await returning.call_tool("list_events", {"feed": "test-results"})
-        assert history.structured_content["events"] == [response.structured_content]
+        history = await returning.call_tool("list_events", {"feed": "testing"})
+        assert history.structured_content["events"] == [
+            sent.structured_content,
+            response.structured_content,
+        ]
 
 
 async def test_subscriptions_guide_push_worker(tmp_path, private_endpoint, capsys):

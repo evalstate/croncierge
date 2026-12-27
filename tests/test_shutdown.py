@@ -195,7 +195,9 @@ async def test_subscriber_receives_committed_event_after_caller_cancellation(
                     "handoff", type="clock", config={"when": "in 1s"}
                 )
             else:
-                work = server.publish("handoff", "committed after cancellation")
+                work = server.publish(
+                    "handoff", "committed after cancellation", from_="ci"
+                )
 
             caller = tasks.create_task(work)
             try:
