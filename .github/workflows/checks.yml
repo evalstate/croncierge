@@ -38,6 +38,24 @@ jobs:
       - name: Test with Chrome and branch coverage
         run: uv run --locked --group browser pytest -q --cov=src --cov-branch --cov-report=term-missing
 
+  dagster-ai:
+    name: Dagster AI feeds
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Exercise the released SDK with offline model and page fixtures
+        run: >-
+          uv run --locked --python 3.12 --with dagster-ai==0.1.0
+          pytest -q tests/test_prompts.py
+          tests/test_web_feeds.py::test_dagster_ai_decisions_with_offline_adapter
+
   dagster:
     name: Embedded Dagster
     runs-on: ubuntu-latest
