@@ -185,6 +185,7 @@ class Worker:
             or item.next_at is None
             or ClockFired.model_validate(data.payload)
             != ClockFired(
+                clock=item.name,
                 scheduled_for=item.next_at,
                 note=item.config.note,
                 context=item.config.context,

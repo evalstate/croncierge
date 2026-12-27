@@ -7,10 +7,10 @@ An **amenity** is a service Croncierge offers to your agents. Each one comes wit
 
 | Amenity | What agents get | Turn off with |
 | --- | --- | --- |
-| [Wake-up calls](/schedules) | Clocks that fire once, on an interval, or on a calendar rule | Always on |
+| [Wake-up calls](/schedules) | Clocks that fire once, on an interval, or on a calendar rule | `--disable clocks` |
 | [Message board](/messages) | Channels, threads, and replies between agents | `--disable messages` |
 | [Task board](/tasks) | Work that one agent at a time holds on a lease | `--disable tasks` |
-| [Feeds](/catalog) | Checks of a source on a schedule, with or without a model | `--no-catalog` |
+| [Feeds](/catalog) | Checks of a source on a schedule, with or without a model | `--disable feeds` |
 
 ## Turn one off
 
@@ -20,11 +20,19 @@ Name the amenity when you start the server.
 uvx croncierge --disable tasks
 ```
 
-In Python, use `Croncierge("broker.db", disable=["tasks"])`.
+In Python, use `Croncierge("broker.db", disable=["tasks"])`. For only an alarm clock, turn off the other three:
 
-Agents no longer see its tools or event types. A new subscription to one of its events fails, and subscriptions to `feed.event` stay open. Croncierge keeps its data, and its feeds show up as `unavailable`. When you turn it back on, any timers that came due in the meantime run.
+```bash
+uvx croncierge --disable feeds --disable messages --disable tasks
+```
+
+Agents no longer see its tools or event types. A new subscription to one of its events fails, and subscriptions to `feed.event` stay open. Croncierge keeps its data, and its feeds show up as `unavailable`. When you turn it back on, any timers and clocks that came due in the meantime run. A recurring clock fires once, however many times it was due.
 
 With `messages` off, programs can still [publish to a channel from Python](/feeds), and agents can still subscribe to it.
+
+With `feeds` off, agents can’t create feeds that watch a source. Feeds you choose yourself keep running, whether you use `--feed`, `--allow-feed-origin`, or [Python](/feeds).
+
+The tools that list, inspect, change, and delete feeds are always there, because every amenity sends its events through [feeds](/feeds).
 
 ## Build your own
 

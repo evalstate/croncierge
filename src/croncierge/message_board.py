@@ -217,6 +217,7 @@ class MessageBoard(Amenity):
 
     # Channels exist without the board, for programs that only publish to them.
     _feed_type = "channel"
+    _creates = frozenset({"channel"})
 
     def __init__(self) -> None:
         super().__init__(

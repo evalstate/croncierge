@@ -34,7 +34,7 @@ from .definitions import (
     Retention,
 )
 from .events import FEED_EVENT, event_schema
-from .feed_provider import FeedProvider
+from .feed_provider import creation_tools
 from .feeds import Clock, Feed, FeedActions, FeedCheck, MCPFeed
 from .message_board import (
     Board,
@@ -63,7 +63,6 @@ __all__ = [
 _CHOOSE = """Croncierge wakes agents up when something needs their attention, so they can
 respond without checking for it. Each source of events is a feed. Choose the tool by what
 the agent should respond to.
-- A time: create_clock. Put what to do then in note.
 """
 
 _FEED_INSTRUCTIONS = """A feed sends events when a clock fires, a client publishes a
@@ -133,6 +132,8 @@ class FeedDetails(FeedSummary, FeedActions):
 def _watching(types: set[str]) -> str:
     """Name only the tools this server offers."""
     lines = []
+    if "clock" in types:
+        lines.append("- A time: create_clock. Put what to do then in note.")
     exact = types - {"channel", "clock", "aggregate", "catalog", "ai", "decision"}
     if exact:
         lines.append(
@@ -171,7 +172,9 @@ def _summary(broker: Broker, feed: Definition) -> FeedSummary:
         inbox=feed.inbox,
         retention=feed.retention,
         publishable=broker.can_publish(feed),
-        next_at=feed.clock.next_at if feed.clock and not feed.paused else None,
+        next_at=feed.clock.next_at
+        if feed.clock and available and not feed.paused
+        else None,
     )
 
 
@@ -235,7 +238,7 @@ def _details(
         completed_at=feed.completed_at,
         stop_n=feed.stop_n,
         stop_at=feed.stop_at,
-        upcoming=feed.clock.preview() if feed.clock else [],
+        upcoming=feed.clock.preview() if feed.clock and broker.available(feed) else [],
         events=_schemas(broker, feed, producer),
         preview=preview,
         check=check.model_copy() if check else None,
@@ -311,7 +314,8 @@ class Croncierge(FastMCP):
     Pass a database path for the default SQLite backend, or inject a Store.
     Python callers and MCP clients use the same methods. Run the server to
     activate clocks, upstream producers, streams and webhook delivery.
-    Built-in amenities are on. Name any you do not want in disable.
+    Built-in amenities are on. Name any you do not want in disable: clocks, feeds,
+    messages or tasks. catalog=False is the same as disabling feeds.
     """
 
     def __init__(
@@ -366,6 +370,15 @@ class Croncierge(FastMCP):
                     **(dagster_env or {}),
                     "CRONCIERGE_FEEDS_MODULE": feed_module,
                 }
+        if unknown := set(disable) - AMENITIES.keys():
+            raise ValueError(
+                f"Unknown amenity {min(unknown)!r}. "
+                f"You can turn off: {', '.join(sorted(AMENITIES))}."
+            )
+        off = {*disable} if catalog else {*disable, "feeds"}
+        catalog = "feeds" not in off
+        # The operator's own types stay, whichever amenities are off.
+        own_types = {item.name for item in feed_types}
         # Dagster AI needs Python below 3.14. A feed module can supply its own agent.
         if catalog and installed_ai() and "ai" not in {t.name for t in feed_types}:
             feed_types = (*feed_types, ai_feed_type())
@@ -375,6 +388,7 @@ class Croncierge(FastMCP):
             webhooks,
             feed_types=feed_types,
             catalog=catalog,
+            clocks="clocks" not in off,
             scheduler=scheduler,
             dagster_env=dagster_env,
             inline_types=inline_types,
@@ -388,15 +402,18 @@ class Croncierge(FastMCP):
             auth=auth,
         )
         self.add_extension(self._broker.events)
-        if unknown := set(disable) - AMENITIES.keys():
-            raise ValueError(
-                f"Unknown amenity {min(unknown)!r}. "
-                f"You can turn off: {', '.join(sorted(AMENITIES))}."
-            )
-        if isinstance(store, SQLStore):
-            for name, build in AMENITIES.items():
-                if name not in disable:
-                    self.add_amenity(build())
+        offered = dict(self._broker.models)
+        for name, build in AMENITIES.items():
+            amenity = build()
+            belongs = amenity._creates - own_types
+            if name in off:
+                offered = {k: v for k, v in offered.items() if k not in belongs}
+            elif isinstance(store, SQLStore) or not amenity._keeps_records:
+                creates = {k: v for k, v in offered.items() if k in belongs}
+                for tool in creation_tools(self.create_feed, creates):
+                    amenity.add_tool(tool)
+                    offered.pop(tool.kind)
+                self.add_amenity(amenity)
         for amenity in amenities:
             self.add_amenity(amenity)
         if feeds:
@@ -407,7 +424,8 @@ class Croncierge(FastMCP):
             self.list_events,
         ):
             self.tool(method, annotations={"readOnlyHint": True})
-        self.add_provider(FeedProvider(self.create_feed, self._broker.models))
+        for tool in creation_tools(self.create_feed, offered):
+            self.add_tool(tool)
         for method in (self.delete_feed, self.delete_event):
             self.tool(
                 method, annotations={"destructiveHint": True, "idempotentHint": True}
@@ -445,6 +463,8 @@ class Croncierge(FastMCP):
         names = {feed.name for feed in feeds}
         if len(names) != len(feeds) or names.intersection(broker.installed):
             raise ValueError("Duplicate feed name.")
+        if not broker.clocks and any(isinstance(feed, Clock) for feed in feeds):
+            raise ValueError("This server has clocks turned off.")
         expected_sources = set()
         for feed in feeds:
             owner = getattr(feed, "_owner", None)

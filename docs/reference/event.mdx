@@ -32,6 +32,7 @@ The [example clock](/reference/tools#create_clock) was created at 13:00 UTC. Its
     "feed": "review",
     "type": "clock.fired",
     "payload": {
+      "clock": "review",
       "scheduled_for": "2028-06-12T13:01:00Z",
       "note": "Review the FastMCP build",
       "context": {"package": "fastmcp"}
@@ -39,6 +40,8 @@ The [example clock](/reference/tools#create_clock) was created at 13:00 UTC. Its
   }
 }
 ```
+
+A client that only wants clocks can subscribe to `clock.fired` instead. Its optional filter is `clock`, the name of one clock. It delivers the payload alone, which is why the payload repeats the name.
 
 ## Published message
 

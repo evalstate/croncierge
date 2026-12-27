@@ -48,6 +48,7 @@ class Broker:
         *,
         feed_types: Sequence[FeedType[Any]],
         catalog: bool,
+        clocks: bool,
         scheduler: str | DagsterDeployment,
         dagster_env: dict[str, str] | None,
         inline_types: set[str],
@@ -85,6 +86,13 @@ class Broker:
         if not catalog:
             for kind in PUBLIC_TYPES:
                 del self.models[kind]
+        self.clocks = clocks
+        if not clocks:
+            if not isinstance(store, SQLStore):
+                raise ValueError(
+                    "Turning off clocks requires SQLiteStore or PostgresStore."
+                )
+            del self.models["clock"]
         self.custom: dict[str, FeedType[Any]] = {}
         if catalog:
             self.models[rain.name] = rain.config_model
@@ -138,7 +146,9 @@ class Broker:
             return self.installed.get(definition.name)
         if definition.type in PUBLIC_TYPES:
             if "catalog" not in self.models:
-                raise ValueError("The server operator has disabled catalog feeds.")
+                raise ValueError(
+                    "The server operator has turned off feeds that watch a source."
+                )
             public = definition.public_source
             assert public is not None
             source, seconds = public
@@ -255,7 +265,13 @@ class Broker:
         self.sources_changed.set()
 
     async def _tick(self, now: datetime, started_at: datetime) -> datetime | None:
-        count, deadline = await asyncio.to_thread(self.store.tick, now)
+        if self.clocks:
+            count, deadline = await asyncio.to_thread(self.store.tick, now)
+        else:
+            assert isinstance(self.store, SQLStore)
+            count, deadline = await asyncio.to_thread(
+                self.store.tick, now, clocks=False
+            )
         if count:
             self.notify()
             # A feed can have reached its end time.

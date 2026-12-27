@@ -78,7 +78,10 @@ def test_late_one_shot_fires_with_original_scheduled_time(store):
     assert count == 1
     [event] = (store.history("alarm", now=late)).events
     assert ClockFired.model_validate(event.data.payload) == ClockFired(
-        scheduled_for=NOW + timedelta(minutes=1), note="check", context={}
+        clock="alarm",
+        scheduled_for=NOW + timedelta(minutes=1),
+        note="check",
+        context={},
     )
     assert (store.get("alarm")).completed_at == late
 
