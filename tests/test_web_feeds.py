@@ -76,6 +76,7 @@ def check(kind, *, ai=None, url=URL, **config):
 
 async def test_mcp_discovery_preview_and_policy(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "must-not-enable-ai")
+    monkeypatch.setattr("croncierge.web_feeds.installed", lambda: False)
     server = create_server(
         tmp_path / "web.db",
         feed_types=web_feed_types(origins=[ORIGIN]),
@@ -225,8 +226,19 @@ async def test_custom_statuspage(upstream):
 async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
     dagster_ai = pytest.importorskip("dagster_ai")
     monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
-    with pytest.raises(ValueError, match="decision_model"):
-        web_feed_types(origins=[ORIGIN], ai=dagster_ai.AI())
+    with pytest.raises(ValueError, match="model"):
+        check("decision", question="Is there an incident?")
+    # Without a client, each feed names any native decision model.
+    chosen = check(
+        "decision",
+        question="Is there an incident?",
+        model="typesafe:jev-latest",
+        threshold=0.7,
+    )
+    assert (chosen.ai.decision_model, chosen.ai.threshold) == (
+        "typesafe:jev-latest",
+        0.7,
+    )
     with pytest.raises(ValueError, match="native decision"):
         web_feed_types(
             origins=[ORIGIN],
@@ -259,6 +271,10 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
             allowed_models=["fixture"],
             allow_external=False,
         )
+        with pytest.raises(ValueError, match="threshold of 0.9"):
+            check("decision", ai=ai, question="Is there an incident?", threshold=0.6)
+        with pytest.raises(ValueError, match="denied"):
+            check("decision", ai=ai, question="Is it?", model="typesafe:jev-latest")
         return check("decision", ai=ai, question="Is there an incident?")
 
     upstream.extend(
@@ -416,6 +432,7 @@ async def test_cli_web_origins_are_explicit_and_independent_of_catalog(
     tmp_path, monkeypatch
 ):
     servers = []
+    monkeypatch.setattr("croncierge.web_feeds.installed", lambda: False)
     monkeypatch.setattr(
         "croncierge.cli.Croncierge.run", lambda self, **kwargs: servers.append(self)
     )

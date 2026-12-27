@@ -33,13 +33,14 @@ If the model finds an active incident on the first check, you’ll get an alert 
     "name": "npm-publishing",
     "url": "https://status.npmjs.org/",
     "question": "Is there an active incident affecting package publishing?",
+    "model": "typesafe:jev-latest",
     "every": "10m"
   }
   ```
 
   The first “yes” sends `decision.matched`. Further “yes” answers stay quiet until a “no” sends `decision.cleared`. Each callback contains the page URL and `payload.matched`, a boolean.
 
-  Croncierge skips inference when the extracted text, question, model name, and threshold are unchanged since the last decision, even if that decision was uncertain. A failed model call retries on a later check.
+  Croncierge skips inference when the extracted text, question, instructions, model name, and threshold are unchanged since the last decision, even if that decision was uncertain. A failed model call retries on a later check.
 </Accordion>
 
 ## Ask about approved pages
@@ -61,7 +62,7 @@ You’ll get the first “yes” and a link to the cited page, even if the incid
   {"feeds": ["npm-provenance"]}
   ```
 
-  Your operator must have approved npm’s status page. The [`create_prompt_feed`](/reference/tools#more-feed-tools) tool lists the approved page IDs. Pass a question and an optional check interval. The default interval is one hour.
+  Your operator must have approved npm’s status page. The [`create_prompt_feed`](/reference/tools#more-feed-tools) tool lists the approved page IDs. Pass a question and an optional check interval. The default interval is one hour. Set `model` to use something other than the operator’s default.
 
   ```json create_prompt_feed
   {
@@ -76,39 +77,31 @@ You’ll get the first “yes” and a link to the cited page, even if the incid
   An unknown answer leaves the last supported answer in place. A missing or unmatched quote fails the check. Use [`get_feed`](/reference/tools#get_feed) to check for retries.
 </Accordion>
 
-## Enable decisions in Python
+## Enable decision feeds
 
-Run these examples from the root of a current [Croncierge checkout](https://github.com/jlowin/croncierge). The commands use [uv](https://docs.astral.sh/uv/getting-started/installation/) to load the local source with Python 3.12 and [Dagster AI 0.1.0](https://pypi.org/project/dagster-ai/0.1.0/). Croncierge `0.1.0a1` on PyPI uses an older prompt API and can’t run the multi-turn example with this version of Dagster AI.
+Install the `ai` extra on Python 3.11 to 3.13, set the API key of your decision model’s provider, and [approve the site](/catalog/web#allow-a-site).
+
+```bash
+export TYPESAFE_API_KEY=...
+uv run --locked --python 3.12 --extra ai \
+  croncierge --allow-feed-origin https://status.npmjs.org
+```
+
+Each feed names its own `model`. It must be a dedicated decision model, such as `typesafe:jev-latest`. Croncierge sends it the question and the extracted page text. Any client of this server can start checks on your account.
+
+Two more settings go to Dagster AI’s `ai.decide`. Use `instructions` to explain what counts as a yes. Raise or lower `threshold`, from 0.5 to 1, to set how sure the model must be. The default is 0.9, and anything less is uncertain.
+
+To set a default model or limit the choice, pass a Dagster AI client to `web_feed_types` in a [feed module](/feeds#load-a-feed-module), with `decision_model` and `allowed_models`.
+
+## Enable the prompt feed in Python
+
+Run this example from the root of a current [Croncierge checkout](https://github.com/jlowin/croncierge). The command uses [uv](https://docs.astral.sh/uv/getting-started/installation/) to load the local source with Python 3.12 and [Dagster AI 0.1.0](https://pypi.org/project/dagster-ai/0.1.0/). Croncierge `0.1.0a1` on PyPI uses an older prompt API and can’t run the multi-turn example with this version of Dagster AI.
 
 The tests use [an offline decision adapter](https://github.com/jlowin/croncierge/blob/main/tests/test_web_feeds.py) and [a local model fixture](https://github.com/jlowin/croncierge/blob/main/tests/test_prompts.py). They don’t verify live inference providers.
 
-Each example exports `feed_types` from a trusted Python file. When a client creates a feed, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--feed-env`. For [external workers](/dagster#connect-data-sources), install the module and configure the key there too.
+The example exports `feed_types` from a trusted Python file. When a client creates a feed, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--feed-env`. For [external workers](/dagster#connect-data-sources), install the module and configure the key there too.
 
 External inference requires `allow_external=True` and can send the question and extracted page text to the provider. Only enable it if you can share those inputs and pay for checks started by any client of this server.
-
-<Accordion title="One page with a decision model">
-  Choose one native decision model or a trusted custom `DecisionAdapter` without fallbacks. This example uses TypeSafe Jev. Save it as `decisions.py` and set `TYPESAFE_API_KEY`.
-
-  ```python decisions.py
-  from dagster_ai import AI
-
-  from croncierge.web_feeds import web_feed_types
-
-  ai = AI(decision_model="typesafe:jev-latest", allow_external=True)
-  feed_types = web_feed_types(origins=["https://status.npmjs.org"], ai=ai)
-  ```
-
-  Start Croncierge with Dagster AI’s `typesafe` extra.
-
-  ```bash
-  uv run --no-project --python 3.12 --with-editable . \
-    --with "dagster-ai[typesafe]==0.1.0" \
-    croncierge --db decisions.db --feed-module ./decisions.py \
-    --feed-env TYPESAFE_API_KEY
-  ```
-
-  Look for `create_decision_feed` and try the [npm publishing check](#follow-an-answer). The module also enables [web checks](/catalog/web) and [article feeds](/catalog/articles) for the same origin.
-</Accordion>
 
 <Accordion title="Approved pages with a multi-turn prompt">
   Give `prompt_feed_type` one to eight exact public HTTPS URLs and a dedicated Dagster AI generator without fallbacks. Save this example as `prompt_server.py` and set `OPENAI_API_KEY`. Replace the illustrative model name with one your provider supports for tool calls and structured output.
