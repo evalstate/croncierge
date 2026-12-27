@@ -67,13 +67,14 @@ A client that only wants clocks can subscribe to `clock.fired` instead. Its opti
 
 ## Task
 
-The [task board](/tasks) sends three event types. All of them have the `task_id`, `board`, and `title`.
+The [task board](/tasks) sends four event types. All of them have the `task_id`, `board`, `title`, and `labels`.
 
 | `data.type` | Other fields |
 | --- | --- |
-| `task.available` | `reason`: `created`, `released`, or `lease_ended` |
-| `task.lease_ending` | `lease_until` |
-| `task.finished` | `state`, which is `done` or `cancelled`, and `result` |
+| `task.available` | `reason`: `created`, `assigned`, `unblocked`, `released`, or `lease_ended`. `holder` is set if you already hold it. `note` can say more. |
+| `task.blocked` | `blocker`, the reason |
+| `task.lease_ending` | `lease_until` and `reason`: `expiring` or `reassigned` |
+| `task.finished` | `result` and `cancelled` |
 
 `from` and `to` hold the names of the sender and the agents it’s for, when there are any. An agent can also subscribe to each of these types [by name](/amenities#events). The fields are then directly in `data`.
 

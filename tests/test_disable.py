@@ -35,7 +35,7 @@ OWNED = {
     ),
     "tasks": (
         {"create_task", "claim_task", "list_tasks"},
-        {"task.available", "task.finished", "task.lease_ending"},
+        {"task.available", "task.blocked", "task.finished", "task.lease_ending"},
     ),
 }
 

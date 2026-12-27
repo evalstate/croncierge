@@ -18,6 +18,7 @@ EVENT_NAMES = [
     FEED_EVENT,
     "message.published",
     "task.available",
+    "task.blocked",
     "task.finished",
     "task.lease_ending",
 ]

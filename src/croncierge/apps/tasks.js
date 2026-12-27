@@ -1,12 +1,16 @@
 const GROUPS = [
-  ["In progress", ["claimed"]],
-  ["Open", ["open"]],
-  ["Done", ["done", "cancelled"]],
+  ["Blocked", "blocked"],
+  ["Ready", "ready"],
+  ["In progress", "in_progress"],
+  ["Done", "done"],
 ];
-const view = { board: "" };
-const open = new Map(); // Task ID to the task with all its progress.
-let shown = null;
-let seen = null; // Each task's last known state and holder, to mark what changes.
+const FINISHED = 50; // The server sends this many finished tasks at most.
+const view = { board: "", label: "", agent: "", text: "", task: "" };
+const folded = new Set();
+let shown = null; // Every task, each with its latest update.
+let open = null; // The open task, with all its updates.
+let seen = null; // Each task's last known status and holder, to mark what changes.
+let columns = true; // Used when there is room.
 let reads = 0;
 
 function svg(className, ...shapes) {
@@ -21,20 +25,21 @@ function svg(className, ...shapes) {
 }
 
 // While an agent holds a task, the pie is the part of the lease that is left.
-function mark(state, left) {
+function mark({ status, cancelled, blocker }, left) {
   const ring = ["circle", { cx: 8, cy: 8, r: 6.25 }];
   const disc = ["circle", { cx: 8, cy: 8, r: 7, class: "solid" }];
-  if (state === "done") return svg("state done", disc, ["path", { d: "m5 8.2 2.1 2.1L11 6.2", class: "mark" }]);
-  if (state === "cancelled") return svg("state", disc, ["path", { d: "m5.8 5.8 4.4 4.4m0-4.4-4.4 4.4", class: "mark" }]);
-  if (state === "open") return svg("state", ring);
+  if (cancelled) return svg("state", disc, ["path", { d: "m5.8 5.8 4.4 4.4m0-4.4-4.4 4.4", class: "mark" }]);
+  if (status === "done") return svg("state done", disc, ["path", { d: "m5 8.2 2.1 2.1L11 6.2", class: "mark" }]);
+  if (status === "blocked") return svg(blocker ? "state stuck" : "state", ring, ["path", { d: "M5.25 8h5.5" }]);
+  if (status === "ready") return svg("state", ring);
   const angle = Math.min(Math.max(left, 0.02), 0.999) * 2 * Math.PI;
   const [x, y] = [8 + 4 * Math.sin(angle), 8 - 4 * Math.cos(angle)];
   const pie = `M8 8V4A4 4 0 ${angle > Math.PI ? 1 : 0} 1 ${x} ${y}Z`;
-  return svg("state claimed", ring, ["path", { d: pie, class: "solid" }]);
+  return svg("state held", ring, ["path", { d: pie, class: "solid" }]);
 }
 
-function lease({ state, lease_until, lease_minutes }) {
-  if (state !== "claimed" || !lease_until) return null;
+function lease({ status, lease_until, lease_minutes }) {
+  if (status !== "in_progress" || !lease_until) return null;
   const minutes = Math.max((Date.parse(lease_until) - Date.now()) / 60_000, 0);
   const whole = Math.floor(minutes);
   const label =
@@ -46,124 +51,250 @@ function lease({ state, lease_until, lease_minutes }) {
   return { label, left: Math.round((100 * minutes) / lease_minutes) / 100, soon: minutes <= lease_minutes / 6 };
 }
 
-function row(task) {
-  const { state, title, holder, result, progress, time } = task;
-  const latest = result || progress.at(-1)?.text;
-  const text = el("span", "", el("div", "title", title));
-  if (latest) text.append(el("div", "latest", latest.replace(/[`*]/g, "")));
-  const aside = el("span", "aside");
-  if (time) aside.append(time.label);
-  if (time?.soon) aside.classList.add("soon");
-  if (task.finished_at) aside.append(clock(task.finished_at));
-  const node = button("row", mark(state, time?.left), () => expand(task.task_id));
-  node.append(text, aside);
-  if (holder && state !== "open") {
-    const picture = face(holder);
-    picture.title = holder;
-    node.append(picture);
-  }
-  node.setAttribute("aria-expanded", String(!!task.full));
-  return node;
-}
+const icon = (task) => mark(task, lease(task)?.left ?? 1);
+const agentOf = ({ holder, assignee }) => holder || assignee;
 
-function more(task) {
-  const facts = [
-    ["Held by", task.state === "claimed" && task.holder],
-    ["Done by", task.state === "done" && task.holder],
-    ["State", task.state === "cancelled" && "Cancelled"],
-    ["Asked by", task.created_by],
-    ["For", task.to?.join(", ")],
-    ["Board", task.board],
-  ].filter(([, value]) => value);
-  const node = el("div", "more", el("dl", "", ...facts.flatMap(([name, value]) => [el("dt", "", name), el("dd", "", value)])));
-  if (task.details) node.append(prose(task.details));
-  const notes = task.progress.map(({ agent, text, at }) =>
-    el("div", "note", el("strong", "", agent), clock(at), prose(text)),
-  );
-  if (task.result)
-    notes.push(el("div", "note", el("strong", "", "Result"), clock(task.finished_at || task.created_at), prose(task.result)));
-  if (notes.length) node.append(el("div", "notes", ...notes));
-  return node;
-}
-
-function item(task) {
-  const node = el("div", "task", row(task));
-  if (task.full) node.append(more(task.full));
-  if (seen && seen.get(task.task_id) !== task.state + task.holder) node.classList.add("new");
-  return node;
-}
-
-const sections = GROUPS.map(([name, states]) => {
-  const count = el("span");
-  const list = el("div");
-  const section = el("section", "", el("h2", "", name, count), list);
-  $("groups").append(section);
-  return { states, count, list, section };
-});
-
-function draw() {
-  if (!shown) return;
-  options($("board"), [["", ["", "All boards"]], ...shown.boards.map((b) => [b, [b, b]])], view.board);
-  for (const { states, count, list, section } of sections) {
-    const tasks = shown.tasks.filter((t) => states.includes(t.state));
-    // The server sends the last 20 that finished.
-    count.textContent = states.includes("done") && tasks.length === 20 ? "last 20" : tasks.length;
-    section.hidden = !tasks.length;
-    reconcile(list, tasks.map((t) => [t.task_id, { ...t, time: lease(t), full: open.get(t.task_id) }]), item);
-  }
-  seen ??= new Map();
-  for (const t of shown.tasks) seen.set(t.task_id, t.state + t.holder);
-  $("empty").hidden = shown.tasks.length > 0;
-}
-
-async function expand(id) {
-  if (open.has(id)) open.delete(id);
-  else {
-    try {
-      open.set(id, (await callTool("show_tasks", { task: id })).open);
-    } catch (error) {
-      return fail(error);
-    }
-  }
+function show(change) {
+  Object.assign(view, { task: "" }, change);
+  $("list").scrollTop = $("list").place = 0;
   draw();
 }
 
+// The list
+
+// The line under a title: why it's blocked, how it ended, or how it's going.
+function summary({ status, blocker, blocked_by, result, updates }) {
+  if (blocker) return blocker.text;
+  const waiting = blocked_by.filter((each) => each.status !== "done");
+  if (status === "blocked") return `Waiting for: ${waiting.map((each) => each.title).join(", ")}`;
+  return result || updates.at(-1)?.text;
+}
+
+function tags(labels) {
+  return el("span", "tags", ...labels.map((label) => el("span", "tag", dot(label), el("span", "", label))));
+}
+
+function row(task) {
+  const { title, labels, blocker, finished_at, time, changed } = task;
+  const text = el("span", "", el("span", "title", title));
+  const under = summary(task);
+  if (under) text.append(el("span", blocker ? "latest stuck" : "latest", under.replace(/[`*]/g, "")));
+  const aside = el("span", "aside");
+  if (time) aside.append(time.label);
+  if (time?.soon) aside.classList.add("soon");
+  if (finished_at) aside.append(clock(finished_at));
+  const node = button("row", mark(task, time?.left ?? 1), () => enter(task.task_id));
+  node.append(text, tags(labels), aside);
+  const agent = agentOf(task);
+  if (agent) {
+    const picture = face(agent);
+    picture.title = task.holder ? agent : `Assigned to ${agent}`;
+    node.append(picture);
+  }
+  if (changed) node.classList.add("new");
+  return node;
+}
+
+const sections = GROUPS.map(([name, status]) => {
+  const total = el("span", "count");
+  const chevron = svg("chevron", ["path", { d: "m4.5 6 3.5 3.5L11.5 6" }]);
+  const heading = button("", name, () => {
+    if (!folded.delete(status)) folded.add(status);
+    draw();
+  });
+  heading.append(total, chevron);
+  const list = el("div");
+  const section = el("section", "", el("h2", "", heading), list);
+  $("groups").append(section);
+  return { status, total, list, section, heading };
+});
+
+// One task
+
+async function enter(id) {
+  view.task = id;
+  // Show what the list knows right away, and the rest once the server answers.
+  open = shown.tasks.find((task) => task.task_id === id) || null;
+  $("task").replaceChildren();
+  $("task").scrollTop = 0;
+  draw();
+  $("back").focus({ preventScroll: true });
+  await read();
+}
+
+function leave() {
+  const { task } = view;
+  view.task = "";
+  draw();
+  $("list").scrollTop = $("list").place || 0;
+  document.querySelector(`[data-key="${CSS.escape(task)}"].row`)?.focus({ preventScroll: true });
+}
+
+function links(name, tasks) {
+  const list = tasks.map((task) => {
+    const node = button("", icon(task), () => enter(task.task_id));
+    node.append(el("span", "", task.title));
+    return node;
+  });
+  return el("div", "links", el("h3", "", name), ...list);
+}
+
+function entry(agent, at, note, text) {
+  const byline = el("div", "byline", el("strong", "", agent), ...note, clock(at));
+  return el("div", "post", face(agent), el("div", "", byline, ...(text ? [prose(text)] : [])));
+}
+
+function property(name, ...value) {
+  return el("div", "", el("dt", "", name), el("dd", "", ...value));
+}
+
+const person = (agent) => [face(agent), agent];
+
+function page(task) {
+  const { status, cancelled, holder, assignee, blocker, labels, time } = task;
+  const name = cancelled ? "Cancelled" : GROUPS.find(([, each]) => each === status)[0];
+  const properties = el("dl", "", property("Status", mark(task, time?.left ?? 1), name));
+  if (assignee) properties.append(property("Assigned to", ...person(assignee)));
+  if (holder && !cancelled) properties.append(property(status === "done" ? "Done by" : "Claimed by", ...person(holder)));
+  if (time) properties.append(property("Lease", el("span", time.soon ? "soon" : "", time.label)));
+  if (labels.length) properties.append(property("Labels", tags(labels)));
+  properties.append(property("Board", task.board), property("Created by", ...person(task.created_by)));
+
+  const body = el("div", "body");
+  if (blocker) body.append(el("p", "blocker", mark(task), el("span", "", blocker.text)));
+  if (task.description) body.append(prose(task.description));
+  if (task.blocked_by.length) body.append(links(status === "done" ? "Waited for" : "Waits for", task.blocked_by));
+  if (task.blocks.length) body.append(links("Blocks", task.blocks));
+
+  const muted = (text) => [el("span", "muted", text)];
+  const activity = [entry(task.created_by, task.created_at, muted("created this task"))];
+  for (const { agent, text, at } of task.updates)
+    activity.push(entry(agent, at, blocker?.at === at ? [el("span", "stuck", "is blocked")] : [], text));
+  if (task.result)
+    activity.push(entry((!cancelled && holder) || task.created_by, task.finished_at, muted(cancelled ? "cancelled this task" : "finished this task"), task.result));
+  body.append(el("div", "activity", el("h3", "", "Activity"), ...activity));
+  return el("div", "page", el("h2", "", task.title), properties, body);
+}
+
+// Everything
+
+function matches(task) {
+  const { board, label, agent, text } = view;
+  const words = [task.title, task.description, task.result, task.blocker?.text, ...task.updates.map((u) => u.text)];
+  return (
+    (!board || task.board === board) &&
+    (!label || task.labels.includes(label)) &&
+    (!agent || agentOf(task) === agent) &&
+    (!text || words.some((each) => each?.toLowerCase().includes(text.toLowerCase())))
+  );
+}
+
+function drawChoices() {
+  const { board, label, agent } = view;
+  const left = shown.tasks.filter((task) => task.status !== "done");
+  const unique = (names) => [...new Set(names)].sort((a, b) => a.localeCompare(b));
+  const names = {
+    board: shown.boards,
+    label: unique(shown.tasks.flatMap((task) => task.labels)),
+    agent: unique(shown.tasks.map(agentOf).filter(Boolean)),
+  };
+  const has = { board: (t, name) => t.board === name, label: (t, name) => t.labels.includes(name), agent: (t, name) => agentOf(t) === name };
+  const choices = (kind) =>
+    names[kind].map((name) => ({
+      label: name,
+      on: view[kind] === name,
+      change: { [kind]: view[kind] === name ? "" : name },
+      agent: kind === "agent" && name,
+      tag: kind === "label" && name,
+      total: left.filter((task) => has[kind](task, name)).length,
+    }));
+  const all = { label: "All tasks", on: !board && !label && !agent, change: { board: "", label: "", agent: "" }, total: left.length };
+  sidebar($("all"), [all], show);
+  sidebar($("boards"), choices("board"), show);
+  sidebar($("labels"), choices("label"), show);
+  sidebar($("agents"), choices("agent"), show);
+  for (const kind of ["board", "label", "agent"]) {
+    options($(kind), [["", ["", `All ${kind}s`]], ...names[kind].map((name) => [name, [name, name]])], view[kind]);
+    $(kind).classList.toggle("none", !names[kind].length);
+    $(`${kind}s`).previousElementSibling.hidden = !names[kind].length;
+  }
+}
+
+function draw() {
+  if (!shown) return;
+  const { board, label, agent, text } = view;
+  const reading = Boolean(view.task && open);
+  document.querySelector("main").classList.toggle("reading", reading);
+  for (const [id, on] of [["back", reading], ["task", reading], ["list", !reading]]) $(id).hidden = !on;
+  $("title").textContent = reading ? open.board : [board, label, agent].filter(Boolean).join(", ") || "All tasks";
+  $("columns").setAttribute("aria-pressed", String(columns));
+  $("groups").classList.toggle("columns", columns);
+  if (document.activeElement !== $("search")) $("search").value = text;
+  drawChoices();
+  if (reading) {
+    const blocks = shown.tasks.filter((t) => t.status !== "done" && t.blocked_by.some((each) => each.task_id === open.task_id));
+    reconcile($("task"), [[open.task_id, { ...open, blocks, time: lease(open) }]], page);
+    return;
+  }
+  const found = shown.tasks.filter(matches);
+  for (const { status, total, list, section, heading } of sections) {
+    const tasks = found.filter((task) => task.status === status);
+    // An agent that says it's stuck needs someone. A task that waits for another doesn't.
+    tasks.sort((a, b) => Boolean(b.blocker) - Boolean(a.blocker));
+    const most = status === "done" && shown.tasks.filter((task) => task.status === "done").length === FINISHED;
+    total.textContent = most ? "Latest" : tasks.length;
+    section.classList.toggle("none", !tasks.length);
+    section.classList.toggle("folded", folded.has(status));
+    heading.setAttribute("aria-expanded", String(!folded.has(status)));
+    const changed = ({ task_id, holder }) => Boolean(seen) && seen.get(task_id) !== status + holder;
+    reconcile(list, tasks.map((task) => [task.task_id, { ...task, time: lease(task), changed: changed(task) }]), row);
+  }
+  $("groups").hidden = !found.length;
+  $("empty").hidden = found.length > 0;
+  $("empty").textContent = shown.tasks.length ? "No tasks match." : "No tasks yet.";
+}
+
 function accept(result) {
+  if (shown && !result.open) seen = new Map(shown.tasks.map((task) => [task.task_id, task.status + task.holder]));
+  if (result.open) open = result.open;
   shown = result;
-  if (result.open) open.set(result.open.task_id, result.open);
 }
 
 async function read() {
   const mine = ++reads;
-  const before = JSON.stringify(shown);
+  const before = JSON.stringify([shown, open]);
   try {
-    const result = await callTool("show_tasks", view.board ? { board: view.board } : {});
-    const expanded = [...open.keys()].filter((id) => result.tasks.some((t) => t.task_id === id));
-    const full = await Promise.all(expanded.map((id) => callTool("show_tasks", { task: id })));
-    if (mine !== reads) return true; // Someone chose another board in the meantime.
-    for (const { open: task } of full) if (open.has(task.task_id)) open.set(task.task_id, task);
+    // One call has every task, so choosing a board or a label is instant.
+    const result = await callTool("show_tasks", view.task ? { task: view.task } : {});
+    if (mine !== reads) return true; // Someone opened another task in the meantime.
     accept(result);
     fail(null);
     draw();
   } catch (error) {
     if (mine === reads) fail(error);
   }
-  return JSON.stringify(shown) !== before;
+  return JSON.stringify([shown, open]) !== before;
 }
 
-$("board").onchange = ({ target }) => {
-  view.board = target.value;
-  readNow();
+for (const kind of ["board", "label", "agent"]) $(kind).onchange = ({ target }) => show({ [kind]: target.value });
+$("search").oninput = ({ target }) => show({ text: target.value.trim() });
+$("back").onclick = leave;
+$("columns").onclick = () => {
+  columns = !columns;
+  draw();
+};
+$("list").onscroll = ({ target }) => {
+  if (!target.hidden) target.place = target.scrollTop;
 };
 
-let readNow = () => {};
 await connect("croncierge-tasks", {
-  onInput: ({ board = "" }) => Object.assign(view, { board }),
+  onInput: ({ board = "", label = "", agent = "", task = "" }) => Object.assign(view, { board, label, agent, task }),
   onResult(result) {
     if (result.isError) return fail(new Error(result.content?.[0]?.text));
     accept(result.structuredContent);
     draw();
-    readNow = keepFresh(read);
+    // The agent may have asked for one board. Get the rest for the sidebar.
+    keepFresh(read)();
     setInterval(draw, 15_000);
   },
 });

@@ -125,17 +125,30 @@ function button(className, label, onclick) {
   return node;
 }
 
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
 const HUES = [25, 55, 95, 145, 185, 235, 265, 300, 345];
 
-// An agent's initials, in a color that follows from its name in every app.
-function face(name) {
+// A color that follows from a name, so it's the same in every app.
+function hue(name) {
   let hash = 0x811c9dc5;
   for (const char of name) hash = Math.imul(hash ^ char.codePointAt(0), 0x01000193);
   hash ^= hash >>> 15;
+  return HUES[(hash >>> 0) % HUES.length];
+}
+
+function dot(name) {
+  const node = el("span", "dot");
+  node.style.setProperty("--hue", hue(name));
+  return node;
+}
+
+// An agent's initials.
+function face(name) {
   const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const initials = words.length > 1 ? [...words[0]][0] + [...words[1]][0] : name.slice(0, 2);
   const node = el("span", "face", initials.toUpperCase());
-  node.style.setProperty("--hue", HUES[(hash >>> 0) % HUES.length]);
+  node.style.setProperty("--hue", hue(name));
   node.setAttribute("aria-hidden", "true");
   return node;
 }
@@ -211,6 +224,36 @@ function options(select, choices, value) {
   });
   select.value = value;
 }
+
+// Choices in the sidebar. Each has a label and the change it makes to the view.
+function sidebar(list, choices, choose) {
+  reconcile(list, choices.map((choice) => [choice.label, choice]), ({ label, on, change, agent, tag, total }) => {
+    const node = button("", "", () => choose(change));
+    if (agent) node.append(face(agent));
+    if (tag) node.append(dot(tag));
+    node.append(el("span", "name", label));
+    if (total) node.append(el("span", "count", total));
+    node.title = label;
+    node.setAttribute("aria-pressed", String(on));
+    return el("li", "", node);
+  });
+}
+
+// The arrow keys move between rows, Escape goes back, and / searches.
+addEventListener("keydown", (event) => {
+  const { key, target } = event;
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (key === "Escape" && !$("back")?.hidden) return $("back")?.click();
+  if (target.matches?.("input, select")) return;
+  if (key === "/" && $("search")?.offsetParent) $("search").focus();
+  else if (key === "ArrowDown" || key === "ArrowUp") {
+    const rows = [...document.querySelectorAll(".row")].filter((row) => row.offsetParent);
+    const next = rows[rows.indexOf(target) + (key === "ArrowDown" ? 1 : -1)];
+    if (!next) return;
+    next.focus();
+  } else return;
+  event.preventDefault();
+});
 
 function fail(error) {
   $("notice").textContent = error ? `Can’t update. ${error.message}` : "";

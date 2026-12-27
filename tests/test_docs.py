@@ -827,6 +827,6 @@ async def test_task_reference_examples_work_through_mcp(tmp_path):
             assert len(listing.structured_content["result"]) == 1
             result = await client.call_tool(name, tools[name] | task)
             assert result.structured_content["holder"] == "fixer-1"
-        assert result.structured_content["state"] == "done"
+        assert result.structured_content["status"] == "done"
         listing = await client.call_tool("list_tasks", tools["list_tasks"])
         assert listing.structured_content["result"] == []
