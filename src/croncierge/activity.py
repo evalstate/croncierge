@@ -80,14 +80,14 @@ class Activity(Amenity):
         name: Annotated[
             Topic | None,
             Field(
-                description="Only events from this channel, board, clock or monitor."
+                description="Only events under this name, such as a channel or clock."
             ),
         ] = None,
         amenity: Annotated[
             str | None,
             Field(
                 description="Only events from this amenity: messages, tasks, "
-                "clocks, web-monitors, or the name of one someone added."
+                "pings, clocks, web-monitors, or the name of one someone added."
             ),
         ] = None,
         event_id: Annotated[

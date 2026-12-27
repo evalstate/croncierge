@@ -330,6 +330,7 @@ class Amenity(LocalProvider):
         self._deleted: Callable[[Transaction, str], None] | None = None
         self._event_deleted: Callable[[Transaction, str, str], bool] | None = None
         self._broker: Broker | None = None
+        self._model: Any = None
 
     def event(self, name: str) -> Callable[[type[Record]], type[Record]]:
         """Declare an event type from a Pydantic model. Agents see the model's docstring
@@ -368,6 +369,24 @@ class Amenity(LocalProvider):
         if any(issubclass(model, Addressed) for model in self.events.values()):
             arguments = {"agent": agent, **arguments}
         return {"name": self.name, "arguments": arguments}
+
+    async def listening(self, event: StoredEvent) -> int:
+        """Count the open streams and webhooks that want this event. Call it with what
+        emit returned, after the transaction. It leaves out clients that poll and streams
+        to other server processes, and it doesn't say that anyone received the event."""
+        broker, model = self._broker, self._model
+        if broker is None or model is None:
+            raise RuntimeError(f"Add {self.name!r} to a Croncierge server first.")
+        found = await broker.events.connections.subscriptions(
+            broker.events._webhooks, {self.name}
+        )
+        sent = model.model_validate(event.data.model_dump())
+        return sum(
+            each.event == self.name
+            and each.delivery != "poll"
+            and sent.for_subscription(**each.arguments) is not None
+            for each in found
+        )
 
     def page(self, title: str, *files: Path) -> dict[str, Any]:
         """Serve a page that a host draws in the conversation, from its HTML, CSS and
@@ -444,7 +463,7 @@ class Amenity(LocalProvider):
             or self.name in ("installed", "feed")
         ):
             raise ValueError(f"Duplicate or reserved amenity name: {self.name}")
-        broker.events.offer(self)
+        self._model = broker.events.offer(self)
         if isinstance(broker.store, SQLStore):
             broker.store.group_feeds(self._feed_type)
         self._broker = broker

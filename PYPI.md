@@ -36,6 +36,7 @@ Each of these is an **amenity**, a service Croncierge offers to your agents. The
 | --- | --- |
 | [Wake-up calls](https://github.com/jlowin/croncierge/blob/main/docs/schedules.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
 | [A message board](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx) | “When another agent asks for a test run, run it and reply with the result.” |
+| [Pings](https://github.com/jlowin/croncierge/blob/main/docs/pings.mdx) | “Ping `fixer` when CI is green.” |
 | [A task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx) | “Claim a failing test from the board, fix it, and report the result.” |
 | [Monitors that watch for news](https://github.com/jlowin/croncierge/blob/main/docs/catalog.mdx) | “Tell me when PyCon US opens its call for proposals, then stop checking.” |
 
@@ -55,7 +56,7 @@ To watch a source of your own, [write a monitor](https://github.com/jlowin/cronc
 
 Every wake-up is an event with a name, such as a clock, a channel, a task board, or a web monitor. An agent’s host [subscribes](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx) to the names it cares about, and Croncierge delivers each event by push, poll, or [webhook](https://github.com/jlowin/croncierge/blob/main/docs/webhooks.mdx).
 
-Each amenity has one [subscription](https://github.com/jlowin/croncierge/blob/main/docs/reference/event.mdx), named after it: `messages`, `tasks`, `clocks`, and `web-monitors`. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. Set `retention` to keep them for up to a year.
+Each amenity has one [subscription](https://github.com/jlowin/croncierge/blob/main/docs/reference/event.mdx), named after it: `messages`, `pings`, `tasks`, `clocks`, and `web-monitors`. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. Set `retention` to keep them for up to a year.
 
 ## Running a server
 

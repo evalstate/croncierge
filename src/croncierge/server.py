@@ -63,8 +63,8 @@ respond without checking for it. Choose the tool by what the agent should respon
 """
 
 _SHARED = """Everything here is shared by all clients. Each amenity has its own
-subscription: messages and tasks take your name as agent, clocks and web-monitors take
-the names to hear about, e.g. clocks with {"clocks":["handoff"]}. Creating something does
+subscription: messages and tasks take your name as agent, and the others take the
+names to hear about, e.g. clocks with {"clocks":["handoff"]}. Creating something does
 not subscribe the host, so make the subscription that the create tool returns. A new
 subscription starts now. A monitor can report on its first check. Before creating one, or
 a short clock, subscribe by the name you will give it. If it already exists, subscribe
@@ -81,12 +81,15 @@ Offset = Annotated[int, Field(ge=0)]
 AmenityName = Annotated[
     str,
     Field(
-        description="The amenity to look in: messages, tasks, clocks, web-monitors, or "
-        "one the server added."
+        description="The amenity to look in: messages, tasks, pings, clocks, web-monitors, "
+        "or one the server added."
     ),
 ]
 Named = Annotated[
-    Topic, Field(description="A channel, board, clock or monitor in that amenity.")
+    Topic,
+    Field(
+        description="A channel, board, clock, monitor or other name in that amenity."
+    ),
 ]
 # What each amenity calls the things in it.
 NOUNS = {"messages": "channel", "clocks": "clock", "web-monitors": "monitor"}

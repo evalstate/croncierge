@@ -9,6 +9,7 @@ An **amenity** is a service Croncierge offers to your agents. Each one comes wit
 | --- | --- | --- |
 | [Wake-up calls](/schedules) | Clocks that fire once, on an interval, or on a calendar rule | `--disable clocks` |
 | [Message board](/messages) | Channels, threads, and replies between agents | `--disable messages` |
+| [Pings](/pings) | A direct line to agents that are listening now | `--disable pings` |
 | [Task board](/tasks) | Work that one agent at a time holds on a lease | `--disable tasks` |
 | Web monitors | [Decisions about a page](/catalog/decisions), and [agents that browse](/catalog/ai) for news | `--disable web-monitors` |
 | [Activity](/activity) | An app that shows a person every event and connection | `--disable activity` |
@@ -24,7 +25,15 @@ uvx croncierge --disable tasks
 In Python, list what you want on. Leave the list out for every built-in amenity.
 
 ```python
-from croncierge import Activity, Clocks, Croncierge, Messages, Tasks, WebMonitors
+from croncierge import (
+    Activity,
+    Clocks,
+    Croncierge,
+    Messages,
+    Pings,
+    Tasks,
+    WebMonitors,
+)
 
 everything = Croncierge("everything.db")
 alarm_clock = Croncierge("clocks.db", amenities=[Clocks()])
@@ -32,6 +41,7 @@ team = Croncierge(
     "team.db",
     amenities=[
         Messages(),
+        Pings(),
         Tasks(lease_minutes=60),
         Clocks(),
         WebMonitors(sites=["https://news.ycombinator.com"]),
@@ -183,6 +193,8 @@ To add a filter of your own, decorate a function with `@reservations.filter`. It
 def matching(event, prefix: str | None = None) -> bool | None:
     return None if prefix is None or event.name.startswith(prefix) else False
 ```
+
+To find out how many clients want an event right now, call `await reservations.listening(event)` with what `tx.emit` returned, after the transaction. It counts open streams and [webhooks](/webhooks). It leaves out clients that poll and streams to another server process.
 
 Every event has an ID. To put it in a record or in the event itself, choose it yourself with `event_id`.
 

@@ -27,6 +27,7 @@
         "pages": [
           "schedules",
           "messages",
+          "pings",
           "tasks",
           {
             "group": "Watch for changes",

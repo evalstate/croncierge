@@ -17,10 +17,10 @@ const ICONS = {
 };
 
 // The groups in the sidebar, and what one name in each is called.
-const ORDER = ["messages", "tasks", "clocks"];
+const ORDER = ["messages", "tasks", "pings", "clocks"];
 const ONE = { messages: "Channel", tasks: "Board", clocks: "Clock", "web-monitors": "Monitor" };
 // What a subscription to each one calls its list of names.
-const NAMES = { messages: "channels", tasks: "boards", clocks: "clocks", "web-monitors": "monitors" };
+const NAMES = { messages: "channels", tasks: "boards", pings: "pings", clocks: "clocks", "web-monitors": "monitors" };
 const MANY = 10; // A group with more names than this starts collapsed.
 const folds = new Map(); // Group to whether it is collapsed.
 // The small label beside a name. Others show their type as it is.
