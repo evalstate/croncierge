@@ -108,7 +108,7 @@ Croncierge records an event when it fires, even if the recipient is offline. Ask
   Once the listener prints **Listening**, open a third terminal and create a [clock](/schedules).
 
   ```bash
-  uvx --from croncierge fastmcp call \
+  uvx fastmcp call \
     http://127.0.0.1:8765/mcp \
     create_clock --input-json '{
       "name": "first-call",
@@ -122,7 +122,7 @@ Croncierge records an event when it fires, even if the recipient is offline. Ask
   Check the same clock’s history with [`list_events`](/reference/tools#list_events).
 
   ```bash
-  uvx --from croncierge fastmcp call \
+  uvx fastmcp call \
     http://127.0.0.1:8765/mcp \
     list_events feed=first-call
   ```

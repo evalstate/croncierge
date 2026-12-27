@@ -33,7 +33,7 @@ uvx croncierge listen bell-test --once --url http://127.0.0.1:8765/mcp
 Wait for **Listening**. A subscription can open before the feed exists. In the second terminal, set the clock.
 
 ```bash
-uvx --from croncierge fastmcp call http://127.0.0.1:8765/mcp create_clock \
+uvx fastmcp call http://127.0.0.1:8765/mcp create_clock \
   --input-json '{"name":"bell-test","when":"in 8s","note":"Delivery check"}' --json
 ```
 
@@ -42,7 +42,7 @@ The caller prints a receipt and exits. The listener should receive a `clock.fire
 If the listener stays quiet past the deadline, look up the clock’s history.
 
 ```bash
-uvx --from croncierge fastmcp call http://127.0.0.1:8765/mcp list_events feed=bell-test
+uvx fastmcp call http://127.0.0.1:8765/mcp list_events feed=bell-test
 ```
 
 - **The firing appears in history.** The clock worked. Check that the listener used the same server and exact feed name, and that the subscription opened before the firing. A [new subscription](/subscriptions#catch-the-first-alert) starts with future events.

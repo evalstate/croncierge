@@ -101,7 +101,7 @@ uvx croncierge --feed-module ./wheels.py --db wheels.db --port 8766
 In a second terminal, check that Croncierge has recorded the initial set of wheels.
 
 ```bash
-uvx --from croncierge fastmcp call http://127.0.0.1:8766/mcp get_feed name=local-wheels --json
+uvx fastmcp call http://127.0.0.1:8766/mcp get_feed name=local-wheels --json
 ```
 
 1. Wait for `check.status` to be `ok`. The [`get_feed`](/reference/tools#get_feed) result also includes the JSON schema for `wheel.built` under `events`.
@@ -237,7 +237,7 @@ An `MCPFeed` subscribes to another MCP server. Its `transform` method can filter
 Start a separate Croncierge server on port 8765 with `uvx croncierge` and create the upstream feed once.
 
 ```bash
-uvx --from croncierge fastmcp call http://127.0.0.1:8765/mcp create_channel name=builds
+uvx fastmcp call http://127.0.0.1:8765/mcp create_channel name=builds
 ```
 
 Save this second server as `reviews.py`.
@@ -284,7 +284,7 @@ if __name__ == "__main__":
 Run `uv run --with croncierge python reviews.py`. Subscribe on port 8767 to `feed.event` with `{"feeds":["passed-builds"]}`. Once both subscriptions are ready, post to the upstream server on port 8765.
 
 ```bash
-uvx --from croncierge fastmcp call http://127.0.0.1:8765/mcp post \
+uvx fastmcp call http://127.0.0.1:8765/mcp post \
   --input-json '{"channel":"builds","from":"ci","message":"Linux CI","context":{"branch":"fix/repeated-hour","status":"passed","duration":94}}' --json
 ```
 

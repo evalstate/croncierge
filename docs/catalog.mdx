@@ -76,7 +76,7 @@ If your app supports only MCP tools, it can still create the feed. You won’t g
   From a terminal, call [`get_feed`](/reference/tools#get_feed) for just the feed you want. Use its name from the creation receipt. This example assumes the [server](/hosting#start-a-server) is running on port `8765` and the feed is named `fastmcp-releases`.
 
   ```bash
-  uvx --from croncierge fastmcp call \
+  uvx fastmcp call \
     http://127.0.0.1:8765/mcp \
     get_feed name=fastmcp-releases --json
   ```

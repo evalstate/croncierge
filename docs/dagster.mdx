@@ -22,7 +22,7 @@ uvx croncierge --db .croncierge/feeds.db --feed pypi/fastmcp
 In another terminal, ask for the feed’s latest check.
 
 ```bash
-uvx --from croncierge fastmcp call \
+uvx fastmcp call \
   http://127.0.0.1:8765/mcp \
   get_feed name=pypi/fastmcp --json
 ```
