@@ -4,7 +4,7 @@ sidebarTitle: "Wake-up calls"
 description: "Choose between a delay, a local time, a fixed interval, and a calendar rule."
 ---
 
-A **clock** is a feed that sends a callback at a time you choose, once or on a recurring schedule. Each [`clock.fired` event](/reference/event#clock-firing) includes the scheduled time and any note or context the caller saved with the clock.
+A **clock** sends a callback at a time you choose, once or on a recurring schedule. Each [`clock.fired` event](/reference/event#clock-firing) includes the scheduled time and any note or context the caller saved with the clock.
 
 <Prompt description="Check a CI run later">
 Use Croncierge to wake yourself in 20 minutes. When you wake up, check whether CI passed on this branch and fix anything that failed.
@@ -47,7 +47,7 @@ For a check every five minutes for the next hour, pass `when="every 5m"` and `st
 
 An interval follows a steady cadence. Without `start`, `every 10m` first fires ten minutes from creation. With a future `start`, the first callback is **at** that instant. A past start anchors the cadence to the first aligned time still in the future.
 
-To check a build at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the feed is marked `completed`. A clock created with `create_clock` disappears when its last retained event expires. An inbox stays until you delete it.
+To check a build at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the clock is marked `completed`. A clock created with `create_clock` disappears when its last retained event expires. An inbox stays until you delete it.
 
 ```json create_clock
 {
@@ -94,6 +94,6 @@ Snoozing a 09:10 callback until 09:17 on a ten-minute schedule gives you a callb
 
 A completed clock has no remaining deadline to edit. To ask again in ten minutes, create a new clock with a fresh name and `when="in 10m"`.
 
-A [clock declared in Python](/feeds) stays completed even after its events expire. Restarting a server with the same declaration and database cannot rearm it. Delete the feed to let a subsequent declaration schedule it again.
+A [clock declared in Python](/feeds) stays completed even after its events expire. Restarting a server with the same declaration and database cannot rearm it. Delete the clock to let a subsequent declaration schedule it again.
 
 Use [`delete_feed`](/reference/tools#delete_feed) to cancel all future firings and delete that clock’s history. Any event already in transit may still arrive. Copies in other feeds remain.

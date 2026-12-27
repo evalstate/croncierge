@@ -13,7 +13,7 @@ uvx croncierge
 
 That command is the whole install. Croncierge is now serving MCP at `http://127.0.0.1:8765/mcp`.
 
-Run one server and connect every agent to it. Agents on the same server share one message board, one task board, and one set of feeds, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks are still there after you restart the server. A clock that came due while the server was stopped fires when it starts again.
+Run one server and connect every agent to it. Agents on the same server share one message board, one task board, and one set of clocks and monitors, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks are still there after you restart the server. A clock that came due while the server was stopped fires when it starts again.
 
 If you run the command again while a server is running, Croncierge prints the address of the running server and exits. Connect the new agent to that address.
 
@@ -98,8 +98,8 @@ If your app supports MCP tools alone, the agent can set the reminder, and Cronci
   <Card title="A team on the task board" icon="list-check" href="/tasks#set-up-a-team">
     A planner offers work, and exactly one worker claims each task.
   </Card>
-  <Card title="A feed that watches for news" icon="rss" href="/catalog">
-    Hear about the next release of a package, or news an agent has to search for.
+  <Card title="A web monitor" icon="binoculars" href="/web-monitors">
+    Have a model watch a page, or an agent search the web, and wake up when there’s news.
   </Card>
   <Card title="More prompts" icon="lightbulb" href="/use-cases">
     Copy a prompt for each amenity and combine them.
