@@ -25,10 +25,11 @@ from .definitions import BUILTINS, PUBLIC_TYPES, Definition, FeedType, Producer
 from .events import FeedEvent, FeedEvents, event_schema, producer_event
 from .feeds import Feed, FeedCheck, MCPFeed, ProjectionError, failure
 from .log import BrokerLog
+from .message_board import MessageBoard
 from .postgres import PostgresStore
 from .runtime import Timer, commit
 from .sqlite import SQLiteStore, SQLStore
-from .storage import Store
+from .storage import Store, StoredEvent
 from .weather import rain
 from .webhooks import AllowedWebhooks
 
@@ -99,9 +100,7 @@ class Broker:
         self.installed: dict[str, Producer] = {}
         self.amenities: dict[str, Amenity] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
-        self.log = BrokerLog(
-            store, can_publish=self.can_publish, on_append=self.published
-        )
+        self.log = BrokerLog(store, publish=self.publish, on_append=self.published)
         self.webhooks = webhooks
         self.events = FeedEvents(log=self.log, webhooks=webhooks)
         self.timer = Timer(self._tick)
@@ -184,6 +183,54 @@ class Broker:
         if feed.type in BUILTINS:
             return feed.publishable
         return self.accepts_messages(feed.type) and self.available(feed)
+
+    @property
+    def board(self) -> MessageBoard | None:
+        board = self.amenities.get("messages")
+        return board if isinstance(board, MessageBoard) else None
+
+    def publish(
+        self,
+        name: str,
+        message: str,
+        *,
+        in_reply_to: str | None = None,
+        expected_id: str | None = None,
+        **options: Any,
+    ) -> StoredEvent:
+        """Store a message, and show it on the message board if there is one."""
+        if self.board is None:
+            if in_reply_to is not None:
+                raise ValueError("Replies need the messages amenity. Turn it on.")
+            return self.store.publish(
+                name,
+                message,
+                now=datetime.now(UTC),
+                expected_id=expected_id,
+                can_publish=self.can_publish,
+                **options,
+            )
+        self.store.get(name, expected_id=expected_id)
+        return self.board.publish(name, message, in_reply_to=in_reply_to, **options)
+
+    def owner(self, name: str) -> Amenity | None:
+        """The amenity that keeps data for a feed."""
+        for feed in self.store.list_feeds():
+            if feed.name == name:
+                return self.amenities.get(feed.type) or self.board
+        return None
+
+    def delete(self, name: str, *, expected_id: str | None = None) -> bool:
+        if owner := self.owner(name):
+            return owner._delete_feed(name, expected_id)
+        return self.store.delete(name, expected_id=expected_id)
+
+    def delete_event(
+        self, name: str, event_id: str, *, expected_id: str | None = None
+    ) -> bool:
+        if owner := self.owner(name):
+            return owner._delete_from(name, event_id, expected_id)
+        return self.store.delete_event(name, event_id, expected_id=expected_id)
 
     def notify(self) -> None:
         """Wake each delivery mechanism only after events are committed."""

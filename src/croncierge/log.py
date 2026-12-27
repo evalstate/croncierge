@@ -6,11 +6,11 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any
 
 from fastmcp_events.extension import Event
 from fastmcp_events.log import EventLog, LogRead
 
-from .definitions import Definition
 from .events import FeedEvent, Published
 from .feeds import FEED_EVENT
 from .messages import MESSAGE_EVENT
@@ -25,13 +25,20 @@ class BrokerLog(EventLog):
         self,
         store: Store,
         *,
-        can_publish: Callable[[Definition], bool] | None = None,
+        publish: Callable[..., object] | None = None,
         on_append: Callable[[], None] | None = None,
     ):
         self.store = store
-        self.can_publish = can_publish
+        self.publish = publish or self._store_message
         self.on_append = on_append or self.notify
         self._changed = asyncio.Event()
+
+    def _store_message(
+        self, name: str, message: str, *, in_reply_to: str | None = None, **options: Any
+    ) -> object:
+        if in_reply_to is not None:
+            raise ValueError("Replies need a message board.")
+        return self.store.publish(name, message, now=datetime.now(UTC), **options)
 
     def notify(self) -> None:
         """Call on the server event loop after a successful write transaction."""
@@ -80,14 +87,12 @@ class BrokerLog(EventLog):
         message = Published.model_validate(data.payload)
         await commit(
             self.on_append,
-            self.store.publish,
+            self.publish,
             data.feed,
             message.message,
             context=message.context,
             from_=message.from_,
             to=message.to,
             in_reply_to=message.in_reply_to,
-            now=event.timestamp or datetime.now(UTC),
             event_id=event.event_id,
-            can_publish=self.can_publish,
         )

@@ -1,5 +1,6 @@
 """Channels, threads and the subscriptions that follow them, through MCP."""
 
+import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -7,8 +8,17 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, poll_events_mcp
 from mcp.shared.exceptions import MCPError
+from test_postgres import dsn  # noqa: F401
 
-from croncierge import FEED_EVENT, Croncierge, SQLiteStore
+from croncierge import (
+    FEED_EVENT,
+    MESSAGE_EVENT,
+    Croncierge,
+    Feed,
+    PostgresStore,
+    SQLiteStore,
+)
+from croncierge.amenities import run_timers
 from croncierge.definitions import Definition
 
 NOW = datetime(2026, 12, 22, 16, 2, tzinfo=UTC)
@@ -350,55 +360,175 @@ async def test_reply_explains_why_an_event_has_no_thread(client):
         )
 
 
-@pytest.fixture
-def store(tmp_path):
-    store = SQLiteStore(tmp_path / "broker.db")
-    store.create(Definition.create("builds", retention="1h", now=NOW))
-    return store
+class Now(datetime):
+    """A clock that tests can move."""
+
+    current = NOW
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.current
+
+
+@pytest.fixture(params=["sqlite", "postgres"])
+def store(request, tmp_path, monkeypatch):
+    monkeypatch.setattr(Now, "current", NOW)
+    monkeypatch.setattr("croncierge.amenities.datetime", Now)
+    if request.param == "sqlite":
+        return SQLiteStore(tmp_path / "broker.db")
+    if not os.getenv("CRONCIERGE_TEST_POSTGRES"):
+        pytest.skip("Set CRONCIERGE_TEST_POSTGRES for PostgreSQL integration tests.")
+    return PostgresStore(request.getfixturevalue("dsn"))
+
+
+def open_board(store):
+    server = Croncierge(store=store, catalog=False, scheduler="local")
+    board = server._broker.board
+    assert board is not None
+    return board
+
+
+def advance(store, board, **elapsed):
+    Now.current = NOW + timedelta(**elapsed)
+    store.tick(Now.current)
+    run_timers(store, {board.name: board})
+
+
+def rows(store):
+    with store._transaction() as db:
+        kinds = db.execute("SELECT kind FROM amenity_records ORDER BY kind").fetchall()
+    return [kind for (kind,) in kinds]
 
 
 def test_a_reply_keeps_the_whole_thread(store):
-    question = store.publish("builds", "Question", from_="alice", now=NOW)
-    store.publish("builds", "Unrelated", from_="eve", now=NOW)
-    later = NOW + timedelta(minutes=50)
-    store.publish(
-        "builds", "Answer", from_="bob", in_reply_to=question.event_id, now=later
+    store.create(Definition.create("builds", retention="1h", now=NOW))
+    board = open_board(store)
+    question = board.publish("builds", "Question", from_="alice")
+    board.publish("builds", "Unrelated")
+    advance(store, board, minutes=50)
+    answer = board.publish(
+        "builds", "Answer", from_="bob", in_reply_to=question.event_id
     )
-    after = NOW + timedelta(minutes=70)
-    store.tick(after)
-    thread = store.thread(question.event_id, now=after)
+    advance(store, board, minutes=70)
+    thread = board.read_thread(answer.event_id)
     assert [post.message for post in thread.messages] == ["Question", "Answer"]
-    assert len(store.history("builds", now=after).events) == 2
-    gone = later + timedelta(minutes=61)
+    [summary] = board.read_board().channels
+    assert (summary.thread_count, summary.message_count) == (1, 2)
+
+    advance(store, board, minutes=111)
     with pytest.raises(ValueError, match="expired"):
-        store.thread(question.event_id, now=gone)
-    store.tick(gone)
-    with store._transaction() as db:
-        assert db.execute("SELECT COUNT(*) FROM posts").fetchone() == (0,)
+        board.read_thread(question.event_id)
+    assert board.read_board().threads == []
+    assert rows(store) == ["Poster", "Poster"]
+    advance(store, board, days=31)
+    assert rows(store) == []
+
+
+def test_the_board_can_be_searched_and_paged(store):
+    board = open_board(store)
+    first = board.publish("a", "Café opens", from_="ann")
+    board.publish("b", "For bo", from_="cy", to=["bo"])
+    board.publish("b", "Unrelated", from_="ann")
+    board.publish(None, "ok", from_="bo", in_reply_to=first.event_id)
+
+    def found(**options):
+        page = board.read_board(**options)
+        return [t.message.message for t in page.threads if t.message], page
+
+    assert found()[0] == ["Café opens", "Unrelated", "For bo"]
+    shown, page = found(agent="bo", limit=1)
+    assert shown == ["Café opens"]
+    shown, rest = found(agent="bo", limit=1, before=page.older)
+    assert (shown, rest.older) == (["For bo"], None)
+    assert found(text="CAFÉ")[0] == ["Café opens"]
+    assert found(since=page.newest)[0] == []
+    assert [c.channel for c in page.channels] == ["a", "b"]
+    assert [a.agent for a in page.agents] == ["ann", "bo", "cy"]
+
+
+def test_deleting_messages_and_channels_clears_the_board(store):
+    broker = open_board(store)._broker
+    board = broker.board
+    first = board.publish("builds", "First", from_="a")
+    second = board.publish("builds", "Second", from_="a", in_reply_to=first.event_id)
+    kept = board.publish("deploys", "Kept", from_="a")
+    page = board.read_thread(first.event_id, limit=1)
+    assert broker.delete_event("builds", first.event_id)
+    assert not broker.delete_event("builds", first.event_id)
+    # The cursor still works after its message is gone.
+    rest = board.read_thread(second.event_id, after=page.next_cursor)
+    assert [post.message for post in rest.messages] == ["Second"]
+    assert broker.delete_event("builds", second.event_id)
+    assert [t.thread for t in board.read_board().threads] == [kept.event_id]
+    assert broker.delete("deploys")
+    assert rows(store) == ["Poster"]
 
 
 def test_reply_must_name_the_channel_its_message_is_in(store):
-    store.create(Definition.create("deploys", now=NOW))
-    question = store.publish("builds", "Question", now=NOW)
+    board = open_board(store)
+    question = board.publish("builds", "Question")
     with pytest.raises(ValueError, match="'builds'"):
-        store.publish("deploys", "Answer", in_reply_to=question.event_id, now=NOW)
+        board.publish("deploys", "Answer", in_reply_to=question.event_id)
     with pytest.raises(ValueError, match="Name a channel"):
-        store.publish(None, "Nowhere", now=NOW)
+        board.publish(None, "Nowhere")
 
 
-def test_topics_saved_by_an_older_server_become_channels(store):
+def test_messages_saved_without_the_board_can_be_answered(store):
+    """An older server, or one with the board turned off, wrote them."""
+    store.create(Definition.create("builds", retention="1h", now=NOW))
     question = store.publish("builds", "Question", from_="alice", now=NOW)
     with store._transaction(write=True) as db:
         db.execute("""UPDATE feeds SET body=replace(body,'"channel"','"topic"')""")
-        db.execute("UPDATE entries SET body=json_remove(body,'$.data.payload.thread')")
-        db.execute("DROP TABLE posts")
-    reopened = SQLiteStore(store.path)
-    channel = reopened.get("builds")
+    channel = store.get("builds")
     assert (channel.type, channel.retention) == ("channel", "1h")
-    assert not reopened.ensure(Definition.create("builds", now=NOW))
-    answer = reopened.publish(
-        None, "Answer", from_="bob", in_reply_to=question.event_id, now=NOW
-    )
+    board = open_board(store)
+    [post] = board.read_thread(question.event_id).messages
+    assert post.message == "Question"
+    answer = board.publish(None, "Answer", from_="bob", in_reply_to=question.event_id)
     assert answer.data.payload["to"] == ["alice"]
-    thread = reopened.thread(answer.event_id, now=NOW).messages
+    thread = board.read_thread(answer.event_id).messages
     assert [post.message_id for post in thread] == [question.event_id, answer.event_id]
+
+
+async def test_turned_off_channels_still_carry_messages(tmp_path):
+    channel = Feed("builds")
+    server = Croncierge(
+        tmp_path / "broker.db",
+        feeds=[channel],
+        catalog=False,
+        scheduler="local",
+        disable=["messages"],
+    )
+    async with Client(server, extensions=[EventsClientExtension()]) as client:
+        tools = {tool.name for tool in await client.list_tools()}
+        assert not tools & {"post", "reply", "read_board"}
+        assert "read_board" not in (server.instructions or "")
+        opened = await listeners(client, all={"feeds": ["builds"]})
+        event = await channel.publish("Green")
+        assert await heard(opened) == {"all": ["Green"]}
+        with pytest.raises(ValueError, match="messages amenity"):
+            await channel.publish("Again", in_reply_to=event.event_id)
+        with pytest.raises(RuntimeError, match="turned off"):
+            await server.post("builds", "Hi", from_="ci")
+
+
+async def test_messages_can_be_followed_by_their_own_event_type(client):
+    cursors = {}
+    filters = {"mine": {"agent": "bob"}, "every": {}}
+    for name, options in filters.items():
+        batch = await poll_events_mcp(client, MESSAGE_EVENT, options)
+        cursors[name] = batch.cursor
+    sent = await call(
+        client, "post", channel="a", message="For bob", from_="al", to=["bob"]
+    )
+    await call(client, "post", channel="a", message="For all", from_="bob")
+
+    async def read(name, **options):
+        batch = await poll_events_mcp(
+            client, MESSAGE_EVENT, filters[name] | options, cursor=cursors[name]
+        )
+        return [event.data["message"] for event in batch.events]
+
+    assert await read("mine") == ["For bob"]
+    assert await read("every") == ["For bob", "For all"]
+    assert await read("every", thread=sent["event_id"]) == ["For bob"]

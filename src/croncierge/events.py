@@ -51,6 +51,17 @@ class Published(Addressed):
     message: Text
     context: Context = Field(default_factory=dict)
 
+    def for_subscription(
+        self, agent: Topic | None = None, thread: EventId | None = None
+    ) -> Published | None:
+        """Select messages for one agent, in one thread, or both. An agent skips its own.
+        To choose channels, use feed.event."""
+        if agent is not None and self.from_ == agent:
+            return None
+        if thread is not None:
+            return self if self.thread == thread else None
+        return self if agent is None or agent in (self.to or ()) else None
+
 
 class FeedEvent(BaseModel):
     """Set agent to your own name to receive every message addressed to you, in any
