@@ -1,0 +1,488 @@
+"""Build a service that Croncierge offers to agents, from tools to timers."""
+
+from __future__ import annotations
+
+import inspect
+import logging
+import re
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
+from uuid import uuid4
+
+from fastmcp.server.providers import LocalProvider
+from pydantic import BaseModel, TypeAdapter
+from pydantic_core import to_json
+
+from .definitions import DEFAULT_RETENTION, PUBLIC_TYPES, Definition
+from .events import Addressed, FeedEvent
+from .feeds import NamedEvent
+from .messages import MESSAGE_EVENT
+from .models import Topic
+from .sqlite import (
+    SQLStore,
+    _append,
+    _definitions,
+    _delete,
+    _delete_event,
+    _lookup,
+    _refusal,
+    _save,
+    _valid_number,
+)
+from .sqlite import Transaction as Connection
+from .storage import StoredEvent
+
+if TYPE_CHECKING:
+    from .broker import Broker
+
+logger = logging.getLogger(__name__)
+Record = TypeVar("Record", bound=BaseModel)
+Handler = TypeVar("Handler", bound=Callable[["Transaction", str], None])
+DeleteHandler = TypeVar("DeleteHandler", bound=Callable[["Transaction", str], None])
+EventDeleteHandler = TypeVar(
+    "EventDeleteHandler", bound=Callable[["Transaction", str, str], bool]
+)
+
+RETRY = timedelta(minutes=1)
+# An escaped NUL in JSON, as opposed to an escaped backslash before u0000.
+_NUL = re.compile(r"(?<!\\)(?:\\\\)*\\u0000")
+_open: ContextVar[bool] = ContextVar("croncierge_transaction", default=False)
+
+
+@dataclass(frozen=True)
+class Page(Generic[Record]):
+    """Saved records, the last saved first."""
+
+    records: list[Record]
+    newest: str
+    older: str | None
+
+
+class Transaction:
+    """Everything done here is saved together, or not at all if an error is raised."""
+
+    def __init__(
+        self, amenity: Amenity, db: Connection, now: datetime, *, write: bool
+    ) -> None:
+        self.now = now
+        self._amenity = amenity
+        self._db = db
+        self._write = write
+
+    def _writable(self) -> Connection:
+        if not self._write:
+            raise RuntimeError("This transaction only reads. Leave out write=False.")
+        return self._db
+
+    def get(self, model: type[Record], key: str) -> Record | None:
+        """Read one saved record. None if it's absent or has expired."""
+        row = self._db.execute(
+            """SELECT body FROM amenity_records WHERE amenity=? AND kind=? AND key=?
+            AND (expires IS NULL OR expires>?)""",
+            (self._amenity.name, model.__name__, key, self.now.timestamp()),
+        ).fetchone()
+        return _load(model, row[0]) if row else None
+
+    def _select(
+        self, model: type[BaseModel], fields: dict[str, Any]
+    ) -> tuple[str, tuple[Any, ...]]:
+        """Match current records of one class by the values of their fields."""
+        if unknown := fields.keys() - model.model_fields.keys():
+            raise ValueError(f"{model.__name__} has no field {min(unknown)!r}.")
+        matches = f" AND {self._amenity._store._field_equals}" * len(fields)
+        values = [
+            v for k, value in fields.items() for v in (k, to_json(value).decode())
+        ]
+        return (
+            f"""FROM amenity_records WHERE amenity=? AND kind=?
+            AND (expires IS NULL OR expires>?){matches}""",
+            (self._amenity.name, model.__name__, self.now.timestamp(), *values),
+        )
+
+    def find(self, model: type[Record], **fields: Any) -> list[Record]:
+        """Read every saved record whose fields equal these values, oldest first."""
+        where, params = self._select(model, fields)
+        rows = self._db.execute(f"SELECT body {where} ORDER BY created", params)
+        return [_load(model, body) for (body,) in rows.fetchall()]
+
+    def count(self, model: type[BaseModel], **fields: Any) -> int:
+        """Count the records that find would return, without loading them."""
+        where, params = self._select(model, fields)
+        return self._db.execute(f"SELECT COUNT(*) {where}", params).fetchone()[0]
+
+    def recent(
+        self,
+        model: type[Record],
+        *,
+        limit: int = 50,
+        before: str | None = None,
+        after: str | None = None,
+        **fields: Any,
+    ) -> Page[Record]:
+        """Read one page of records, the last saved first. Saving a record again moves it
+        to the top. Pass a page's older as before to go back, or its newest as after to
+        see only what was saved since."""
+        where, params = self._select(model, fields)
+        start, end = _position(after), _position(before)
+        if start is not None:
+            where, params = f"{where} AND seq>?", (*params, start)
+        if end is not None:
+            where, params = f"{where} AND seq<?", (*params, end)
+        rows = self._db.execute(
+            f"SELECT seq,body {where} ORDER BY seq DESC LIMIT ?", (*params, limit + 1)
+        ).fetchall()
+        return Page(
+            records=[_load(model, body) for _, body in rows[:limit]],
+            newest=str(rows[0][0] if rows else start or 0),
+            older=str(rows[limit - 1][0]) if len(rows) > limit else None,
+        )
+
+    def put(
+        self, key: str, record: BaseModel, *, keep: timedelta | None = None
+    ) -> None:
+        """Save a record under its class and this key, replacing any earlier one. It
+        stays until deleted, or for as long as keep."""
+        db = self._writable()
+        body = record.model_dump_json(by_alias=False)
+        if _NUL.search(body):
+            raise ValueError("Remove the NUL character. PostgreSQL can't search it.")
+        kind = type(record).__name__
+        saved = db.execute(
+            """SELECT created FROM amenity_records
+            WHERE amenity=? AND kind=? AND key=?""",
+            (self._amenity.name, kind, key),
+        ).fetchone()
+        # A new row gets the next position, which is what recent sorts by.
+        self.delete(type(record), key)
+        db.execute(
+            """INSERT INTO amenity_records(amenity,kind,key,body,expires,created)
+            VALUES(?,?,?,?,?,?)""",
+            (
+                self._amenity.name,
+                kind,
+                key,
+                body,
+                (self.now + keep).timestamp() if keep is not None else None,
+                saved[0] if saved else None,
+            ),
+        )
+        if not saved:
+            db.execute(
+                """UPDATE amenity_records SET created=seq
+                WHERE amenity=? AND kind=? AND key=?""",
+                (self._amenity.name, kind, key),
+            )
+
+    def delete(self, model: type[BaseModel], key: str) -> bool:
+        """Delete one saved record. False if absent."""
+        result = self._writable().execute(
+            "DELETE FROM amenity_records WHERE amenity=? AND kind=? AND key=?",
+            (self._amenity.name, model.__name__, key),
+        )
+        return result.rowcount == 1
+
+    def feeds(self) -> list[str]:
+        """Name every feed that this amenity can send to."""
+        return [f.name for f in _definitions(self._db) if self._amenity._accepts(f)]
+
+    def retention(self, feed: str) -> timedelta | None:
+        """How long a feed keeps events. None if it keeps them until deletion."""
+        return _lookup(self._db, feed).lifetime
+
+    def event(self, event_id: str) -> StoredEvent | None:
+        """Read one event from any feed's history. None if it's absent or has expired."""
+        row = self._db.execute(
+            """SELECT body FROM entries WHERE event_id=?
+            AND (expires IS NULL OR expires>?)""",
+            (event_id, self.now.timestamp()),
+        ).fetchone()
+        return StoredEvent.model_validate_json(row[0]) if row else None
+
+    def emit(
+        self, feed: str, event: BaseModel, *, event_id: str | None = None
+    ) -> StoredEvent:
+        """Send an event through a feed. The first event to a new name creates it. Choose
+        a unique event_id when the event or a record has to contain it."""
+        db, amenity = self._writable(), self._amenity
+        name = amenity._names.get(type(event))
+        if name is None:
+            raise ValueError(
+                f"Declare {type(event).__name__} with @{amenity.name}.event first."
+            )
+        if not db.execute(
+            "SELECT 1 FROM feeds WHERE name=? OR catalog=? LIMIT 1", (feed, feed)
+        ).fetchone():
+            definition = Definition(
+                name=feed,
+                type=amenity._feed_type,
+                config={},
+                retention=amenity.retention,
+            )
+            _save(db, definition, new=True)
+        definition = _lookup(db, feed)
+        allowed = amenity._accepts(definition)
+        if not allowed and name != MESSAGE_EVENT:
+            raise ValueError(
+                f"{feed!r} is already a feed of type {definition.type}. "
+                f"Choose another name for {amenity.name}."
+            )
+        if not allowed or definition.paused or definition.completed_at:
+            raise ValueError(_refusal(definition, allowed))
+        item = StoredEvent(
+            event_id=event_id or uuid4().hex,
+            timestamp=self.now,
+            data=FeedEvent.wrap(feed, NamedEvent(name, event)),
+        )
+        if not _append(db, item):
+            raise ValueError(f"An event with the ID {item.event_id!r} already exists.")
+        return item
+
+    def delete_event(self, feed: str, event_id: str) -> bool:
+        """Remove an event from a feed's history. False if absent. Copies in other feeds
+        stay, and agents may have received it."""
+        if not self._amenity._accepts(_lookup(self._db, feed)):
+            raise ValueError(f"{feed!r} isn't a feed of {self._amenity.name}.")
+        result = self._writable().execute(
+            "DELETE FROM entries WHERE feed=? AND event_id=?", (feed, event_id)
+        )
+        return result.rowcount == 1
+
+    def set_timer(
+        self, handler: Callable[[Transaction, str], None], key: str, at: datetime
+    ) -> None:
+        """Call a timer handler with this key at a time. Setting it again moves it."""
+        if at.tzinfo is None:
+            raise ValueError(
+                "Set a timer with a timezone, such as tx.now plus a delay."
+            )
+        name = self._amenity._timer_name(handler)
+        self._writable().execute(
+            """INSERT INTO amenity_timers(amenity,handler,key,due) VALUES(?,?,?,?)
+            ON CONFLICT(amenity,handler,key) DO UPDATE SET due=excluded.due""",
+            (self._amenity.name, name, key, at.timestamp()),
+        )
+
+    def cancel_timer(
+        self, handler: Callable[[Transaction, str], None], key: str
+    ) -> bool:
+        """Cancel a timer. False if it isn't set."""
+        result = self._writable().execute(
+            "DELETE FROM amenity_timers WHERE amenity=? AND handler=? AND key=?",
+            (self._amenity.name, self._amenity._timer_name(handler), key),
+        )
+        return result.rowcount == 1
+
+
+class Amenity(LocalProvider):
+    """A service Croncierge offers to agents, such as a task board.
+
+    Define its tools as on any FastMCP server, then add the events it sends, the data
+    it saves and the timers it needs. Its name is also the type of its feeds.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        instructions: str = "",
+        retention: str = DEFAULT_RETENTION,
+    ) -> None:
+        """
+        Args:
+            name: Identifies saved data and feeds. Changing it leaves both behind.
+            instructions: Tells agents when to use this, in the server's instructions.
+            retention: How long new feeds keep events, such as 24h or 30d.
+        """
+        super().__init__()
+        self.name = TypeAdapter(Topic).validate_python(name)
+        self.instructions = instructions
+        # Reject a bad retention period here, before an agent sends an event.
+        Definition(name="check", type=name, config={}, retention=retention)
+        self.retention = retention
+        self._feed_type = getattr(type(self), "_feed_type", self.name)
+        self.events: dict[str, type[BaseModel]] = {}
+        self._names: dict[type[BaseModel], str] = {}
+        self._timers: dict[str, Callable[[Transaction, str], None]] = {}
+        self._deleted: Callable[[Transaction, str], None] | None = None
+        self._event_deleted: Callable[[Transaction, str, str], bool] | None = None
+        self._broker: Broker | None = None
+
+    def event(self, name: str) -> Callable[[type[Record]], type[Record]]:
+        """Declare an event type from a Pydantic model. Agents see the model's docstring,
+        its fields, and the parameters of an optional for_subscription method, which
+        filter it. Subclass Addressed for events with a sender and recipients."""
+        TypeAdapter(Topic).validate_python(name)
+
+        def register(model: type[Record]) -> type[Record]:
+            if self._broker is not None:
+                raise RuntimeError("Declare events before adding this to a server.")
+            if name in self.events or model in self._names:
+                raise ValueError(f"Declare {name!r} once, with its own model.")
+            self.events[name] = model
+            self._names[model] = name
+            return model
+
+        return register
+
+    def timer(self, handler: Handler) -> Handler:
+        """Declare a function to call when a timer is due. Its name identifies saved
+        timers. If it raises, its changes are undone and it runs again in a minute."""
+        self._timers[_plain(handler)] = handler
+        return handler
+
+    def on_delete(self, handler: DeleteHandler) -> DeleteHandler:
+        """Declare a function to call with a feed's name when someone deletes it. Use it
+        to delete the records and timers that belong to the feed."""
+        _plain(handler)
+        self._deleted = handler
+        return handler
+
+    def on_delete_event(self, handler: EventDeleteHandler) -> EventDeleteHandler:
+        """Declare a function to call with a feed's name and an event ID when someone
+        deletes that event. Return whether it deleted anything."""
+        _plain(handler)
+        self._event_deleted = handler
+        return handler
+
+    def _accepts(self, feed: Definition) -> bool:
+        """Its own feeds, and for messages, every feed that takes them."""
+        if MESSAGE_EVENT in self.events and self._broker is not None:
+            return self._broker.can_publish(feed)
+        return feed.type == self._feed_type
+
+    @property
+    def _store(self) -> SQLStore:
+        if self._broker is None:
+            raise RuntimeError(f"Add {self.name!r} to a Croncierge server first.")
+        assert isinstance(self._broker.store, SQLStore)
+        return self._broker.store
+
+    @contextmanager
+    def transaction(self, *, write: bool = True) -> Generator[Transaction, None, None]:
+        """Read and change this amenity's data. Writers take turns, so what you read
+        can't change before you save. Use it in a plain def, without waiting for
+        anything else inside. Pass write=False to only read."""
+        store = self._store
+        if _open.get():
+            raise RuntimeError("Use the transaction that is already open.")
+        token = _open.set(True)
+        try:
+            with store._transaction(write=write) as db:
+                yield Transaction(self, db, datetime.now(UTC), write=write)
+        finally:
+            _open.reset(token)
+        if write and self._broker is not None:
+            self._broker.committed()
+
+    def _timer_name(self, handler: Callable[[Transaction, str], None]) -> str:
+        name = _plain(handler)
+        if self._timers.get(name) is not handler:
+            raise ValueError(f"Declare {name} with @{self.name}.timer first.")
+        return name
+
+    def _attach(self, broker: Broker) -> None:
+        if not isinstance(broker.store, SQLStore):
+            raise TypeError("Amenities require SQLiteStore or PostgresStore.")
+        if self._broker is not None and not self._broker.stopped:
+            raise ValueError(f"{self.name!r} is attached to another server.")
+        if (
+            self.name in broker.models
+            or self.name in PUBLIC_TYPES
+            or self.name in broker.amenities
+            or self.name == "installed"
+        ):
+            raise ValueError(f"Duplicate or reserved amenity name: {self.name}")
+        if taken := self.events.keys() & broker.events.names:
+            raise ValueError(f"Another event is already named {min(taken)!r}.")
+        for name, model in self.events.items():
+            broker.events.event(name)(model)
+            if issubclass(model, Addressed):
+                broker.events.addressed.add(name)
+        self._broker = broker
+        broker.amenities[self.name] = self
+
+    def _delete_feed(self, name: str, expected_id: str | None) -> bool:
+        """Delete a feed along with whatever the amenity keeps for it."""
+        with self.transaction() as tx:
+            deleted = _delete(tx._db, name, expected_id)
+            if deleted and self._deleted:
+                self._deleted(tx, name)
+        return deleted
+
+    def _delete_from(self, name: str, event_id: str, expected_id: str | None) -> bool:
+        """Delete one event along with whatever the amenity keeps for it."""
+        with self.transaction() as tx:
+            deleted = _delete_event(tx._db, name, event_id, expected_id)
+            if self._event_deleted:
+                deleted |= self._event_deleted(tx, name, event_id)
+        return deleted
+
+
+def _load(model: type[Record], body: str) -> Record:
+    return model.model_validate_json(body, by_alias=False, by_name=True)
+
+
+def _position(cursor: str | None) -> int | None:
+    if cursor is None:
+        return None
+    if not _valid_number(cursor):
+        raise ValueError("Use a cursor returned with an earlier page.")
+    return int(cursor)
+
+
+def _plain(handler: Callable[..., Any]) -> str:
+    """Return the handler's name. A transaction can't stay open across an await."""
+    if not inspect.isfunction(handler) or inspect.iscoroutinefunction(handler):
+        raise TypeError("Use a plain def as a handler.")
+    return handler.__name__
+
+
+def run_timers(store: SQLStore, amenities: dict[str, Amenity]) -> datetime | None:
+    """Call the handlers that are due. Return when the next one is.
+
+    Skip timers of an amenity that is turned off. They run once it's back on.
+    """
+    if not amenities:
+        return None
+    names = tuple(amenities)
+    on = f"amenity IN ({','.join('?' * len(names))})"
+    now = datetime.now(UTC).timestamp()
+    with store._transaction() as db:
+        due = db.execute(
+            f"""SELECT amenity,handler,key FROM amenity_timers WHERE {on} AND due<=?
+            ORDER BY due,amenity,handler,key LIMIT 128""",
+            (*names, now),
+        ).fetchall()
+    for name, handler, key in due:
+        _run_timer(store, amenities[name], handler, key, now)
+    with store._transaction() as db:
+        (following,) = db.execute(
+            f"SELECT MIN(due) FROM amenity_timers WHERE {on}", names
+        ).fetchone()
+    return datetime.fromtimestamp(following, UTC) if following is not None else None
+
+
+def _run_timer(
+    store: SQLStore, amenity: Amenity, name: str, key: str, now: float
+) -> None:
+    # A tool can move or cancel the timer after it was selected.
+    current = "amenity=? AND handler=? AND key=? AND due<=?"
+    timer = amenity.name, name, key, now
+    try:
+        with amenity.transaction() as tx:
+            if not tx._db.execute(
+                f"DELETE FROM amenity_timers WHERE {current}", timer
+            ).rowcount:
+                return
+            amenity._timers[name](tx, key)
+    except Exception:
+        logger.exception("Timer %s.%s failed. Retrying.", amenity.name, name)
+        with store._transaction(write=True) as db:
+            db.execute(
+                f"UPDATE amenity_timers SET due=? WHERE {current}",
+                (now + RETRY.total_seconds(), *timer),
+            )

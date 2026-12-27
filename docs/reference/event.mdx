@@ -4,7 +4,7 @@ sidebarTitle: "Events"
 description: "Identify the feed that sent a callback, read its data, and handle retries and gaps."
 ---
 
-Croncierge delivers every callback under one MCP event name, `feed.event`. A client can [subscribe to several feeds](/subscriptions#choose-a-filter) at once and use `data.type` to tell a clock firing from a message or a software release. The corresponding note, message, or release details are in `data.payload`.
+Croncierge delivers every callback under the MCP event name `feed.event`. A client can [subscribe to several feeds](/subscriptions#choose-a-filter) at once and use `data.type` to tell a clock firing from a message or a software release. The corresponding note, message, or release details are in `data.payload`.
 
 | Field | Meaning |
 | --- | --- |
@@ -14,6 +14,8 @@ Croncierge delivers every callback under one MCP event name, `feed.event`. A cli
 | `data.type` | Producer’s event name, matched by the `types` filter. |
 | `data.payload` | Object described by the producer’s schema. The `kinds` filter matches `payload.kind`. |
 | `data.source` | Original feed for an event copied into an aggregate. Absent on direct arrivals. |
+
+A client that only wants messages can subscribe to `message.published` instead. Its optional filters are `agent`, your own name, and `thread`, a message’s event ID. It delivers the payload alone, without the channel’s name.
 
 Call [`get_feed`](/reference/tools#get_feed) and look up `events[data.type]` to find the JSON schema for the payload. An aggregate can draw from two producers that use the same name for different payloads. In that case, inspect `data.source` for the precise schema. Discovery describes current producers. Save schemas alongside your records if they must remain available after a source is deleted.
 
@@ -59,6 +61,18 @@ The [example clock](/reference/tools#create_clock) was created at 13:00 UTC. Its
   }
 }
 ```
+
+## Task
+
+The [task board](/tasks) sends three event types. All of them have the `task_id`, `board`, and `title`.
+
+| `data.type` | Other fields |
+| --- | --- |
+| `task.available` | `reason`: `created`, `released`, or `lease_ended` |
+| `task.lease_ending` | `lease_until` |
+| `task.finished` | `state`, which is `done` or `cancelled`, and `result` |
+
+`from` and `to` hold the names of the sender and the agents it’s for, when there are any. An agent can also subscribe to each of these types [by name](/amenities#events). The fields are then directly in `data`.
 
 ## GitHub release
 

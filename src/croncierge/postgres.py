@@ -32,7 +32,10 @@ _SCHEMA_POSTGRES = """
         SELECT pg_notify('croncierge_events', '');
         UPDATE broker SET seq=seq+1 WHERE id=1 RETURNING seq;
     $$;
-""" + _SCHEMA.format(sequence="BIGINT PRIMARY KEY DEFAULT croncierge_next_seq()")
+""" + _SCHEMA.format(
+    sequence="BIGINT PRIMARY KEY DEFAULT croncierge_next_seq()",
+    record_sequence="BIGSERIAL PRIMARY KEY",
+)
 
 
 def _driver():
@@ -62,6 +65,8 @@ class _Transaction:
 class PostgresStore(SQLStore):
     """One shared agenda. Workers open it with existing=True and never run DDL."""
 
+    # json keeps the exact text that Pydantic wrote.
+    _field_equals = "COALESCE((body::json->CAST(? AS TEXT))::text,'null')=?"
     _head_query = "SELECT seq FROM broker WHERE id=1"
 
     def __init__(self, dsn: str, *, existing: bool = False):

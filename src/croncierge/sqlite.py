@@ -6,7 +6,7 @@ import json
 import logging
 import sqlite3
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sized
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, closing
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -24,19 +24,12 @@ from .feeds import _FORWARDED, FeedCheck, NamedEvent
 from .messages import MESSAGE_EVENT
 from .models import Context, Schedule, Topic
 from .storage import (
-    AgentSummary,
-    Board,
-    ChannelSummary,
     History,
-    Post,
     StoredEvent,
-    Thread,
-    ThreadPage,
 )
 from .store import SQLiteFile
 
 logger = logging.getLogger(__name__)
-PREVIEW = 1000
 
 
 class Transaction(Protocol):
@@ -199,118 +192,41 @@ def _append(db: Transaction, item: StoredEvent, *, forwarded: bool = False) -> b
     return True
 
 
-def _locate(db: Transaction, event_id: str, now: datetime) -> tuple[str, str]:
-    """Find a message's channel and thread. A message starts a thread by itself."""
-    row = db.execute(
-        """SELECT body,thread FROM entries LEFT JOIN posts USING(event_id)
-        WHERE event_id=? AND (expires IS NULL OR expires>?)""",
-        (event_id, now.timestamp()),
-    ).fetchone()
-    if row is None:
-        raise ValueError("Message not found. It may have expired or been deleted.")
-    data = StoredEvent.model_validate_json(row[0]).data
-    if data.type != MESSAGE_EVENT:
-        raise ValueError(
-            f"{data.type} events have no thread. Post to a channel to discuss one."
-        )
-    if data.source is not None:
-        raise ValueError(
-            f"This is a copy kept by {data.feed!r}. Use the original message"
-            + (f", or its thread {t!r}." if (t := data.payload.get("thread")) else ".")
-        )
-    return data.feed, row[1] or event_id
-
-
-def _participants(db: Transaction, thread: str) -> list[str]:
-    """Everyone who has posted in a thread or been addressed there, in order."""
-    names: dict[str, None] = {}
-    for (body,) in db.execute(
-        """SELECT body FROM entries LEFT JOIN posts USING(event_id)
-        WHERE thread=? OR event_id=? ORDER BY seq""",
-        (thread, thread),
-    ).fetchall():
-        message = Published.model_validate(
-            StoredEvent.model_validate_json(body).data.payload
-        )
-        if message.from_:
-            names[message.from_] = None
-        names.update(dict.fromkeys(message.to or ()))
-    return list(names)
-
-
-def _channels(db: Transaction) -> list[str]:
-    names = []
+def _definitions(db: Transaction) -> list[Definition]:
+    feeds = []
     for name, identity, body in db.execute(
         "SELECT name,id,body FROM feeds WHERE state!='invalid' ORDER BY name"
     ).fetchall():
         try:
-            if _parse(name, identity, body).type == "channel":
-                names.append(name)
+            feeds.append(_parse(name, identity, body))
         except ValueError:
             logger.error("Ignoring unreadable feed %s", name)
-    return names
+    return feeds
 
 
-def _marks(values: Sized) -> str:
-    """Bind parameters for IN. NULL keeps an empty list valid and matches nothing."""
-    return ",".join("?" * len(values)) or "NULL"
+def _delete(db: Transaction, name: str, expected_id: str | None) -> bool:
+    return (
+        db.execute(
+            "DELETE FROM feeds WHERE name=? AND (CAST(? AS TEXT) IS NULL OR id=?)",
+            (name, expected_id, expected_id),
+        ).rowcount
+        == 1
+    )
 
 
-def _batches(values: Iterable[int]) -> Iterator[tuple[int, ...]]:
-    items = tuple(values)
-    for start in range(0, len(items), 500):
-        yield items[start : start + 500]
-
-
-def _bodies(db: Transaction, seqs: Iterable[int]) -> dict[int, StoredEvent]:
-    return {
-        seq: StoredEvent.model_validate_json(body)
-        for batch in _batches(seqs)
-        for seq, body in db.execute(
-            f"SELECT seq,body FROM entries WHERE seq IN ({_marks(batch)})", batch
-        ).fetchall()
-    }
-
-
-def _shown(seqs: list[int], replies: int) -> set[int]:
-    """The first message, the latest replies and the latest activity."""
-    return {seqs[0], seqs[-1], *seqs[max(len(seqs) - replies, 0) :]}
-
-
-def _matching(
-    db: Transaction,
-    threads: dict[str, list[int]],
-    agent: str | None,
-    text: str | None,
-) -> set[str]:
-    """Threads that involve an agent and contain some text, ignoring case."""
-    roots = {seq: root for root, seqs in threads.items() for seq in seqs}
-    involved, worded = set(), set()
-    wanted = text.casefold() if text is not None else ""
-    for batch in _batches(roots):
-        for seq, event in _bodies(db, batch).items():
-            post = _post(event)
-            if agent is None or agent == post.from_ or agent in (post.to or ()):
-                involved.add(roots[seq])
-            if wanted in post.message.casefold():
-                worded.add(roots[seq])
-    return involved & worded
-
-
-def _post(event: StoredEvent, *, short: bool = False) -> Post:
-    """Lists show the start of a long message, to spare the reader's context."""
-    message = Published.model_validate(event.data.payload)
-    text, context = message.message, message.context or None
-    cut = short and (len(text) > PREVIEW or context is not None)
-    return Post(
-        message_id=event.event_id,
-        from_=message.from_,
-        to=message.to,
-        in_reply_to=message.in_reply_to,
-        posted_at=event.timestamp,
-        message=text[:PREVIEW] if short else text,
-        context=None if short else context,
-        shortened=cut,
+def _delete_event(
+    db: Transaction, name: str, event_id: str, expected_id: str | None = None
+) -> bool:
+    feed = _lookup(db, name, expected_id)
+    if not feed.inbox and feed.type != "channel":
+        raise ValueError(
+            "Only an inbox or a channel supports deleting individual events."
+        )
+    return (
+        db.execute(
+            "DELETE FROM entries WHERE feed=? AND event_id=?", (name, event_id)
+        ).rowcount
+        == 1
     )
 
 
@@ -403,11 +319,16 @@ _SCHEMA = """
             seq {sequence}, feed TEXT NOT NULL REFERENCES feeds(name) ON DELETE CASCADE,
             event_id TEXT UNIQUE NOT NULL, expires DOUBLE PRECISION, body TEXT NOT NULL, forwarded INTEGER NOT NULL
         );
-        CREATE TABLE IF NOT EXISTS posts (
-            event_id TEXT PRIMARY KEY REFERENCES entries(event_id) ON DELETE CASCADE,
-            thread TEXT NOT NULL, sender TEXT
+        CREATE TABLE IF NOT EXISTS amenity_records (
+            seq {record_sequence}, amenity TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
+            body TEXT NOT NULL, expires DOUBLE PRECISION, created BIGINT, UNIQUE(amenity,kind,key)
         );
-        CREATE INDEX IF NOT EXISTS post_thread ON posts(thread);
+        CREATE INDEX IF NOT EXISTS record_expiry ON amenity_records(expires) WHERE expires IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS amenity_timers (
+            amenity TEXT NOT NULL, handler TEXT NOT NULL, key TEXT NOT NULL,
+            due DOUBLE PRECISION NOT NULL, PRIMARY KEY(amenity,handler,key)
+        );
+        CREATE INDEX IF NOT EXISTS timer_due ON amenity_timers(due);
         CREATE INDEX IF NOT EXISTS feed_history ON entries(feed,seq);
         CREATE INDEX IF NOT EXISTS feed_expiry ON entries(expires) WHERE expires IS NOT NULL;
     """
@@ -418,6 +339,8 @@ class SQLStore(ABC):
 
     epoch: str
     _head_query: str
+    # Compares one top-level field of a record's JSON body with a JSON value.
+    _field_equals: str
 
     @abstractmethod
     def _transaction(
@@ -554,26 +477,12 @@ class SQLStore(ABC):
             return _lookup(db, name, expected_id)
 
     def list_feeds(self) -> list[Definition]:
-        feeds = []
         with self._transaction() as db:
-            for name, identity, body in db.execute(
-                "SELECT name,id,body FROM feeds WHERE state!='invalid' ORDER BY name"
-            ):
-                try:
-                    feeds.append(_parse(name, identity, body))
-                except ValueError:
-                    logger.error("Ignoring unreadable feed %s", name)
-        return feeds
+            return _definitions(db)
 
     def delete(self, name: str, *, expected_id: str | None = None) -> bool:
         with self._transaction(write=True) as db:
-            return (
-                db.execute(
-                    "DELETE FROM feeds WHERE name=? AND (CAST(? AS TEXT) IS NULL OR id=?)",
-                    (name, expected_id, expected_id),
-                ).rowcount
-                == 1
-            )
+            return _delete(db, name, expected_id)
 
     def tick(self, now: datetime) -> tuple[int, datetime | None]:
         """Commit the event and the next deadline in the same transaction.
@@ -581,6 +490,9 @@ class SQLStore(ABC):
         count = 0
         with self._transaction(write=True) as db:
             db.execute("DELETE FROM entries WHERE expires<=?", (now.timestamp(),))
+            db.execute(
+                "DELETE FROM amenity_records WHERE expires<=?", (now.timestamp(),)
+            )
             db.execute("""DELETE FROM feeds WHERE state='complete' AND ttl IS NOT NULL
                 AND NOT EXISTS(SELECT 1 FROM declared_clocks WHERE name=feeds.name)
                 AND NOT EXISTS(SELECT 1 FROM entries WHERE feed=feeds.name)""")
@@ -623,80 +535,44 @@ class SQLStore(ABC):
             (deadline,) = db.execute("""SELECT MIN(due) FROM (
                 SELECT MIN(deadline) AS due FROM feeds WHERE deadline IS NOT NULL
                 UNION ALL SELECT MIN(expires) FROM entries WHERE expires IS NOT NULL
+                UNION ALL SELECT MIN(expires) FROM amenity_records WHERE expires IS NOT NULL
             ) AS deadlines""").fetchone()
         return count, datetime.fromtimestamp(
             deadline, UTC
         ) if deadline is not None else None
 
-    def ensure(self, definition: Definition) -> bool:
-        with self._transaction(write=True) as db:
-            if db.execute(
-                "SELECT 1 FROM feeds WHERE name=? OR catalog=? LIMIT 1",
-                (definition.name, definition.name),
-            ).fetchone():
-                return False
-            _save(db, definition, new=True)
-        return True
-
     def publish(
         self,
-        name: str | None,
+        name: str,
         message: str,
         *,
         context: Context | None = None,
         from_: str | None = None,
         to: list[str] | None = None,
-        in_reply_to: str | None = None,
         now: datetime,
         event_id: str | None = None,
         expected_id: str | None = None,
         can_publish: Callable[[Definition], bool] | None = None,
     ) -> StoredEvent:
-        event_id = thread = event_id or uuid4().hex
+        event_id = event_id or uuid4().hex
+        payload = Published(
+            from_=from_,
+            to=to,
+            thread=event_id,
+            message=message,
+            context=context or {},
+        )
+        event = StoredEvent(
+            event_id=event_id,
+            timestamp=now,
+            data=FeedEvent.wrap(name, NamedEvent(MESSAGE_EVENT, payload)),
+        )
         with self._transaction(write=True) as db:
-            if in_reply_to is not None:
-                channel, thread = _locate(db, in_reply_to, now)
-                if name not in (None, channel):
-                    raise ValueError(f"That message is in {channel!r}. Reply there.")
-                name = channel
-                if to is None:
-                    to = [n for n in _participants(db, thread) if n != from_]
-            if name is None:
-                raise ValueError("Name a channel, or a message to reply to.")
-            payload = Published(
-                from_=from_,
-                to=to,
-                in_reply_to=in_reply_to,
-                thread=thread,
-                message=message,
-                context=context or {},
-            )
-            event = StoredEvent(
-                event_id=event_id,
-                timestamp=now,
-                data=FeedEvent.wrap(name, NamedEvent(MESSAGE_EVENT, payload)),
-            )
             feed = _lookup(db, name, expected_id)
             allowed = can_publish(feed) if can_publish is not None else feed.publishable
             if not allowed or feed.paused or feed.completed_at:
                 raise ValueError(_refusal(feed, allowed))
-            if _append(db, event):
-                # A message saved before threads existed joins one when answered.
-                for key in {thread, event_id}:
-                    db.execute(
-                        "INSERT INTO posts(event_id,thread,sender) "
-                        "SELECT event_id,?,? FROM entries WHERE event_id=? "
-                        "ON CONFLICT DO NOTHING",
-                        (thread, from_ if key == event_id else None, key),
-                    )
-                if in_reply_to is not None:
-                    # Expire a thread as a whole, so no answer outlives its question.
-                    ttl = feed.lifetime
-                    db.execute(
-                        "UPDATE entries SET expires=? WHERE event_id IN "
-                        "(SELECT event_id FROM posts WHERE thread=?)",
-                        ((now + ttl).timestamp() if ttl else None, thread),
-                    )
+            _append(db, event)
         return event
 
     def schedule_polls(self, active: list[tuple[Definition, float]]) -> None:
@@ -917,154 +793,11 @@ class SQLStore(ABC):
             feed = _lookup(db, name, expected_id)
             return _page(db, feed, "", (), now=now, limit=limit, after=after)
 
-    def board(
-        self,
-        channel: str | None = None,
-        *,
-        now: datetime,
-        limit: int = 20,
-        replies: int = 3,
-        before: str | None = None,
-        since: str | None = None,
-        agent: str | None = None,
-        text: str | None = None,
-    ) -> Board:
-        start, end = self._board_position(since), self._board_position(before)
-        with self._transaction() as db:
-            if channel is None:
-                names = _channels(db)
-            else:
-                feed = _lookup(db, channel)
-                if feed.type != "channel":
-                    raise ValueError(
-                        f"Feed {channel!r} is of type {feed.type}. "
-                        "Read it with list_events."
-                    )
-                names = [channel]
-            # A message saved before threads existed is a thread of its own.
-            rows = db.execute(
-                f"""SELECT seq,feed,COALESCE(thread,event_id),sender FROM entries
-                LEFT JOIN posts USING(event_id) WHERE feed IN ({_marks(names)})
-                AND (expires IS NULL OR expires>?) ORDER BY seq""",
-                (*names, now.timestamp()),
-            ).fetchall()
-            threads: dict[str, list[int]] = {}
-            last_in: dict[str, int] = {}
-            last_by: dict[str, int] = {}
-            counts: dict[str, list[int]] = {name: [0, 0] for name in names}
-            homes: dict[str, str] = {}
-            for seq, name, root, author in rows:
-                counts[name][0] += root not in threads
-                counts[name][1] += 1
-                threads.setdefault(root, []).append(seq)
-                homes[root] = name
-                last_in[name] = seq
-                if author:
-                    last_by[author] = seq
-            found = [
-                (seqs[-1], root)
-                for root, seqs in threads.items()
-                if seqs[-1] > (start or 0) and (end is None or seqs[-1] < end)
-            ]
-            if agent is not None or text is not None:
-                matching = _matching(db, threads, agent, text)
-                found = [item for item in found if item[1] in matching]
-            found.sort(reverse=True)
-            page = found[:limit]
-            # Read bodies only for what is shown.
-            shown = {seq for _, root in page for seq in _shown(threads[root], replies)}
-            bodies = _bodies(db, shown | {*last_in.values(), *last_by.values()})
-        views = []
-        for latest, root in page:
-            seqs = threads[root]
-            first = bodies[seqs[0]]
-            opening = first if first.event_id == root else None
-            answers = seqs[1:] if opening else seqs
-            views.append(
-                Thread(
-                    thread=root,
-                    channel=homes[root],
-                    message=_post(opening, short=True) if opening else None,
-                    reply_count=len(answers),
-                    latest_replies=[
-                        _post(bodies[seq], short=True)
-                        for seq in answers[max(len(answers) - replies, 0) :]
-                    ],
-                    last_activity=bodies[latest].timestamp,
-                )
-            )
-        newest = max(start or 0, rows[-1][0] if rows else 0)
-        return Board(
-            threads=views,
-            newest=f"{self.epoch}:{newest}",
-            older=f"{self.epoch}:{page[-1][0]}" if len(found) > limit else None,
-            channels=[
-                ChannelSummary(
-                    channel=name,
-                    thread_count=counts[name][0],
-                    message_count=counts[name][1],
-                    last_activity=bodies[last_in[name]].timestamp
-                    if name in last_in
-                    else None,
-                )
-                for name in names
-            ],
-            agents=[
-                AgentSummary(agent=name, last_posted=bodies[seq].timestamp)
-                for name, seq in sorted(last_by.items())
-            ],
-        )
-
-    def _board_position(self, cursor: str | None) -> int | None:
-        if cursor is None:
-            return None
-        epoch, _, value = cursor.rpartition(":")
-        if epoch != self.epoch or not _valid_number(value):
-            raise ValueError("Use a cursor returned by read_board or read_channel.")
-        return int(value)
-
-    def thread(
-        self,
-        event_id: str,
-        *,
-        now: datetime,
-        limit: int = 50,
-        after: str | None = None,
-    ) -> ThreadPage:
-        with self._transaction() as db:
-            channel, thread = _locate(db, event_id, now)
-            page = _page(
-                db,
-                _lookup(db, channel),
-                "AND (event_id=? OR event_id IN "
-                "(SELECT event_id FROM posts WHERE thread=?))",
-                (thread, thread),
-                now=now,
-                limit=limit,
-                after=after,
-            )
-        return ThreadPage(
-            thread=thread,
-            channel=channel,
-            messages=[_post(event) for event in page.events],
-            next_cursor=page.next_cursor,
-        )
-
     def delete_event(
         self, name: str, event_id: str, *, expected_id: str | None = None
     ) -> bool:
         with self._transaction(write=True) as db:
-            feed = _lookup(db, name, expected_id)
-            if not feed.inbox and feed.type != "channel":
-                raise ValueError(
-                    "Only an inbox or a channel supports deleting individual events."
-                )
-            return (
-                db.execute(
-                    "DELETE FROM entries WHERE feed=? AND event_id=?", (name, event_id)
-                ).rowcount
-                == 1
-            )
+            return _delete_event(db, name, event_id, expected_id)
 
     def head(self) -> str:
         with self._transaction() as db:
@@ -1117,11 +850,15 @@ class SQLStore(ABC):
 class SQLiteStore(SQLiteFile, SQLStore):
     """A single running server with concurrent transactional readers and writers."""
 
+    _field_equals = "json_extract(body,'$.'||?) IS json_extract(?,'$')"
     _head_query = "SELECT seq FROM sqlite_sequence WHERE name='entries'"
     _schema = """
         CREATE TABLE IF NOT EXISTS broker (id INTEGER PRIMARY KEY CHECK(id=1), epoch TEXT NOT NULL);
         INSERT OR IGNORE INTO broker VALUES(1, lower(hex(randomblob(12))));
-    """ + _SCHEMA.format(sequence="INTEGER PRIMARY KEY AUTOINCREMENT")
+    """ + _SCHEMA.format(
+        sequence="INTEGER PRIMARY KEY AUTOINCREMENT",
+        record_sequence="INTEGER PRIMARY KEY AUTOINCREMENT",
+    )
 
     def __init__(self, path: str | Path, *, existing: bool = False):
         if existing:

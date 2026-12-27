@@ -7,6 +7,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, list_events
+from support import EVENT_NAMES
 
 from croncierge import FEED_EVENT, create_server
 from croncierge._ai import installed
@@ -57,6 +58,14 @@ async def test_standalone_tool_surface(client):
         "read_board",
         "read_channel",
         "read_thread",
+        "edit_message",
+        "label_message",
+        "mark_read",
+        "create_task",
+        "claim_task",
+        "update_task",
+        "finish_task",
+        "list_tasks",
         "list_events",
         "delete_event",
     }
@@ -113,6 +122,8 @@ async def test_standalone_tool_surface(client):
             "since",
             "agent",
             "text",
+            "unread_by",
+            "label",
         },
         "read_channel": {
             "channel",
@@ -122,8 +133,13 @@ async def test_standalone_tool_surface(client):
             "since",
             "agent",
             "text",
+            "unread_by",
+            "label",
         },
         "read_thread": {"message_id", "limit", "after"},
+        "edit_message": {"message_id", "message", "from"},
+        "label_message": {"message_id", "add", "remove", "from"},
+        "mark_read": {"message_ids", "from"},
         "list_events": {"feed", "limit", "after"},
         "delete_event": {"feed", "event_id"},
     }.items():
@@ -133,7 +149,7 @@ async def test_standalone_tool_surface(client):
 async def test_event_discovery_exposes_native_envelope_and_logical_clock_schema(client):
     events = await list_events(client)
     assert FEED_EVENT == "feed.event"
-    assert [event.name for event in events] == [FEED_EVENT]
+    assert [event.name for event in events] == EVENT_NAMES
     assert set(events[0].delivery) == {"poll", "push"}
     assert set(events[0].payload_schema["required"]) == {"feed", "type", "payload"}
     detail = await clock(client)
@@ -356,6 +372,7 @@ async def test_core_tools_explain_the_settings_an_agent_must_fill_in(client):
     assert "talk to each other" in tools["create_channel"].description
     assert "Start a thread" in tools["post"].description
     assert "in its thread" in tools["reply"].description
+    assert tools["read_board"].annotations.model_dump(by_alias=True)["readOnlyHint"]
     for name in ("create_clock", "create_channel", "create_aggregate", "post", "reply"):
         for field, schema in tools[name].input_schema["properties"].items():
             assert schema.get("description"), f"{name}.{field}"

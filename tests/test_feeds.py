@@ -16,7 +16,7 @@ from fastmcp_events import (
     subscribe_events,
 )
 from pydantic import BaseModel
-from support import next_push
+from support import EVENT_NAMES, next_push
 
 from croncierge import (
     FEED_EVENT,
@@ -281,7 +281,7 @@ async def test_custom_feed_declares_payload_schema_and_delivers_by_type(tmp_path
         asyncio.TaskGroup() as tasks,
     ):
         assert await upstream.requests.get() is None
-        assert [event.name for event in await list_events(host)] == [FEED_EVENT]
+        assert [event.name for event in await list_events(host)] == EVENT_NAMES
         result = (
             await host.call_tool("get_feed", {"name": "component.changed"})
         ).structured_content
@@ -429,7 +429,7 @@ async def test_feed_names_do_not_register_additional_mcp_events(tmp_path):
     async with client(
         create_server(tmp_path / "agenda.db", feeds=sources, scheduler="local")
     ) as host:
-        assert [event.name for event in await list_events(host)] == [FEED_EVENT]
+        assert [event.name for event in await list_events(host)] == EVENT_NAMES
         for source in sources:
             response = await host.call_tool("get_feed", {"name": source.name})
             assert response.structured_content is not None

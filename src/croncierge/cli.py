@@ -13,6 +13,7 @@ from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 from . import _listen
 from ._ai import PROVIDER_KEYS
 from ._ai import installed as installed_ai
+from ._builtin import AMENITIES
 from ._location import DagsterDeployment
 from ._page import PATH as PAGE
 from .catalog import available_feeds, get_feed, resolve_source
@@ -174,6 +175,13 @@ def main() -> None:
         help="Allow uptime, json, articles and statuspage feeds on this exact public HTTPS origin. Repeat to allow more.",
     )
     parser.add_argument(
+        "--disable",
+        action="append",
+        default=[],
+        choices=sorted(AMENITIES),
+        help="Turn off a built-in amenity, with its tools and events. Its saved data stays. Repeat for more.",
+    )
+    parser.add_argument(
         "--no-catalog",
         action="store_true",
         help="Disable client-configured catalog feeds and AI feeds. Explicit --feed and --allow-feed-origin still work.",
@@ -308,6 +316,7 @@ def main() -> None:
             feeds=feeds,
             feed_origins=args.allow_feed_origin or (),
             feed_module=args.feed_module,
+            disable=args.disable,
             catalog=not args.no_catalog,
             scheduler=scheduler,
             dagster_env=dagster_env or None,

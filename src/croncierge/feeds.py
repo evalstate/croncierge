@@ -143,6 +143,8 @@ class FeedActions:
         old = await asyncio.to_thread(
             broker.store.get, self._feed_name, expected_id=self._feed_id
         )
+        if old.type in broker.amenities and (config or stop_n or stop_at):
+            raise ValueError(f"A {old.type} feed takes paused and retention only.")
         now = datetime.now(UTC)
         updated = old.update(
             models=broker.models,
@@ -181,16 +183,14 @@ class FeedActions:
         broker = self._server._broker
         return await commit(
             broker.published,
-            broker.store.publish,
+            broker.publish,
             self._feed_name,
             message,
             context=context,
             from_=from_,
             to=to,
             in_reply_to=in_reply_to,
-            now=datetime.now(UTC),
             expected_id=self._feed_id,
-            can_publish=broker.can_publish,
         )
 
     async def list_events(self, limit: int = 50, after: str | None = None) -> History:
@@ -205,7 +205,7 @@ class FeedActions:
 
     async def delete_event(self, event_id: str) -> bool:
         return await asyncio.to_thread(
-            self._server._broker.store.delete_event,
+            self._server._broker.delete_event,
             self._feed_name,
             event_id,
             expected_id=self._feed_id,
@@ -219,7 +219,7 @@ class FeedActions:
             )
         return await commit(
             server._changed,
-            server._broker.store.delete,
+            server._broker.delete,
             self._feed_name,
             expected_id=self._feed_id,
         )
