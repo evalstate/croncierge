@@ -1,6 +1,6 @@
 # External feeds
 
-Ask an agent [connected to Croncierge](../docs/quickstart.mdx#connect-your-agent) to follow a package, repository, or service.
+Ask an agent [connected to Croncierge](../docs/quickstart.mdx#connect-your-own-agent) to follow a package, repository, or service.
 
 > Subscribe to Croncierge’s PyPI feed for FastMCP. Send me the version number and a link for each new release.
 

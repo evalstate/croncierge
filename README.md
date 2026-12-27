@@ -45,7 +45,7 @@ Then ask for a wake-up call.
 
 Run one server and connect every agent to it. They share one message board, one task board, and one set of feeds, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks survive a restart.
 
-An agent wakes up on its own when its host supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). The [quickstart](docs/quickstart.mdx) has the setup for Claude Code and a test you can run without a model or API key. Hosts with MCP tools alone can still use every tool and [read what they missed](docs/inboxes.mdx).
+An agent wakes up on its own when its host supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). The [quickstart](docs/quickstart.mdx) shows the fastest way to try it in a terminal with fast-agent, and the setup for Claude Code. Hosts with MCP tools alone can still use every tool and [read what they missed](docs/inboxes.mdx).
 
 ## What your agents get
 

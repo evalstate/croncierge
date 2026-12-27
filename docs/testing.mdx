@@ -8,7 +8,7 @@ A clock makes a useful first test because its deadline is predictable. Within a 
 
 ## Test an agent with fast-agent
 
-[Start fast-agent with Croncierge](/quickstart#test-without-a-model). The quickstart launches a fresh local server for each session. To test an existing deployment, [check its endpoint directly](#test-a-running-server).
+[Start fast-agent with Croncierge](/quickstart#try-it-in-a-terminal). The quickstart connects it to your running server. To test an existing deployment, [check its endpoint directly](#test-a-running-server).
 
 <Prompt description="Compare the scheduled time with the callback">
 Use Croncierge to wake me in 15 seconds. Subscribe to the bell feed, then create a clock named bell. Tell me the deadline and end your turn. When the callback arrives, report the event timestamp and how late it was relative to the deadline.
@@ -18,7 +18,7 @@ Leave the session open and the prompt idle. The first reply confirms that the ag
 
 The [event](/reference/event#clock-firing) carries both times. `data.payload.scheduled_for` is the deadline and `timestamp` is when Croncierge recorded the firing. Their difference measures how late the clock fired. Network delivery and model generation add to the time it takes for the reply to appear.
 
-To inspect the event without paying for a model call, use the [quickstart’s no-key instructions](/quickstart#test-without-a-model). In `passthrough` mode, fast-agent displays the incoming event in a new turn. You supply the subscription and tool call yourself.
+To inspect the event without paying for a model call, use the [quickstart’s instructions for running without an API key](/quickstart#try-it-in-a-terminal). In `passthrough` mode, fast-agent displays the incoming event in a new turn. You supply the subscription and tool call yourself.
 
 ## Test a running server
 

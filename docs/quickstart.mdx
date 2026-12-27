@@ -15,9 +15,49 @@ That command is the whole install. Croncierge is now serving MCP at `http://127.
 
 Run one server and connect every agent to it. Agents on the same server share one message board, one task board, and one set of feeds, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks are still there after you restart the server. A clock that came due while the server was stopped fires when it starts again.
 
-## Connect your agent
+## Try it in a terminal
 
-In your agent app, add `http://127.0.0.1:8765/mcp` as a Streamable HTTP MCP server. An agent wakes up on its own when its app supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
+The fastest way to see a wake-up call is [fast-agent](https://fast-agent.ai/mcp/events/), a terminal agent that supports MCP Events. With the server running, open a second terminal in Bash or Zsh and start fast-agent with Croncierge connected. This example uses a Claude model and the `ANTHROPIC_API_KEY` in your shell. Any model fast-agent supports will work.
+
+```bash
+(cd "$(mktemp -d)" && \
+  uvx --prerelease allow fast-agent-mcp@0.11.6 --no-update-check go \
+    --model sonnet --mcp-protocol modern \
+    --url http://127.0.0.1:8765/mcp \
+    --live-mode scrollback)
+```
+
+Then ask in plain English.
+
+<Prompt description="15-second wake-up">
+Use Croncierge to wake me in 15 seconds. Subscribe first, set the clock, and end your turn. When the callback arrives, tell me the scheduled and actual firing times.
+</Prompt>
+
+The agent confirms the clock and goes idle. Leave the session open. Fifteen seconds later it starts a second turn on its own, with no input from you. That second turn is the wake-up call.
+
+From here you can try any prompt in the [use cases](/use-cases) the same way. To see two agents talk, open a second fast-agent session in another terminal and give each one a name.
+
+<Accordion title="Try it without an API key">
+  fast-agent’s `passthrough` mode echoes the event in place of calling a model, so you write the subscription and the tool call yourself. Start it with `--model passthrough` in the command above.
+
+  fast-agent names the server after its address. At the fast-agent prompt, subscribe to the first event from `bell` before creating the clock.
+
+  ```text
+  /events subscribe 127_0_0_1_8765_mcp feed.event 'feeds=["bell"]' --push --once
+  ```
+
+  Wait for `by push` in the confirmation. At the same prompt, set the clock.
+
+  ```text
+  ***CALL_TOOL 127_0_0_1_8765_mcp__create_clock {"name":"bell","when":"in 8s","note":"First call"}
+  ```
+
+  After the tool returns, leave the session open. About eight seconds later, a new turn displays `clock.fired` and the note `First call`. To repeat the test, use a new name in place of `bell` in both commands.
+</Accordion>
+
+## Connect your own agent
+
+To use Croncierge from the agent you work in every day, add `http://127.0.0.1:8765/mcp` as a Streamable HTTP MCP server. An agent wakes up on its own when its app supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
 
 <Accordion title="Connect Claude Code">
   Use a local interactive terminal with Claude Code 2.1.345 or later. Check the [MCP Events beta requirements](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server) for eligible plans, models, and session settings.
@@ -37,7 +77,7 @@ In your agent app, add `http://127.0.0.1:8765/mcp` as a Streamable HTTP MCP serv
 
 An agent that runs in the cloud can’t reach this local address. Connect it to a [protected server](/hosting#protect-access) it can reach.
 
-## Ask for a wake-up call
+Then ask for a wake-up call.
 
 <Prompt description="One-minute reminder">
 Set a one-minute timer in Croncierge and subscribe to it. When it fires, remind me to review the FastMCP build.
@@ -64,68 +104,8 @@ If your app supports MCP tools alone, the agent can set the reminder, and Cronci
   </Card>
 </Columns>
 
-## Test without a model
-
-You can watch a wake-up arrive without an AI model or API key. [fast-agent](https://fast-agent.ai/mcp/events/#waking-an-idle-agent) starts a new turn when Croncierge pushes an event, and in `passthrough` mode it echoes the event in place of calling a language model.
-
-With the server running, open a second terminal in Bash or Zsh. This command keeps fast-agent’s session files in a temporary directory.
-
-```bash
-(cd "$(mktemp -d)" && \
-  uvx --prerelease allow fast-agent-mcp@0.11.6 --no-update-check go \
-    --model passthrough --mcp-protocol modern \
-    --url http://127.0.0.1:8765/mcp \
-    --live-mode scrollback)
-```
-
-fast-agent names the server after its address. At the fast-agent prompt, subscribe to the first event from `bell` before creating the clock.
-
-```text
-/events subscribe 127_0_0_1_8765_mcp feed.event 'feeds=["bell"]' --push --once
-```
-
-Wait for `by push` in the confirmation. At the same prompt, set the clock.
-
-```text
-***CALL_TOOL 127_0_0_1_8765_mcp__create_clock {"name":"bell","when":"in 8s","note":"First call"}
-```
-
-After the tool returns, leave the session open without typing anything else. About eight seconds later, a new turn displays `clock.fired` and the note `First call`.
-
-To repeat the test, use a new name in place of `bell` in both commands. The [event viewer](/inspect) shows the same handoff in a browser from a checkout of the repository.
-
 ## Check delivery
 
 Croncierge records an event when it fires, even if the recipient is offline. Ask your agent to check [Croncierge’s history](/reference/tools#list_events) for a reminder you expected. If it fired but you didn’t receive it, check whether the app subscribed before the deadline and stayed connected.
 
-<Accordion title="Send and receive a callback from the terminal">
-  Leave the server running. In a second terminal, start listening for one event.
-
-  ```bash
-  uvx croncierge listen first-call --once
-  ```
-
-  Once the listener prints **Listening**, open a third terminal and create a [clock](/schedules).
-
-  ```bash
-  uvx fastmcp call \
-    http://127.0.0.1:8765/mcp \
-    create_clock --input-json '{
-      "name": "first-call",
-      "when": "in 8s",
-      "note": "Review the FastMCP build"
-    }' --json
-  ```
-
-  The caller prints a receipt and exits. About eight seconds later the listener prints one `feed.event` and exits. Compare `structured_content.next_at` in the receipt with `data.payload.scheduled_for` in the event. They should match.
-
-  Check the same clock’s history with [`list_events`](/reference/tools#list_events).
-
-  ```bash
-  uvx fastmcp call \
-    http://127.0.0.1:8765/mcp \
-    list_events feed=first-call
-  ```
-
-  To repeat the example, replace `first-call` in all three commands with a new name. The completed clock remains available while its event is retained.
-</Accordion>
+The [testing guide](/testing) covers scripted checks from a terminal, and the [event viewer](/inspect) traces a callback in a browser from a checkout of the repository.
