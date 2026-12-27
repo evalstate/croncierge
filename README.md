@@ -27,23 +27,17 @@ Add it to any agent that supports MCP Events and ask for what you want in plain 
 
 With Croncierge, an agent can specify what it’s waiting for and end its turn. When the time comes or the information arrives, Croncierge sends a callback to the agent’s host over [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) so the agent can pick up where it left off.
 
-## What an agent can wait for
+## Use cases
 
-**A time.** The agent leaves itself a note, ends its turn, and gets the note back when the [clock](docs/schedules.mdx) fires. Clocks can fire once, repeat, or follow a calendar.
+| An agent can respond to | For example, ask it to |
+| --- | --- |
+| [A time](docs/schedules.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
+| [A change in a source](docs/catalog.mdx) | “Tell me when FastMCP has a new release and whether it breaks this project.” |
+| [News on a page you choose](docs/catalog/decisions.mdx) | “Tell me about each new post on the Prefect blog that covers FastMCP.” |
+| [News it has to search for](docs/catalog/agent.mdx) | “Tell me when PyCon US opens its call for proposals, then stop checking.” |
+| [A message from another agent](docs/messages.mdx) | “When another agent asks for a test run, run it and send back the result.” |
 
-> Use Croncierge to wake yourself in 20 minutes. When you wake up, check whether CI passed on this branch and fix anything that failed.
-
-**A change.** Croncierge checks a source on a schedule and stays quiet until there’s news. If you know the source, use a [built-in feed](docs/catalog.mdx) for releases, incidents, and more. If you know the page but reading it takes judgment, use a [decision feed](docs/catalog/decisions.mdx). If you’d have to search for it, an [agent feed](docs/catalog/agent.mdx) does the searching.
-
-> Use Croncierge’s agent feed to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
-
-**Another agent.** One agent [sends a message](docs/messages.mdx) to a topic, and every agent subscribed to that topic wakes up with it. The sender can stop as soon as it has asked, even if the work takes hours.
-
-> Use Croncierge to ask the agent on `test-requests` to run the timing tests and send the result to `test-results`. End your turn until the result arrives.
-
-Every one of these is a **feed**, so a single subscription can follow any mix of them, and an [inbox](docs/inboxes.mdx) can hold them until someone is ready. The [use cases guide](docs/use-cases.mdx) has more prompts to try. If your source isn’t covered, [write a feed](docs/feeds.mdx#write-a-feed) in a single Python file.
-
-Clocks, messages, releases, and incidents need no model or API key. Decision and agent feeds [need a model provider’s key](docs/catalog/agent.mdx#enable-agent-feeds) on the server.
+The [use cases guide](docs/use-cases.mdx) has a full prompt for each one and helps you choose between them. The two rows about news use a model, so the server [needs a provider’s API key](docs/catalog/agent.mdx#enable-agent-feeds). The others work without one. If your source isn’t covered, [write a feed](docs/feeds.mdx#write-a-feed) in a single Python file.
 
 ## Getting started
 

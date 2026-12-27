@@ -41,9 +41,10 @@ DEFAULT_RETENTION = "24h"
 
 
 class TopicConfig(BaseModel):
-    """Open a channel for agents to message each other. Any client of this server can
-    send to it with publish, and every subscriber receives message.published. For
-    replies, make a second topic and name it in the request. Set inbox=true if the
+    """Open a channel for agents to message each other with requests, results or news.
+    Any client of this server can send to it with publish, and every subscriber
+    receives message.published. For replies, make a second topic and name it in the
+    request. Set inbox=true if the
     receiver may be away."""
 
     model_config = ConfigDict(extra="forbid")
@@ -51,7 +52,7 @@ class TopicConfig(BaseModel):
 
 class ClockConfig(BaseModel):
     """Wake an agent up later, once or on a schedule. Each clock.fired event returns
-    the note and context saved here, so include what the agent needs to continue."""
+    the note and context saved here, so include what the agent needs to act on it."""
 
     model_config = ConfigDict(extra="forbid")
 

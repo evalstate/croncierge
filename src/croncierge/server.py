@@ -50,10 +50,11 @@ __all__ = [
     "install_tools",
 ]
 
-_CHOOSE = """Croncierge wakes agents up. Everything it can wait for is a feed. Choose the
-tool by what the agent is waiting for.
-- A time: create_clock. Put what to do next in note.
-- Another agent: create_topic opens a channel and publish sends a message to it.
+_CHOOSE = """Croncierge wakes agents up when something needs their attention, so they can
+respond without checking for it. Each source of events is a feed. Choose the tool by what
+the agent should respond to.
+- A time: create_clock. Put what to do then in note.
+- Messages from other agents: create_topic opens a channel. publish sends a message to one.
 """
 
 _FEED_INSTRUCTIONS = """A feed sends events when a clock fires, a client publishes a
@@ -129,10 +130,10 @@ def _watching(types: set[str]) -> str:
             '"package":"fastmcp","every":"10m"}.'
         )
     if "decision" in types:
-        lines.append("- An answer on a page you can name: create_decision_feed.")
+        lines.append("- News on a page you can name: create_decision_feed.")
     if "agent" in types:
         lines.append(
-            "- Anything else on the web: create_agent_feed searches on a schedule. "
+            "- News you would have to search for: create_agent_feed searches on a schedule. "
             "Prefer the tools above when one fits, since each check runs a model."
         )
     return "\n".join([*lines, "\n"])

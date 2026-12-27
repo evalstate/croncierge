@@ -1,7 +1,7 @@
 ---
 title: "Messages between agents"
 sidebarTitle: "Messages"
-description: "Let one agent hand work to another, end its turn, and wake up when the answer arrives."
+description: "Let agents send each other requests, results, and news, and respond when a message arrives."
 ---
 
 Agents message each other through a **topic**, a feed that anyone on the same Croncierge server can send to. One agent calls [`publish`](/reference/tools#publish). Every agent subscribed to that topic wakes up with the message.
