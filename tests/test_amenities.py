@@ -21,6 +21,7 @@ from croncierge import (
     FEED_EVENT,
     Addressed,
     Amenity,
+    Clocks,
     Croncierge,
     Sender,
     SQLiteStore,
@@ -124,9 +125,10 @@ def connect(store, *amenities, **options):
         store=store(),
         catalog=False,
         scheduler="local",
-        amenities=amenities,
         **options,
     )
+    for amenity in amenities:
+        server.add_amenity(amenity)
     return Client(server, extensions=[EventsClientExtension()])
 
 
@@ -350,9 +352,9 @@ async def test_its_feeds_can_be_paused_and_deleted(store):
 
 
 def attached(store, amenity):
-    return Croncierge(
-        store=store(), catalog=False, scheduler="local", amenities=[amenity]
-    )
+    server = Croncierge(store=store(), catalog=False, scheduler="local")
+    server.add_amenity(amenity)
+    return server
 
 
 @pytest.mark.parametrize(
@@ -497,15 +499,15 @@ async def test_a_renewal_wins_over_a_timer_that_was_already_selected(tmp_path):
     assert fired == []
 
 
-def test_builtin_amenities_can_be_disabled(tmp_path, monkeypatch):
-    monkeypatch.setitem(AMENITIES, "notes", notebook)
-
+def test_the_list_says_exactly_what_is_on(tmp_path):
     def names(**options):
         store = SQLiteStore(tmp_path / "broker.db")
-        server = Croncierge(store=store, catalog=False, scheduler="local", **options)
+        server = Croncierge(store=store, scheduler="local", **options)
         return set(server._broker.amenities)
 
-    assert "notes" in names()
-    assert "notes" not in names(disable=["notes"])
-    with pytest.raises(ValueError, match="Unknown amenity 'nope'"):
-        names(disable=["nope"])
+    assert names(catalog=False) == AMENITIES.keys()
+    assert names() == {*AMENITIES, "sources"}
+    assert names(amenities=[]) == set()
+    assert names(amenities=[Clocks(), notebook()]) == {"clocks", "notes"}
+    with pytest.raises(ValueError, match="Duplicate"):
+        names(amenities=[Clocks(), Clocks()])

@@ -23,7 +23,9 @@ PAGE = [
 LONG = 300
 # What an event is about, by the first of these that its payload has.
 SUBJECTS = ("message", "title", "note", "summary", "text", "name", "url")
-# The amenity behind each type that has another name. Otherwise they share one.
+# The amenity behind each type that has another name. Otherwise they share one, and
+# whatever is left watches something outside the server.
+WATCHED = "web-monitors"
 GROUPS = {"channel": "messages", "clock": "clocks", "tasks": "tasks"}
 # Catalog sources that have another name than the feed type for them.
 KINDS = {"status": "incidents", "earthquakes": "earthquake"}
@@ -51,7 +53,7 @@ class Seen(BaseModel):
 
 class WatchedFeed(BaseModel):
     name: str
-    kind: str = Field(description="What it follows, such as pypi, ai or decision.")
+    kind: str = Field(description="What it follows, such as pypi, agent or decision.")
     group: str = Field(description="The amenity it belongs to.")
     type: str
     status: str
@@ -85,7 +87,7 @@ class Activity(Amenity):
             str | None,
             Field(
                 description="Only events from this amenity's feeds: messages, tasks, "
-                "clocks, feeds, or the name of one someone added."
+                "clocks, web-monitors, or the name of one someone added."
             ),
         ] = None,
         event_id: Annotated[
@@ -110,7 +112,7 @@ class Activity(Amenity):
         # Different amenities can each have a feed with the same name.
         groups = {
             each.id: GROUPS.get(each.type)
-            or (each.type if each.type in broker.amenities else "feeds")
+            or (each.type if each.type in broker.amenities else WATCHED)
             for each in feeds
         }
         chosen = None
@@ -138,7 +140,7 @@ class Activity(Amenity):
                 _seen(
                     position,
                     event,
-                    groups.get(source or "", "feeds"),
+                    groups.get(source or "", WATCHED),
                     connections.receipts,
                     full=event_id is not None,
                 )

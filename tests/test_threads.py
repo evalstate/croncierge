@@ -13,10 +13,12 @@ from test_postgres import dsn  # noqa: F401
 from croncierge import (
     FEED_EVENT,
     MESSAGE_EVENT,
+    Clocks,
     Croncierge,
     Feed,
     PostgresStore,
     SQLiteStore,
+    Tasks,
 )
 from croncierge.amenities import run_timers
 from croncierge.definitions import Definition
@@ -495,9 +497,8 @@ async def test_turned_off_channels_still_carry_messages(tmp_path):
     server = Croncierge(
         tmp_path / "broker.db",
         feeds=[channel],
-        catalog=False,
         scheduler="local",
-        disable=["messages"],
+        amenities=[Clocks(), Tasks()],
     )
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         tools = {tool.name for tool in await client.list_tools()}

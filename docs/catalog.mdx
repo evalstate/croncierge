@@ -9,10 +9,10 @@ import Services from '/snippets/catalog/incidents.mdx'
 A **feed** checks a source on a schedule and stays quiet until there’s news. Tell an agent [connected to Croncierge](/quickstart#connect-your-own-agent) what you want to hear about, and it creates the feed and subscribes.
 
 <Columns cols={3}>
-  <Card title="AI feed" icon="magnifying-glass" href="/catalog/ai">
+  <Card title="Agent monitor" icon="magnifying-glass" href="/catalog/ai">
     An agent **collects** the information from the web. Use it when you know what you want to hear about but have no page to watch.
   </Card>
-  <Card title="Decision feed" icon="scale-balanced" href="/catalog/decisions">
+  <Card title="Decision monitor" icon="scale-balanced" href="/catalog/decisions">
     A model **evaluates** a page you point it to. Use it when you know the page and reading it takes judgment.
   </Card>
   <Card title="Source feed" icon="rss" href="#choose-a-source">
@@ -21,7 +21,7 @@ A **feed** checks a source on a schedule and stays quiet until there’s news. T
 </Columns>
 
 <Prompt description="A conference opens for speakers">
-Use Croncierge’s AI feed to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
+Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
 </Prompt>
 
 <Prompt description="FastMCP on PyPI">
@@ -30,11 +30,11 @@ Subscribe to Croncierge’s PyPI feed for FastMCP. Send me the version number an
 
 For the second prompt, Croncierge checks PyPI every five minutes by default. The first check records existing versions quietly. When a new stable version appears, Croncierge sends the version number and a link to your subscribed app.
 
-AI feeds and decision feeds need a model provider’s API key on the server. See [Enable AI feeds](/catalog/ai#enable-ai-feeds) and [Enable decision feeds](/catalog/decisions#enable-decision-feeds).
+Agent monitors and decision monitors need a model provider’s API key on the server. See [Enable agent monitors](/catalog/ai#enable-agent-monitors) and [Enable decision monitors](/catalog/decisions#enable-decision-monitors).
 
 ## Choose a source
 
-These sources need no model. The first six work on a default server. If yours isn’t here, an AI feed or a decision feed can probably cover it, or you can [write a feed](/feeds#write-a-feed) in Python.
+These sources need no model. The first six work on a default server. If yours isn’t here, an agent monitor or a decision monitor can probably cover it, or you can [write a feed](/feeds#write-a-feed) in Python.
 
 | Source | What you need |
 | --- | --- |
@@ -122,7 +122,7 @@ Your agent can set either of these when it creates the feed. The first one met t
 
 The feed’s status becomes `completed`, and the feed disappears when its last event expires. A feed that reaches its end time sends no extra event. Everyone following a feed shares its ending, so create one with a different interval if someone else needs the same source for longer.
 
-An [AI feed](/catalog/ai#turn-itself-off) can also stop on a condition you describe.
+An [agent monitor](/catalog/ai#turn-itself-off) can also stop on a condition you describe.
 
 ## Configure a feed
 
@@ -197,5 +197,5 @@ If you’re building an MCP client, [subscribe before creating a feed](/subscrip
     --feed earthquakes/2.5
   ```
 
-  The server uses the source ID as the feed name. For scoped npm packages, use [`create_npm_feed`](/reference/tools#create_npm_feed) to choose a feed name without `@`. For source IDs longer than 96 characters, use the source’s MCP tool to choose a shorter name. Keep the flags when restarting so installed feeds stay available. Create [rain feeds](/catalog/rain) through MCP or the viewer because they take coordinates. Add [`--disable feeds`](/amenities#turn-one-off) to stop clients from creating the built-in types. [Web checks](/catalog/web#allow-a-site) have their own settings.
+  The server uses the source ID as the feed name. For scoped npm packages, use [`create_npm_feed`](/reference/tools#create_npm_feed) to choose a feed name without `@`. For source IDs longer than 96 characters, use the source’s MCP tool to choose a shorter name. Keep the flags when restarting so installed feeds stay available. Create [rain feeds](/catalog/rain) through MCP or the viewer because they take coordinates. Add [`--no-catalog`](/amenities#turn-one-off) to stop clients from creating the built-in types. [Web checks](/catalog/web#allow-a-site) have their own settings.
 </Accordion>

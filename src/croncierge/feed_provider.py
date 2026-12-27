@@ -16,6 +16,7 @@ from .definitions import UNSTOPPABLE, ConfigModels, EventCount, Retention
 from .models import Topic
 
 _SHORT = {"channel", "clock", "aggregate"}
+_MONITORS = {"decision", "agent"}
 _ALIASES = {"rain": "weather", "incidents": "incident"}
 
 
@@ -23,6 +24,8 @@ def creation_tool_name(kind: str) -> str:
     """Return a stable, portable tool name independent of other registrations."""
     if kind in _SHORT:
         return f"create_{kind}"
+    if kind in _MONITORS:
+        return f"create_{kind}_monitor"
     stem = _ALIASES.get(kind, kind)
     if (
         kind in _ALIASES.values()

@@ -16,13 +16,12 @@ from fastmcp import FastMCP
 from fastmcp.server.auth import AuthProvider
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
-from ._ai import installed as installed_ai
-from ._builtin import AMENITIES
+from ._builtin import AMENITIES, Clocks, Sources
 from ._location import DagsterDeployment
 from ._producers import WORKER_REQUIRED, declarations
 from ._registrations import Registration
 from ._scheduling import CREATE_HELP, EVENT, INSTRUCTIONS, install_tools
-from .ai_feeds import ai_feed_type
+from .activity import Activity
 from .amenities import Amenity
 from .broker import Broker
 from .catalog import available_feeds, catalog_id, resolve_source
@@ -40,7 +39,7 @@ from .feeds import Clock, Feed, FeedActions, FeedCheck, MCPFeed
 from .message_board import (
     Board,
     ChannelPage,
-    MessageBoard,
+    Messages,
     Post,
     Receipt,
     ThreadPage,
@@ -142,7 +141,7 @@ def _watching(types: set[str]) -> str:
     lines = []
     if "clock" in types:
         lines.append("- A time: create_clock. Put what to do then in note.")
-    exact = types - {"channel", "clock", "aggregate", "catalog", "ai", "decision"}
+    exact = types - {"channel", "clock", "aggregate", "catalog", "agent", "decision"}
     if exact:
         lines.append(
             "- A change in a source: the create_*_feed tool named after that source."
@@ -154,11 +153,11 @@ def _watching(types: set[str]) -> str:
         )
     if "decision" in types:
         lines.append(
-            "- News on a page you can name: create_decision_feed evaluates the page."
+            "- A yes or no about a page you can name: create_decision_monitor."
         )
-    if "ai" in types:
+    if "agent" in types:
         lines.append(
-            "- News you would have to search for: create_ai_feed sends an agent to collect it. "
+            "- News you would have to search for: create_agent_monitor sends an agent to find it. "
             "Prefer the tools above when one fits, since each check runs a model."
         )
     return "\n".join([*lines, "\n"])
@@ -335,8 +334,11 @@ class Croncierge(FastMCP):
     Pass a database path for the default SQLite backend, or inject a Store.
     Python callers and MCP clients use the same methods. Run the server to
     activate clocks, upstream producers, streams and webhook delivery.
-    Built-in amenities are on. Name any you do not want in disable: activity,
-    clocks, feeds, messages or tasks. catalog=False is the same as disabling feeds.
+
+    amenities lists exactly what this server offers, such as [Messages(), Tasks()].
+    Leave it out for every built-in one. Use add_amenity to add your own to those.
+    catalog turns on checks of public sources, such as package releases. They are on
+    unless you pass amenities.
     """
 
     def __init__(
@@ -348,9 +350,8 @@ class Croncierge(FastMCP):
         webhooks: AllowedWebhooks | None = None,
         feeds: Sequence[Producer | Clock] = (),
         feed_types: Sequence[FeedType[Any]] = (),
-        amenities: Sequence[Amenity] = (),
-        disable: Sequence[str] = (),
-        catalog: bool = True,
+        amenities: Sequence[Amenity] | None = None,
+        catalog: bool | None = None,
         scheduler: Literal["local", "embedded", "dagster"]
         | DagsterDeployment = "embedded",
         feed_module: str | Path | None = None,
@@ -391,25 +392,30 @@ class Croncierge(FastMCP):
                     **(dagster_env or {}),
                     "CRONCIERGE_FEEDS_MODULE": feed_module,
                 }
-        if unknown := set(disable) - AMENITIES.keys():
-            raise ValueError(
-                f"Unknown amenity {min(unknown)!r}. "
-                f"You can turn off: {', '.join(sorted(AMENITIES))}."
-            )
-        off = {*disable} if catalog else {*disable, "feeds"}
-        catalog = "feeds" not in off
-        # The operator's own types stay, whichever amenities are off.
+        if catalog is None:
+            catalog = amenities is None
+        if amenities is None:
+            amenities = [build() for build in AMENITIES.values()]
+            if not isinstance(store, SQLStore):
+                # A custom store keeps events, but not an amenity's own records.
+                amenities = [item for item in amenities if not item._keeps_records]
+        offers = [*amenities, *([Sources()] if catalog else [])]
+        # A type the operator supplies replaces the built-in one of the same name.
         own_types = {item.name for item in feed_types}
-        # Dagster AI needs Python below 3.14. A feed module can supply its own agent.
-        if catalog and installed_ai() and "ai" not in {t.name for t in feed_types}:
-            feed_types = (*feed_types, ai_feed_type())
+        for amenity in offers:
+            types = [t for t in amenity._types if t.name not in own_types]
+            feed_types = (*feed_types, *types)
+            if amenity._in_process:
+                inline_types |= {t.name for t in types}
+            if scheduler == "embedded" and amenity._worker_env:
+                dagster_env = {**(dagster_env or {}), **amenity._worker_env}
         self._broker = Broker(
             self,
             store,
             webhooks,
             feed_types=feed_types,
             catalog=catalog,
-            clocks="clocks" not in off,
+            clocks=any(isinstance(amenity, Clocks) for amenity in offers),
             scheduler=scheduler,
             dagster_env=dagster_env,
             inline_types=inline_types,
@@ -423,21 +429,16 @@ class Croncierge(FastMCP):
             auth=auth,
         )
         self.add_extension(self._broker.events)
-        if "activity" not in off:
-            self.add_middleware(self._broker.events.connections)
         offered = dict(self._broker.models)
-        for name, build in AMENITIES.items():
-            amenity = build()
+        if not any(isinstance(amenity, Messages) for amenity in offers):
+            # Python code can still open channels.
+            offered.pop("channel")
+        for amenity in offers:
             belongs = amenity._creates - own_types
-            if name in off:
-                offered = {k: v for k, v in offered.items() if k not in belongs}
-            elif isinstance(store, SQLStore) or not amenity._keeps_records:
-                creates = {k: v for k, v in offered.items() if k in belongs}
-                for tool in creation_tools(self.create_feed, creates):
-                    amenity.add_tool(tool)
-                    offered.pop(tool.kind)
-                self.add_amenity(amenity)
-        for amenity in amenities:
+            creates = {k: v for k, v in offered.items() if k in belongs}
+            for tool in creation_tools(self.create_feed, creates):
+                amenity.add_tool(tool)
+                offered.pop(tool.kind)
             self.add_amenity(amenity)
         if feeds:
             self._attach(feeds)
@@ -472,6 +473,8 @@ class Croncierge(FastMCP):
         """Offer an amenity's tools and events to agents, and run its timers."""
         amenity._attach(self._broker)
         self.add_provider(amenity)
+        if isinstance(amenity, Activity):
+            self.add_middleware(self._broker.events.connections)
         if amenity.instructions:
             self.instructions = f"{self.instructions}\n\n{amenity.instructions}"
         return amenity
@@ -725,7 +728,7 @@ class Croncierge(FastMCP):
         or an ISO time, then resume its cadence. Changing a clock rule
         recomputes future times. Retention changes apply to new events only.
         stop_n counts every event since creation. stop_at is a delay such
-        as 'in 30d' or an ISO time with a UTC offset. Clock and AI feeds keep
+        as 'in 30d' or an ISO time with a UTC offset. Clocks and agent monitors keep
         their stop settings in config."""
         return await (await self._feed(name, type)).update(
             config=config,
@@ -742,7 +745,7 @@ class Croncierge(FastMCP):
         return await (await self._feed(name, type)).delete()
 
     @property
-    def _board(self) -> MessageBoard:
+    def _board(self) -> Messages:
         if board := self._broker.board:
             return board
         raise RuntimeError("The messages amenity is turned off.")

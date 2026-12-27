@@ -14,9 +14,18 @@ from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import ssrf
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 
-from croncierge import FEED_EVENT, Feed, FeedError, create_server
+from croncierge import (
+    FEED_EVENT,
+    Croncierge,
+    Feed,
+    FeedError,
+    WebMonitors,
+    create_server,
+)
 from croncierge.cli import main
+from croncierge.decision_monitors import decision_monitor_type
 from croncierge.web_feeds import web_feed_types
+from croncierge.web_monitors import LIMITS, worker_types
 
 ORIGIN = "https://status.example.com"
 URL = ORIGIN + "/health"
@@ -67,8 +76,11 @@ def upstream(monkeypatch):
 
 
 def check(kind, *, ai=None, url=URL, **config):
-    types = web_feed_types(origins=[ORIGIN], ai=ai)
-    factory = next(f for f in types if f.name == kind)
+    if kind == "decision":
+        factory = decision_monitor_type(ai)
+    else:
+        types = web_feed_types(origins=[ORIGIN])
+        factory = next(f for f in types if f.name == kind)
     result = factory.build(factory.config_model(url=url, **config))
     assert isinstance(result, Feed)
     return result
@@ -76,7 +88,6 @@ def check(kind, *, ai=None, url=URL, **config):
 
 async def test_mcp_discovery_preview_and_policy(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "must-not-enable-ai")
-    monkeypatch.setattr("croncierge.web_feeds.installed", lambda: False)
     server = create_server(
         tmp_path / "web.db",
         feed_types=web_feed_types(origins=[ORIGIN]),
@@ -90,7 +101,6 @@ async def test_mcp_discovery_preview_and_policy(tmp_path, monkeypatch):
             "create_statuspage_feed",
             "create_articles_feed",
         } <= tools.keys()
-        assert "create_decision_feed" not in tools
         assert set(tools["create_articles_feed"]["required"]) == {"name", "url"}
         assert (
             tools["create_articles_feed"]["properties"]["path_prefix"]["default"] == "/"
@@ -195,7 +205,7 @@ async def test_json_transitions_ignore_bad_samples(upstream):
     for _ in range(3):
         with pytest.raises(ValueError):
             await feed.read(yes.cursor)
-    with pytest.raises(httpx2.HTTPStatusError):
+    with pytest.raises(FeedError, match="redirects"):
         await feed.read(yes.cursor)
     no = await feed.read(yes.cursor)
     assert no.events["2"].name == "json.cleared"
@@ -240,9 +250,8 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
         0.7,
     )
     with pytest.raises(ValueError, match="native decision"):
-        web_feed_types(
-            origins=[ORIGIN],
-            ai=dagster_ai.AI(decision_model="openai:gpt-4o", allow_external=True),
+        decision_monitor_type(
+            dagster_ai.AI(decision_model="openai:gpt-4o", allow_external=True)
         )
     seen = []
 
@@ -283,7 +292,7 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
             "fine",
             "unclear",
             "outage",
-            "x" * 8193,
+            "x" * 40_001,
             "unclear",
             "resolved",
         ]
@@ -296,20 +305,22 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
     uncertain = await feed.read(first.cursor)
     assert not uncertain.events
     yes = await feed.read(uncertain.cursor)
-    assert yes.events["1"].name == "decision.matched"
+    assert yes.events["1"].name == "monitor.matched"
     assert "outage" not in yes.cursor
-    with pytest.raises(ValueError, match="characters"):
+    with pytest.raises(
+        ValueError, match="40,001 characters of text. The limit is 40,000"
+    ):
         await feed.read(yes.cursor)
     unsure = await feed.read(yes.cursor)
     assert not unsure.events
     no = await feed.read(unsure.cursor)
-    assert no.events["2"].name == "decision.cleared"
+    assert no.events["2"].name == "monitor.cleared"
 
     upstream.extend(["unclear", "outage", "unclear", "outage"])
     initial_unknown = await page().read(None)
     assert not initial_unknown.events
     first_yes = await page().read(initial_unknown.cursor)
-    assert first_yes.events["1"].name == "decision.matched"
+    assert first_yes.events["1"].name == "monitor.matched"
     unknown = await page().read(first_yes.cursor)
     assert not unknown.events
     assert not (await page().read(unknown.cursor)).events
@@ -419,7 +430,7 @@ async def test_statuspage_size_limit_is_not_shared_with_json(upstream):
     page = check("statuspage", url=ORIGIN)
     first = await page.read(None)
     assert not first.events
-    with pytest.raises(ValueError, match="4096 KiB"):
+    with pytest.raises(ValueError, match="4,096 KiB"):
         await page.read(first.cursor)
     generic = check(
         "json", url=ORIGIN + "/api/v2/incidents.json", path="/ok", equals=True
@@ -432,7 +443,6 @@ async def test_cli_web_origins_are_explicit_and_independent_of_catalog(
     tmp_path, monkeypatch
 ):
     servers = []
-    monkeypatch.setattr("croncierge.web_feeds.installed", lambda: False)
     monkeypatch.setattr(
         "croncierge.cli.Croncierge.run", lambda self, **kwargs: servers.append(self)
     )
@@ -445,7 +455,6 @@ async def test_cli_web_origins_are_explicit_and_independent_of_catalog(
         "json",
         "statuspage",
         "articles",
-        "decision",
     }.isdisjoint(t.type for t in await servers[-1].list_feed_types())
     other = "https://www.githubstatus.com"
     monkeypatch.setattr(
@@ -457,7 +466,7 @@ async def test_cli_web_origins_are_explicit_and_independent_of_catalog(
     server = servers[-1]
     types = {t.type for t in await server.list_feed_types()}
     assert {"uptime", "json", "statuspage", "articles"} <= types
-    assert not {"catalog", "decision"} & types
+    assert "catalog" not in types
     for url in (ORIGIN, other):
         await server.create_feed(
             "test", type="statuspage", config={"url": url}, preview=True
@@ -782,3 +791,131 @@ def test_decision_needs_a_question_or_links(decider):
     ai, _ = decider
     with pytest.raises(ValueError, match="question, links or both"):
         check("decision", ai=ai)
+
+
+PRIVATE = [
+    "10.0.0.8",
+    "100.64.0.1",
+    "127.0.0.1",
+    "169.254.169.254",
+    "172.16.0.1",
+    "192.168.1.1",
+    "0.0.0.0",
+    "::1",
+    "::ffff:127.0.0.1",
+    "fd00::1",
+    "fe80::1",
+]
+
+
+@pytest.mark.parametrize("address", PRIVATE)
+@pytest.mark.parametrize("public", [[], ["1.1.1.1"]], ids=["only", "mixed"])
+async def test_decision_refuses_a_name_that_resolves_inside_the_network(
+    upstream, monkeypatch, decider, address, public
+):
+    ai, asked = decider
+
+    async def inside(*args):
+        return [*public, address]
+
+    monkeypatch.setattr(ssrf, "resolve_hostname", inside)
+    upstream.append("fastmcp")
+    with pytest.raises(ValueError, match="public destination"):
+        await check("decision", ai=ai, question="Is it?").read(None)
+    # Nothing was requested and nothing reached the model.
+    assert len(upstream) == 1 and not asked
+
+
+async def test_decision_never_follows_a_redirect(upstream, decider):
+    ai, asked = decider
+    # The fake site answers with location: https://localhost/
+    upstream.extend([301, 302, 307, 308])
+    monitor = check("decision", ai=ai, question="Is it?")
+    for _ in range(4):
+        with pytest.raises(FeedError, match="redirects"):
+            await monitor.read(None)
+    # A post that redirects is judged by its title. The redirect isn't opened.
+    links = check("decision", ai=ai, url=BLOG, links="/blog/", question="FastMCP?")
+    upstream.append(listing("one"))
+    first = await links.read(None)
+    upstream.extend([listing("one", "two"), 302])
+    await links.read(first.cursor)
+    assert asked == ["two read"] and not upstream
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://status.example.com",
+        "https://localhost",
+        "https://printer.local",
+        "https://127.0.0.1",
+        "https://2130706433",
+        "https://[::1]",
+        ORIGIN + ":8443",
+        "https://user:pass@status.example.com",
+    ],
+)
+def test_decision_refuses_urls_that_are_not_public(url):
+    with pytest.raises(ValueError, match="public HTTPS"):
+        check("decision", url=url, question="Is it?", model="typesafe:jev-latest")
+
+
+def test_sites_limit_what_decision_monitors_read(decider):
+    ai, _ = decider
+    other = "https://other.example.com/page"
+    assert check("decision", ai=ai, url=other, question="Is it?")
+    kind = decision_monitor_type(ai, sites=[ORIGIN])
+    assert kind.build(kind.config_model(url=URL, question="Is it?"))
+    with pytest.raises(ValueError, match="doesn't allow monitors"):
+        kind.build(kind.config_model(url=other, question="Is it?"))
+    for sites in ([], [URL], ["http://status.example.com"]):
+        with pytest.raises(ValueError, match="HTTPS origins"):
+            decision_monitor_type(sites=sites)
+
+
+def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
+    pytest.importorskip("dagster_ai")
+    monitors = WebMonitors(sites=[ORIGIN], min_every="1m", max_turns=2)
+    server = Croncierge(tmp_path / "broker.db", amenities=[monitors])
+    embedded = server._broker.embedded
+    assert embedded is not None
+    monkeypatch.setenv(LIMITS, embedded._environment()[LIMITS])
+    kinds = {kind.name: kind for kind in worker_types()}
+
+    def build(name, **config):
+        return kinds[name].build(kinds[name].config_model(**config))
+
+    decide = {"question": "Is it?", "model": "typesafe:jev-latest"}
+    assert build("decision", url=URL, **decide)
+    with pytest.raises(ValueError, match="doesn't allow monitors"):
+        build("decision", url="https://other.example.com", **decide)
+    browse = {"task": "Look", "model": "openai:gpt-4o", "every": "1m"}
+    assert build("agent", max_turns=2, **browse)
+    with pytest.raises(ValueError, match="at most 2 turns"):
+        build("agent", max_turns=3, **browse)
+
+
+def test_a_live_client_cannot_reach_scheduled_checks(tmp_path, decider):
+    ai, _ = decider
+    monitors = WebMonitors(ai=ai)
+    server = Croncierge(tmp_path / "broker.db", amenities=[monitors])
+    config = {"url": URL, "question": "Is it?"}
+    with pytest.raises(ValueError, match="feed_module"):
+        asyncio.run(server.create_feed("check", type="decision", config=config))
+
+
+async def test_decision_reads_a_long_page_to_the_end(upstream, decider):
+    ai, asked = decider
+    monitor = check("decision", ai=ai, question="FastMCP?")
+    markup = "<div class='card'></div>" * 20_000
+    upstream.append(markup + "word " * 7_000 + "fastmcp")
+    found = await monitor.read(None)
+    assert found.events["1"].name == "monitor.matched"
+    assert asked[0].endswith("fastmcp") and len(asked[0]) > 35_000
+
+    upstream.extend(["<script>app()</script>", " " * (2 * 1024 * 1024 + 1)])
+    with pytest.raises(FeedError, match="no text"):
+        await monitor.read(None)
+    with pytest.raises(FeedError, match="larger than 2,048 KiB"):
+        await monitor.read(None)

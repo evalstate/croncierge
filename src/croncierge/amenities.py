@@ -5,12 +5,13 @@ from __future__ import annotations
 import inspect
 import logging
 import re
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar
 from uuid import uuid4
 
@@ -19,7 +20,7 @@ from pydantic import BaseModel, TypeAdapter
 from pydantic_core import to_json
 
 from ._apps import MIME_TYPE, build_page
-from .definitions import DEFAULT_RETENTION, PUBLIC_TYPES, Definition
+from .definitions import DEFAULT_RETENTION, PUBLIC_TYPES, Definition, FeedType
 from .events import Addressed, FeedEvent
 from .feeds import NamedEvent
 from .messages import MESSAGE_EVENT
@@ -301,6 +302,11 @@ class Amenity(LocalProvider):
     # Built-in feed types whose creation tools come and go with this amenity.
     _creates: ClassVar[frozenset[str]] = frozenset()
     _keeps_records: ClassVar[bool] = True
+    # Checks this amenity lets agents create, and its limits for the processes that run
+    # them. A check with a live object, such as a client, can only run in this process.
+    _types: tuple[FeedType[Any], ...] = ()
+    _worker_env: Mapping[str, str] = MappingProxyType({})
+    _in_process: bool = False
 
     def __init__(
         self,

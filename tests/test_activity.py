@@ -123,12 +123,8 @@ async def test_it_pages_through_every_feed(server):
 
 
 async def test_each_feed_names_the_amenity_it_belongs_to(tmp_path):
-    server = Croncierge(
-        tmp_path / "groups.db",
-        catalog=False,
-        scheduler="local",
-        amenities=[Amenity("reservations")],
-    )
+    server = Croncierge(tmp_path / "groups.db", catalog=False, scheduler="local")
+    server.add_amenity(Amenity("reservations"))
     async with connect(server, "viewer") as client:
         await post(client, "hello")
         for name, arguments in {
@@ -141,7 +137,7 @@ async def test_each_feed_names_the_amenity_it_belongs_to(tmp_path):
         assert {f["kind"] for f in feeds} == {"channel", "clock", "tasks", "aggregate"}
         groups = {f["name"]: f["group"] for f in feeds}
         assert groups == {
-            "both": "feeds",
+            "both": "web-monitors",
             "builds": "messages",
             "standup": "clocks",
             "tests": "tasks",

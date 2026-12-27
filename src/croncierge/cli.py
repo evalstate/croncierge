@@ -205,7 +205,7 @@ def main() -> None:
         "--allow-feed-origin",
         action="append",
         metavar="HTTPS_ORIGIN",
-        help="Allow uptime, json, articles and statuspage feeds on this exact public HTTPS origin. Repeat to allow more.",
+        help="Allow uptime, JSON, article and Statuspage checks on this exact public HTTPS origin. Repeat to allow more.",
     )
     parser.add_argument(
         "--disable",
@@ -217,7 +217,7 @@ def main() -> None:
     parser.add_argument(
         "--no-catalog",
         action="store_true",
-        help="The same as --disable feeds. Explicit --feed and --allow-feed-origin still work.",
+        help="Turn off checks of public sources, such as package releases. Explicit --feed and --allow-feed-origin still work.",
     )
     parser.add_argument(
         "--scheduler",
@@ -349,7 +349,9 @@ def main() -> None:
             feeds=feeds,
             feed_origins=args.allow_feed_origin or (),
             feed_module=args.feed_module,
-            disable=args.disable,
+            amenities=[
+                build() for name, build in AMENITIES.items() if name not in args.disable
+            ],
             catalog=not args.no_catalog,
             scheduler=scheduler,
             dagster_env=dagster_env or None,

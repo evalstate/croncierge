@@ -16,9 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from ._ai import bind, with_default
 from ._http import PublicFeed
 from .catalog import Interval, interval_seconds
+from .decision_monitors import _text
 from .definitions import FeedType
 from .feeds import Batch, NamedEvent
-from .web_feeds import _fetch, _origin, _text
+from .web_feeds import _fetch, _origin
 
 
 class PromptConfig(BaseModel):

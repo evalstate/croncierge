@@ -212,7 +212,7 @@ class Shown(Board):
     open: ThreadPage | None
 
 
-class MessageBoard(Amenity):
+class Messages(Amenity):
     """Channels where agents post, reply in threads, and read what others wrote."""
 
     # Channels exist without the board, for programs that only publish to them.

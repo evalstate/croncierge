@@ -1,9 +1,9 @@
 ---
-title: "Decision feed"
+title: "Decision monitor"
 description: "A model evaluates the pages you choose. Ask a question and get an alert as soon as the answer is yes."
 ---
 
-A decision feed uses a model to evaluate information you point it to. It watches a page you choose and asks a decision model a yes-or-no question about the text, which costs less than running an agent. If you don’t know which page to watch, use an [AI feed](/catalog/ai), where an agent collects the information.
+A decision monitor uses a model to evaluate information you point it to. It watches a page you choose and asks a decision model a yes-or-no question about the text, which costs less than running an agent. If you don’t know which page to watch, use an [agent monitor](/catalog/ai), where an agent collects the information.
 
 To follow incident updates, use a [service incident feed](/catalog/incidents). For a specific field, try a [JSON check](/catalog/web#compare-a-json-field). Both work without a model.
 
@@ -12,7 +12,7 @@ If the answer depends on how you interpret the text, your operator can enable ei
 ## Follow an answer
 
 <Prompt description="Publishing packages on npm">
-Use Croncierge’s decision feed to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.
+Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.
 </Prompt>
 
 Croncierge reads the page you specify. It asks a decision model about the text on the first check and again when the text changes.
@@ -26,9 +26,9 @@ If the model finds an active incident on the first check, you’ll get an alert 
   {"feeds": ["npm-publishing"]}
   ```
 
-  Call [`create_decision_feed`](/reference/tools#more-feed-tools) with a question the page can answer on its own.
+  Call [`create_decision_monitor`](/reference/tools#create_decision_monitor) with a question the page can answer on its own.
 
-  ```json create_decision_feed
+  ```json create_decision_monitor
   {
     "name": "npm-publishing",
     "url": "https://status.npmjs.org/",
@@ -38,7 +38,7 @@ If the model finds an active incident on the first check, you’ll get an alert 
   }
   ```
 
-  The first “yes” sends `decision.matched`. Further “yes” answers stay quiet until a “no” sends `decision.cleared`. Each callback contains the page URL and `payload.matched`, a boolean.
+  The first “yes” sends `monitor.matched`. Further “yes” answers stay quiet until a “no” sends `monitor.cleared`. Each callback contains the page URL and `payload.matched`, a boolean.
 
   Croncierge skips inference when the extracted text, question, instructions, model name, and threshold are unchanged since the last decision, even if that decision was uncertain. A failed model call retries on a later check.
 </Accordion>
@@ -46,7 +46,7 @@ If the model finds an active incident on the first check, you’ll get an alert 
 ## Follow new posts
 
 <Prompt description="FastMCP on the Prefect blog">
-Use Croncierge’s decision feed to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
+Use Croncierge’s decision monitor to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
 </Prompt>
 
 With `links`, the feed remembers which links it has seen on the page. The first check records the existing posts quietly. After that, Croncierge opens each new post once, asks the decision model your question, and tells you about the ones that answer “yes.” A check with no new posts makes no model calls. Leave out the question and model to hear about every new link.
@@ -60,9 +60,9 @@ If the site publishes an RSS feed or sitemap and you want every post, an [articl
   {"feeds": ["prefect-fastmcp"]}
   ```
 
-  Then call [`create_decision_feed`](/reference/tools#more-feed-tools) with the path that posts have in common.
+  Then call [`create_decision_monitor`](/reference/tools#create_decision_monitor) with the path that posts have in common.
 
-  ```json create_decision_feed
+  ```json create_decision_monitor
   {
     "name": "prefect-fastmcp",
     "url": "https://www.prefect.io/blog",
@@ -73,9 +73,9 @@ If the site publishes an RSS feed or sitemap and you want every post, an [articl
   }
   ```
 
-  Each matching post sends one `decision.found` with its `url` and link text in `title`. A “no” or an uncertain answer is final for that post. If a post can’t be opened, the model judges its title.
+  Each matching post sends one `monitor.found` with its `url` and link text in `title`. A “no” or an uncertain answer is final for that post. If a post can’t be opened, the model judges its title.
 
-  The operator must approve the page’s origin. Croncierge follows links on the same origin only, ignores query strings, and reads no page that needs JavaScript. It asks about up to five new posts per check and leaves the rest for the next one. If the model fails, the same posts are tried again.
+  Croncierge follows links on the same origin only, ignores query strings, and reads no page that needs JavaScript. It asks about up to five new posts per check and leaves the rest for the next one. If the model fails, the same posts are tried again.
 </Accordion>
 
 ## Ask about approved pages
@@ -112,21 +112,22 @@ You’ll get the first “yes” and a link to the cited page, even if the incid
   An unknown answer leaves the last supported answer in place. A missing or unmatched quote fails the check. Use [`get_feed`](/reference/tools#get_feed) to check for retries.
 </Accordion>
 
-## Enable decision feeds
+## Enable decision monitors
 
-Use Python 3.11 to 3.13, set the API key of your decision model’s provider, and [approve the site](/catalog/web#allow-a-site).
+Use Python 3.11 to 3.13 and set the API key of your decision model’s provider.
 
 ```bash
 export TYPESAFE_API_KEY=...
-uvx --python 3.12 croncierge \
-  --allow-feed-origin https://status.npmjs.org
+uvx --python 3.12 croncierge
 ```
+
+A decision monitor can read any public HTTPS page. It refuses addresses inside your network and doesn’t follow redirects. A page can have up to 40,000 characters of text and 2 MiB of HTML. A larger page fails the check, and the reason appears in `check.error`. To allow only some sites, use [`WebMonitors(sites=[...])`](/amenities#turn-one-off).
 
 A feed with a question names its own `model`. You can change it later without losing what the feed has seen. It must be a dedicated decision model, such as `typesafe:jev-latest`. Croncierge sends it the question and the extracted page text. Any client of this server can start checks on your account.
 
 Two more settings go to Dagster AI’s `ai.decide`. Use `instructions` to explain what counts as a yes. Raise or lower `threshold`, from 0.5 to 1, to set how sure the model must be. The default is 0.9, and anything less is uncertain.
 
-To set a default model or limit the choice, pass a Dagster AI client to `web_feed_types` in a [feed module](/feeds#load-a-feed-module), with `decision_model` and `allowed_models`.
+To set a default model or limit the choice, pass a Dagster AI client to `croncierge.decision_monitors.decision_monitor_type` in a [feed module](/feeds#load-a-feed-module), with `decision_model` and `allowed_models`.
 
 ## Enable the prompt feed in Python
 

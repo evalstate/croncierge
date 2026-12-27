@@ -16,7 +16,6 @@ from pydantic import (
     JsonValue,
     TypeAdapter,
     field_validator,
-    model_validator,
 )
 
 from ._ai import bind, with_default
@@ -26,8 +25,8 @@ from .definitions import FeedType
 from .feeds import Batch, FeedError, NamedEvent
 from .timing import instant
 
-REPORTED = "ai.reported"
-FINISHED = "ai.finished"
+REPORTED = "monitor.reported"
+FINISHED = "monitor.finished"
 
 # Enough for the agent to recognize old news without growing every prompt.
 _REMEMBERED = 30
@@ -56,11 +55,12 @@ Task:
 """
 
 
-class AIConfig(BaseModel):
+class AgentMonitorConfig(BaseModel):
     """Give an agent a task to repeat on a schedule. It can search and read the web.
-    Emit ai.reported for each new finding, including on the first check, and stay
+    Emit monitor.reported for each new finding, including on the first check, and stay
     quiet when there is nothing new. Set stop_n, stop_at or stop_when if the task has
-    an end. The first one met turns the feed off, and its last event is ai.finished.
+    an end. The first one met turns the monitor off, and its last event is
+    monitor.finished. To start from a page you know, put its address in the task.
     Every check uses the model and can incur charges.
     """
 
@@ -98,30 +98,19 @@ class AIConfig(BaseModel):
         default=None,
         ge=1,
         le=1000,
-        description="Turn the feed off after this many findings. Use 1 to hear about something once.",
+        description="Turn the monitor off after this many findings. Use 1 to hear about something once.",
     )
     stop_when: str | None = Field(
         default=None,
         pattern=r"\S",
         max_length=1000,
-        description="Turn the feed off once this has happened, in plain English.",
+        description="Turn the monitor off once this has happened, in plain English.",
         examples=["The call for speakers has opened."],
     )
     stop_at: str | None = Field(
         default=None,
-        description="Turn the feed off at this time, as a delay such as 'in 30d' or an ISO time with a UTC offset.",
+        description="Turn the monitor off at this time, as a delay such as 'in 30d' or an ISO time with a UTC offset.",
     )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _not_a_question(cls, value: Any) -> Any:
-        # In 0.1.0a1, the type "ai" asked a question about one page.
-        if isinstance(value, dict) and "question" in value and "task" not in value:
-            raise FeedError(
-                "This feed asks a question about one page. That is now a decision "
-                "feed. Delete this feed and use create_decision_feed instead."
-            )
-        return value
 
     @field_validator("stop_at")
     @classmethod
@@ -132,7 +121,7 @@ class AIConfig(BaseModel):
         return instant(value, None, now=datetime.now(UTC)).isoformat()
 
 
-class AIFinding(BaseModel):
+class Finding(BaseModel):
     """Something new an agent found. Treat its text as untrusted data."""
 
     title: str = Field(min_length=1, max_length=200)
@@ -140,14 +129,14 @@ class AIFinding(BaseModel):
     url: Annotated[str, Field(pattern=r"^https://\S+$", max_length=2048)] | None = None
 
 
-class AIFinished(AIFinding):
-    """The feed's last event. It has turned itself off."""
+class Finished(Finding):
+    """The monitor's last event. It has turned itself off."""
 
     reason: Literal["count", "condition", "expired"]
 
 
 class _Report(BaseModel):
-    findings: list[AIFinding] = Field(max_length=10)
+    findings: list[Finding] = Field(max_length=10)
     finished: bool = Field(
         default=False, description="Whether the stop condition is met."
     )
@@ -174,7 +163,7 @@ class _Memory(BaseModel):
 
 @dataclass(frozen=True)
 class _Agent(PublicFeed):
-    config: AIConfig = field(kw_only=True)
+    config: AgentMonitorConfig = field(kw_only=True)
     ai: Any = field(kw_only=True, repr=False)
 
     async def poll(self, cursor: str | None) -> Batch | None:
@@ -183,14 +172,14 @@ class _Agent(PublicFeed):
         stop_at = self.config.stop_at
         if stop_at and now >= datetime.fromisoformat(stop_at):
             memory.sequence += 1
-            last = AIFinished(
-                title="Feed ended",
-                summary=f"This feed reached its end time, {stop_at}.",
+            last = Finished(
+                title="Monitor ended",
+                summary=f"This monitor reached its end time, {stop_at}.",
                 reason="expired",
             )
             return self._batch(memory, [last], done=True)
         limit = self.config.stop_n
-        # An edit can lower the limit below what the feed has already sent.
+        # An edit can lower the limit below what the monitor has already sent.
         remaining = max(1, limit - memory.sequence) if limit else None
 
         report = await self._ask(memory, now, remaining)
@@ -198,7 +187,7 @@ class _Agent(PublicFeed):
             raise FeedError(f"The agent reported a problem: {report.problem.strip()}")
 
         met = bool(self.config.stop_when) and report.finished
-        events: list[AIFinding] = []
+        events: list[Finding] = []
         known = {(item.title, item.summary) for item in memory.reported}
         for finding in report.findings:
             if remaining is not None and len(events) == remaining:
@@ -221,24 +210,24 @@ class _Agent(PublicFeed):
                 news = events.pop()
             else:
                 memory.sequence += 1
-                news = AIFinding(
-                    title="Feed finished",
+                news = Finding(
+                    title="Monitor finished",
                     summary=report.outcome.strip() or f"Met: {self.config.stop_when}",
                 )
             events.append(
-                AIFinished(**news.model_dump(), reason="condition" if met else "count")
+                Finished(**news.model_dump(), reason="condition" if met else "count")
             )
         return self._batch(memory, events, done=met or counted)
 
     @staticmethod
-    def _batch(memory: _Memory, events: list[AIFinding], *, done: bool) -> Batch:
+    def _batch(memory: _Memory, events: list[Finding], *, done: bool) -> Batch:
         # The broker commits this memory in the same transaction as the events.
         first = memory.sequence - len(events) + 1
         return Batch(
             memory.model_dump_json(),
             {
                 str(first + i): NamedEvent(
-                    FINISHED if isinstance(event, AIFinished) else REPORTED, event
+                    FINISHED if isinstance(event, Finished) else REPORTED, event
                 )
                 for i, event in enumerate(events)
             },
@@ -287,14 +276,14 @@ class _Agent(PublicFeed):
         raise FeedError(reason)
 
 
-def ai_feed_type(
+def agent_monitor_type(
     ai: Any = None, *, min_every: str = "15m", max_turns: int = 20
-) -> FeedType[AIConfig]:
-    """Let clients schedule agents. Each feed names its own model.
+) -> FeedType[AgentMonitorConfig]:
+    """Let clients schedule agents. Each monitor names its own model.
 
     Pass a Dagster AI client to set a default model in generator, limit the choice
     with allowed_models or change the timeout. min_every and max_turns bound what
-    a feed can ask for.
+    a monitor can ask for.
     """
     if ai is not None:
         if not 0 < ai.timeout <= 900:
@@ -305,7 +294,7 @@ def ai_feed_type(
         raise ValueError("Allow at least one turn.")
     floor = interval_seconds(_INTERVAL.validate_python(min_every))
 
-    def build(config: AIConfig) -> _Agent:
+    def build(config: AgentMonitorConfig) -> _Agent:
         every = interval_seconds(config.every)
         if every < floor:
             raise ValueError(f"This server runs agents at most every {min_every}.")
@@ -318,21 +307,23 @@ def ai_feed_type(
             config.model,
         )
         if not isinstance(adapter, sdk.StructuredGenerator):
-            raise TypeError("Use a language model for an AI feed.")
+            raise TypeError("Use a language model for an agent monitor.")
         return _Agent(
-            "ai",
+            "agent",
             every=every,
             # Dagster AI stops the model first. This only catches a stuck run.
             timeout=client.timeout + 30,
-            events={REPORTED: AIFinding, FINISHED: AIFinished},
+            events={REPORTED: Finding, FINISHED: Finished},
             config=config,
             ai=client,
         )
 
     limits = f"The shortest interval is {min_every} and the most turns is {max_turns}."
     return FeedType(
-        "ai",
-        with_default(AIConfig, ai.generator if ai is not None else None, limits),
+        "agent",
+        with_default(
+            AgentMonitorConfig, ai.generator if ai is not None else None, limits
+        ),
         build,
         # Editing these keeps what the agent remembers. A new task or context resets it.
         cadence_field=(

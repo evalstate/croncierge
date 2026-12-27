@@ -6,7 +6,7 @@ import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 
-from croncierge import Croncierge
+from croncierge import Croncierge, Tasks
 
 APPS = {
     "show_board": "ui://messages/messages.html",
@@ -52,11 +52,11 @@ async def test_the_page_loads_nothing_else(client, name):
 
 
 async def test_apps_leave_with_their_amenity(tmp_path):
-    server = Croncierge(tmp_path / "off.db", catalog=False, disable=["messages"])
+    server = Croncierge(tmp_path / "off.db", amenities=[Tasks()])
     async with Client(server) as client:
         assert "show_board" not in {tool.name for tool in await client.list_tools()}
         uris = {str(resource.uri) for resource in await client.list_resources()}
-        assert uris == {APPS["show_activity"], APPS["show_tasks"]}
+        assert uris == {APPS["show_tasks"]}
 
 
 async def test_a_mounted_server_still_serves_the_page(tmp_path):

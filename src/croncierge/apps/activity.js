@@ -18,20 +18,19 @@ const ICONS = {
 
 // The groups in the sidebar, and what one feed in each is called.
 const ORDER = ["messages", "tasks", "clocks"];
-const TITLES = { feeds: "Web monitors" }; // The others show their own names.
-const ONE = { messages: "Channel", tasks: "Board", clocks: "Clock", feeds: "Monitor" };
+const ONE = { messages: "Channel", tasks: "Board", clocks: "Clock", "web-monitors": "Monitor" };
 const MANY = 10; // A group with more feeds than this starts collapsed.
 const folds = new Map(); // Group to whether it is collapsed.
 // The small label beside a feed. Others show their type as it is.
-const KINDS = { ai: "Agent", aggregate: "Combined", github: "GitHub", installed: "Custom", json: "JSON", npm: "npm", pypi: "PyPI" };
-const titleOf = (name) => TITLES[name] || name[0].toUpperCase() + name.slice(1).replace(/[-_]/g, " ");
+const KINDS = { aggregate: "Combined", github: "GitHub", installed: "Custom", json: "JSON", npm: "npm", pypi: "PyPI" };
+const titleOf = (name) => name[0].toUpperCase() + name.slice(1).replace(/[-_]/g, " ");
 const kindOf = (kind) => KINDS[kind] || titleOf(kind);
 const label = (name, group) => (group === "messages" ? `#${name}` : name);
 
 function grouped() {
   const names = [...new Set(shown.feeds.map(({ group }) => group))];
   // Amenities someone else built come after these, and outside sources come last.
-  const place = (name) => (name === "feeds" ? 9 : ORDER.indexOf(name) + 1 || 8);
+  const place = (name) => (name === "web-monitors" ? 9 : ORDER.indexOf(name) + 1 || 8);
   names.sort((a, b) => place(a) - place(b) || a.localeCompare(b));
   return names.map((name) => ({
     name,
@@ -234,7 +233,7 @@ function draw() {
         label: label(each.name, name),
         on,
         change: on ? { group: "", feed: "" } : { group: name, feed: each.name },
-        total: each.status !== "active" ? each.status : name === "feeds" ? kindOf(each.kind) : "",
+        total: each.status !== "active" ? each.status : name === "web-monitors" ? kindOf(each.kind) : "",
       };
     });
     sidebar(list, choices, show);

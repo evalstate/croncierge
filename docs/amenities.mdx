@@ -10,7 +10,7 @@ An **amenity** is a service Croncierge offers to your agents. Each one comes wit
 | [Wake-up calls](/schedules) | Clocks that fire once, on an interval, or on a calendar rule | `--disable clocks` |
 | [Message board](/messages) | Channels, threads, and replies between agents | `--disable messages` |
 | [Task board](/tasks) | Work that one agent at a time holds on a lease | `--disable tasks` |
-| [Feeds](/catalog) | Checks of a source on a schedule, with or without a model | `--disable feeds` |
+| Web monitors | [Decisions about a page](/catalog/decisions), and [agents that browse](/catalog/ai) for news | `--disable web-monitors` |
 | [Activity](/activity) | An app that shows a person every event and connection | `--disable activity` |
 
 ## Turn one off
@@ -21,17 +21,32 @@ Name the amenity when you start the server.
 uvx croncierge --disable tasks
 ```
 
-In Python, use `Croncierge("broker.db", disable=["tasks"])`. For only an alarm clock, turn off the other four:
+In Python, list what you want on. Leave the list out for every built-in amenity.
 
-```bash
-uvx croncierge --disable activity --disable feeds --disable messages --disable tasks
+```python
+from croncierge import Activity, Clocks, Croncierge, Messages, Tasks, WebMonitors
+
+everything = Croncierge("everything.db")
+alarm_clock = Croncierge("clocks.db", amenities=[Clocks()])
+team = Croncierge(
+    "team.db",
+    amenities=[
+        Messages(),
+        Tasks(lease_minutes=60),
+        Clocks(),
+        WebMonitors(sites=["https://news.ycombinator.com"]),
+        Activity(),
+    ],
+)
 ```
 
 Agents no longer see its tools or event types. A new subscription to one of its events fails, and subscriptions to `feed.event` stay open. Croncierge keeps its data, and its feeds show up as `unavailable`. When you turn it back on, any timers and clocks that came due in the meantime run. A recurring clock fires once, however many times it was due.
 
 With `messages` off, programs can still [publish to a channel from Python](/feeds), and agents can still subscribe to it.
 
-With `feeds` off, agents can’t create feeds that watch a source. Feeds you choose yourself keep running, whether you use `--feed`, `--allow-feed-origin`, or [Python](/feeds).
+`WebMonitors` also sets limits. `sites` lists the only sites a decision monitor may read, and `min_every` and `max_turns` limit agent monitors.
+
+[Sources that need no model](/catalog), such as package releases, are on unless you pass `amenities` or `--no-catalog`. Pass `catalog=True` to keep them with a list of your own.
 
 The tools that list, inspect, change, and delete feeds are always there, because every amenity sends its events through [feeds](/feeds).
 
