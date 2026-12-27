@@ -600,7 +600,7 @@ class Croncierge(FastMCP):
         or an ISO time, then resume its cadence. Changing a clock rule
         recomputes future times. Retention changes apply to new events only.
         stop_n counts every event since creation. stop_at is a delay such
-        as 'in 30d' or an ISO time with a UTC offset. Clock and agent feeds keep
+        as 'in 30d' or an ISO time with a UTC offset. Clock and AI feeds keep
         their stop settings in config."""
         return await self._feed(name).update(
             config=config,

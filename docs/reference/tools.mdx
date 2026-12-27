@@ -213,7 +213,7 @@ Pause a feed. Send `paused: false` to resume it.
 
 - To change feed settings, put only the fields you want to change in `config`. For example, `{"name":"review","config":{"when":"in 5m"}}` moves the reminder to five minutes from now. Changing a clock’s timing rule recalculates its deadlines. Replacing an aggregate’s `sources` affects future arrivals. Changing the interval of a built-in feed preserves its checkpoint. [Custom feed types](/feeds#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
 - `snooze_until` delays the next clock firing to a future time or delay and resumes a paused clock. It must fall at or after the next deadline and within any end time.
-- `stop_n` and `stop_at` change [when a feed ends](/catalog#stop-a-feed-automatically). The count includes every event since you created the feed. For a clock or an [agent feed](/catalog/agent#turn-itself-off), put them inside `config`.
+- `stop_n` and `stop_at` change [when a feed ends](/catalog#stop-a-feed-automatically). The count includes every event since you created the feed. For a clock or an [AI feed](/catalog/ai#turn-itself-off), put them inside `config`.
 - `retention` changes the expiry of future entries on a regular feed. Inbox mode is fixed at creation.
 
 ## delete_feed
