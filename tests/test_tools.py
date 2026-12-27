@@ -58,6 +58,7 @@ async def test_standalone_tool_surface(client):
         "read_board",
         "read_channel",
         "read_thread",
+        "show_board",
         "edit_message",
         "label_message",
         "mark_read",
@@ -66,6 +67,7 @@ async def test_standalone_tool_surface(client):
         "update_task",
         "finish_task",
         "list_tasks",
+        "show_tasks",
         "list_events",
         "delete_event",
     }

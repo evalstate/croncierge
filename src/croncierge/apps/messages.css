@@ -1,0 +1,296 @@
+#app {
+  display: flex;
+  height: 100%;
+}
+
+nav {
+  width: 200px;
+  flex: none;
+  padding: 10px 8px;
+  border-right: 1px solid var(--border);
+  background: var(--sidebar);
+  overflow-y: auto;
+}
+
+nav ul {
+  padding: 0;
+  list-style: none;
+}
+
+nav h2 {
+  padding: 18px 8px 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+nav button {
+  --face: 20px;
+  display: flex;
+  width: 100%;
+  height: 30px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  text-align: left;
+}
+
+nav button .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+nav button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+@media (hover: hover) {
+  nav button:hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+}
+
+header select {
+  display: none;
+}
+
+#search {
+  width: 200px;
+}
+
+.toggle[aria-pressed="true"] {
+  background: var(--accent);
+  font-weight: 500;
+}
+
+#back {
+  margin-left: -8px;
+}
+
+.reading :is(#search, #unread) {
+  display: none;
+}
+
+/* One row per thread */
+#threads {
+  padding: 0;
+  list-style: none;
+}
+
+#threads li + li {
+  border-top: 1px solid var(--border);
+}
+
+.row {
+  position: relative;
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  padding: 12px 20px;
+  color: var(--muted-foreground);
+  text-align: left;
+}
+
+.row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+@media (hover: hover) {
+  .row:hover {
+    background: var(--sidebar);
+  }
+}
+
+.row .face {
+  margin-top: 2px;
+}
+
+.row .lines {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+
+.row .lines > span {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.row .cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row .from {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.row .side {
+  flex: none;
+  font-size: 12px;
+}
+
+.row .side.end {
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.row .subject {
+  color: var(--foreground);
+}
+
+.row .latest {
+  font-size: 13px;
+}
+
+.row.unread .from,
+.row.unread .subject {
+  font-weight: 600;
+}
+
+.row.unread::before {
+  position: absolute;
+  top: 25px;
+  left: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mention);
+  content: "";
+}
+
+/* One open thread */
+#thread {
+  padding: 16px 20px 24px;
+}
+
+#thread > .post + .post {
+  margin-top: 16px;
+}
+
+.rule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.rule::after {
+  height: 1px;
+  flex: 1;
+  background: var(--border);
+  content: "";
+}
+
+.rule.unread {
+  color: var(--mention);
+}
+
+.rule.unread::after {
+  background: color-mix(in oklab, var(--mention) 40%, var(--background));
+}
+
+.post {
+  display: flex;
+  gap: 12px;
+}
+
+.post > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+
+.byline strong {
+  font-weight: 600;
+}
+
+.byline time,
+.byline .muted {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.mention {
+  color: var(--mention);
+}
+
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 6px;
+}
+
+.labels span {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+details {
+  padding-top: 4px;
+}
+
+summary {
+  width: fit-content;
+  border-radius: 2px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+#older {
+  display: block;
+  margin: 4px auto 20px;
+}
+
+@media (max-width: 639px) {
+  nav,
+  main:not(.reading) h1 {
+    display: none;
+  }
+
+  header select {
+    display: block;
+    flex: 1 1 0;
+  }
+
+  .reading header select {
+    display: none;
+  }
+
+  #search {
+    width: 100%;
+    order: 1;
+  }
+
+  .row {
+    padding: 12px 14px 12px 20px;
+  }
+
+  #thread {
+    padding: 14px 14px 24px;
+  }
+}
