@@ -3,7 +3,7 @@ title: "Decision monitor"
 description: "A model evaluates the pages you choose. Ask a question and get an alert as soon as the answer is yes."
 ---
 
-A decision monitor uses a model to evaluate information you point it to. It watches a page you choose and asks a decision model a yes-or-no question about the text, which costs less than running an agent. If you don’t know which page to watch, use an [agent monitor](/catalog/ai), where an agent collects the information.
+A decision monitor uses a model to evaluate information you point it to. It watches a page you choose and asks a decision model a yes-or-no question about the text, which costs less than running an agent. If you don’t know which page to watch, use an [agent monitor](/monitors/agent), where an agent collects the information.
 
 To follow incident updates, use a [service incident feed](/catalog/incidents). For a specific field, try a [JSON check](/catalog/web#compare-a-json-field). Both work without a model.
 
@@ -17,10 +17,10 @@ Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every t
 
 Croncierge reads the page you specify. It asks a decision model about the text on the first check and again when the text changes.
 
-If the model finds an active incident on the first check, you’ll get an alert with the page link. Otherwise, the feed waits for a “yes.” You’ll hear again when the incident clears. An uncertain answer leaves the last definite answer in place.
+If the model finds an active incident on the first check, you’ll get an alert with the page link. Otherwise, the monitor waits for a “yes.” You’ll hear again when the incident clears. An uncertain answer leaves the last definite answer in place.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the feed.
+  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the monitor.
 
   ```json feed.event
   {"feeds": ["npm-publishing"]}
@@ -49,12 +49,12 @@ If the model finds an active incident on the first check, you’ll get an alert 
 Use Croncierge’s decision monitor to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
 </Prompt>
 
-With `links`, the feed remembers which links it has seen on the page. The first check records the existing posts quietly. After that, Croncierge opens each new post once, asks the decision model your question, and tells you about the ones that answer “yes.” A check with no new posts makes no model calls. Leave out the question and model to hear about every new link.
+With `links`, the monitor remembers which links it has seen on the page. The first check records the existing posts quietly. After that, Croncierge opens each new post once, asks the decision model your question, and tells you about the ones that answer “yes.” A check with no new posts makes no model calls. Leave out the question and model to hear about every new link.
 
 If the site publishes an RSS feed or sitemap and you want every post, an [article feed](/catalog/articles) does that without a model.
 
 <Accordion title="MCP request and subscription">
-  Subscribe to the feed by name.
+  Subscribe to the monitor by name.
 
   ```json feed.event
   {"feeds": ["prefect-fastmcp"]}
@@ -91,7 +91,7 @@ With a `prompt` feed, a model chooses which approved pages to read and can reque
 You’ll get the first “yes” and a link to the cited page, even if the incident was already active. The model must quote a page it read during that check. Croncierge verifies that the quote appears in the text. Check the source before acting because the model can still misinterpret it.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the feed.
+  [Subscribe to `feed.event`](/subscriptions#catch-the-first-alert) before creating the monitor.
 
   ```json feed.event
   {"feeds": ["npm-provenance"]}
@@ -123,7 +123,7 @@ uvx --python 3.12 croncierge
 
 A decision monitor can read any public HTTPS page. It refuses addresses inside your network and doesn’t follow redirects. A page can have up to 40,000 characters of text and 2 MiB of HTML. A larger page fails the check, and the reason appears in `check.error`. To allow only some sites, use [`WebMonitors(sites=[...])`](/amenities#turn-one-off).
 
-A feed with a question names its own `model`. You can change it later without losing what the feed has seen. It must be a dedicated decision model, such as `typesafe:jev-latest`. Croncierge sends it the question and the extracted page text. Any client of this server can start checks on your account.
+A monitor with a question names its own `model`. You can change it later without losing what the monitor has seen. It must be a dedicated decision model, such as `typesafe:jev-latest`. Croncierge sends it the question and the extracted page text. Any client of this server can start checks on your account.
 
 Two more settings go to Dagster AI’s `ai.decide`. Use `instructions` to explain what counts as a yes. Raise or lower `threshold`, from 0.5 to 1, to set how sure the model must be. The default is 0.9, and anything less is uncertain.
 
@@ -135,7 +135,7 @@ Run this example from the root of a current [Croncierge checkout](https://github
 
 The tests use [an offline decision adapter](https://github.com/jlowin/croncierge/blob/main/tests/test_web_feeds.py) and [a local model fixture](https://github.com/jlowin/croncierge/blob/main/tests/test_prompts.py). They don’t verify live inference providers.
 
-The example exports `feed_types` from a trusted Python file. When a client creates a feed, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--feed-env`. For [external workers](/dagster#connect-data-sources), install the module and configure the key there too.
+The example exports `feed_types` from a trusted Python file. When a client creates a monitor, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--feed-env`. For [external workers](/dagster#connect-data-sources), install the module and configure the key there too.
 
 External inference requires `allow_external=True` and can send the question and extracted page text to the provider. Only enable it if you can share those inputs and pay for checks started by any client of this server.
 

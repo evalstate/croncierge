@@ -116,7 +116,7 @@ uvx croncierge \
 
 Each flag allows clients to request checks on **any path** at that exact origin. Omit the trailing slash. Subdomains need separate approval. Croncierge sends a GET without credentials, checks that the destination is public on every request, and never follows redirects. URLs cannot contain an IP address, explicit port, credentials, query string, or fragment.
 
-This also enables [article feeds](/catalog/articles) on those sites. To ask a question about page text, see [Decision feed](/catalog/decisions).
+This also enables [article feeds](/catalog/articles) on those sites. To ask a question about page text, see [Decision feed](/monitors/decision).
 
 The client’s [MCP tool list](/reference/tools#more-feed-tools) shows the checks available on this server. Checks default to every five minutes. Changing only [`every`](/catalog#change-the-interval) preserves the previous result.
 

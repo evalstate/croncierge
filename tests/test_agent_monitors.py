@@ -357,7 +357,7 @@ def test_operator_policy(local):
 
 async def test_agent_guide_example(tmp_path, local):
     bind, _, _ = local
-    page = Path(__file__).resolve().parents[1] / "docs/catalog/ai.mdx"
+    page = Path(__file__).resolve().parents[1] / "docs/monitors/agent.mdx"
     [body] = re.findall(
         r"```json create_agent_monitor\n(.*?)```", page.read_text(), re.DOTALL
     )
