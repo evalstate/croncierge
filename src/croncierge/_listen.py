@@ -14,6 +14,7 @@ from fastmcp_events import EventsClientExtension, subscribe_events
 from pydantic import TypeAdapter, ValidationError
 
 from .events import FEED_EVENT, Filters
+from .models import Topic
 
 
 def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -32,7 +33,7 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         parser.error(
             "Use an HTTPS or loopback HTTP server URL without credentials or query parameters."
         )
-    filters = {
+    filters: dict[str, object] = {
         key: value
         for key, value in (
             ("feeds", args.feeds),
@@ -41,17 +42,25 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         )
         if value
     }
-    if bool(filters) == args.all:
-        parser.error("Choose feed names, --type or --kind, or use --all by itself.")
+    if filters and args.all:
+        parser.error("Use --all without feed names, --type or --kind.")
+    if not (filters or args.all or args.agent):
+        parser.error("Choose feed names, --type, --kind or --agent, or use --all.")
     try:
         for values in filters.values():
             TypeAdapter(Filters).validate_python(values)
+        if args.agent is not None:
+            TypeAdapter(Topic).validate_python(args.agent)
     except ValidationError:
         parser.error(
             "Use up to 100 valid names per filter, for example 'reviews' or 'status/github'."
         )
+    if args.all:
+        filters["all"] = True
+    if args.agent is not None:
+        filters["agent"] = args.agent
     try:
-        asyncio.run(_listen(args.url, filters or {"all": True}, args.once))
+        asyncio.run(_listen(args.url, filters, args.once))
     except KeyboardInterrupt:
         pass
     except Exception as exc:  # noqa: BLE001 - never print raw server errors or credentials

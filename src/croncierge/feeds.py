@@ -175,7 +175,7 @@ class FeedActions:
         context: Context | None = None,
         *,
         sender: str | None = None,
-        to: str | None = None,
+        to: list[str] | None = None,
         in_reply_to: str | None = None,
     ) -> StoredEvent:
         broker = self._server._broker

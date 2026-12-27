@@ -159,6 +159,8 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
         ["reviews", "--all"],
         ["--all", "--type", "message.published"],
         ["--all", "--kind", "release"],
+        ["--agent", "Claude Code"],
+        ["reviews", "--all", "--agent", "reviewer"],
         ["reviews", "--url", "http://user:secret@127.0.0.1:8765/mcp"],
         ["reviews", "--url", "http://example.invalid/mcp"],
     ],

@@ -94,7 +94,8 @@ async def test_published_envelope_matches_push_and_exact_case_poll(server, clien
         {"context": {"blob": "é" * 8192}},
         {"sender": "Claude Code"},
         {"sender": None},
-        {"to": ""},
+        {"to": "reviewer"},
+        {"to": [""]},
         {"in_reply_to": ""},
         {"callback_url": "https://example.invalid"},
     ],
@@ -223,7 +224,7 @@ async def test_agents_sharing_a_topic_address_each_other_and_reply(client):
         return await poll_events_mcp(
             client,
             FEED_EVENT,
-            {"feeds": ["builds", "bell"], "to": [name]},
+            {"feeds": ["builds", "bell"], "agent": name},
             cursor=cursor,
         )
 
@@ -237,7 +238,7 @@ async def test_agents_sharing_a_topic_address_each_other_and_reply(client):
         feed="builds",
         message="Fix main",
         sender="caller",
-        to="fixer",
+        to=["fixer"],
     )
     reply = await call(
         client,
@@ -245,13 +246,13 @@ async def test_agents_sharing_a_topic_address_each_other_and_reply(client):
         feed=request["data"]["feed"],
         message="Fixed",
         sender="fixer",
-        to=request["data"]["payload"]["sender"],
+        to=[request["data"]["payload"]["sender"]],
         in_reply_to=request["event_id"],
     )
     assert "to" not in news["data"]["payload"]
     assert reply["data"]["payload"] == {
         "sender": "fixer",
-        "to": "caller",
+        "to": ["caller"],
         "in_reply_to": request["event_id"],
         "message": "Fixed",
         "context": {},
@@ -270,19 +271,67 @@ async def test_agents_sharing_a_topic_address_each_other_and_reply(client):
         ]
 
 
-async def test_recipient_filter_follows_messages_into_an_aggregate(client):
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        ({"agent": "fixer"}, ["builds:direct", "deploys:group"]),
+        (
+            {"feeds": ["builds"], "agent": "fixer"},
+            ["builds:direct", "builds:everyone", "deploys:group"],
+        ),
+        (
+            {"types": ["clock.fired"], "agent": "fixer"},
+            ["builds:direct", "deploys:group"],
+        ),
+        (
+            {"feeds": ["digest"], "agent": "fixer"},
+            [
+                "builds:direct",
+                "deploys:group",
+                "digest:direct",
+                "digest:everyone",
+            ],
+        ),
+        (
+            {"all": True, "agent": "fixer"},
+            [
+                "builds:direct",
+                "builds:everyone",
+                "deploys:group",
+                "digest:direct",
+                "digest:everyone",
+            ],
+        ),
+    ],
+    ids=["alone", "feeds", "unmatched-types", "aggregate", "all"],
+)
+async def test_agent_filter_selects_messages_by_recipient(client, filters, expected):
+    """An aggregate copies builds. Its copies count only when it is selected."""
     await call(client, "create_topic", name="builds")
-    await call(client, "create_aggregate", name="all-news", sources=["builds"])
-    filters = {"feeds": ["all-news"], "to": ["fixer"]}
+    await call(client, "create_topic", name="deploys")
+    await call(client, "create_aggregate", name="digest", sources=["builds"])
     cursor = (await poll_events_mcp(client, FEED_EVENT, filters)).cursor
-    for recipient in ("reviewer", "fixer"):
-        await call(
+    for feed, message, sender, recipients in (
+        ("builds", "direct", "ci", {"to": ["fixer"]}),
+        ("builds", "everyone", "ci", {}),
+        ("builds", "other", "ci", {"to": ["reviewer"]}),
+        ("builds", "nobody", "ci", {"to": []}),
+        ("builds", "own", "fixer", {}),
+        ("builds", "note-to-self", "fixer", {"to": ["fixer"]}),
+        ("deploys", "group", "ci", {"to": ["reviewer", "fixer"]}),
+    ):
+        receipt = await call(
             client,
             "publish",
-            feed="builds",
-            message="Hello",
-            sender="ci",
-            to=recipient,
+            feed=feed,
+            message=message,
+            sender=sender,
+            **recipients,
         )
-    [event] = (await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)).events
-    assert event.data["payload"]["to"] == "fixer"
+        payload = receipt["data"]["payload"]
+        assert payload.get("to") == recipients.get("to")
+    page = await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
+    assert (
+        sorted(f"{e.data['feed']}:{e.data['payload']['message']}" for e in page.events)
+        == expected
+    )

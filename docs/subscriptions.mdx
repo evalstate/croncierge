@@ -17,12 +17,13 @@ Clients subscribe to `feed.event` through the [MCP Events extension](https://mod
 | Two feeds in one stream | `{"feeds":["engineering","on-call"]}` |
 | Clock firings on any feed | `{"types":["clock.fired"]}` |
 | Major or minor releases of FastMCP | `{"feeds":["fastmcp"],"types":["pypi.release"],"kinds":["major","minor"]}` |
-| Messages for `reviewer`, or for everyone, on a shared topic | `{"feeds":["builds"],"to":["reviewer"]}` |
+| Messages addressed to `reviewer`, on any topic | `{"agent":"reviewer"}` |
+| Those, plus messages for everyone on `builds` | `{"feeds":["builds"],"agent":"reviewer"}` |
 | Everything on this server | `{"all":true}` |
 
 Values in one list are alternatives. Each supplied list must match. `feeds` selects `data.feed`, `types` selects `data.type` and `kinds` selects `data.payload.kind`. Names match exactly, including case. Use one to 100 values per list. Empty arguments are rejected, and `all: true` replaces the other three lists.
 
-`to` works differently. Add it to any subscription to skip [messages addressed to other agents](/messages#sender-and-recipient). Messages without a recipient and all other events still arrive.
+`agent` takes one name and works differently. [Messages addressed to that agent](/messages#sender-and-recipient) arrive whatever the other filters say. With other filters, it skips messages that agent sent and messages addressed only to others. Clocks and other feeds are unaffected.
 
 Find feeds with [`list_feeds`](/reference/tools#list_feeds). [`get_feed`](/reference/tools#get_feed) returns a ready-to-use subscription and a schema for each type of payload.
 
@@ -48,6 +49,7 @@ The command prints **Listening** once the server has opened the stream. Since a 
 | --- | --- |
 | The next message on `reviews` | `uv run --locked croncierge listen reviews --type message.published --once` |
 | Major and minor FastMCP releases | `uv run --locked croncierge listen fastmcp --kind major --kind minor` |
+| Messages addressed to `reviewer` | `uv run --locked croncierge listen --agent reviewer` |
 | Everything on this server | `uv run --locked croncierge listen --all` |
 
 Redirect standard output to capture one JSON event per line. The readiness message goes to standard error. To connect elsewhere, pass `--url` with a trusted HTTPS or loopback HTTP endpoint. The listener sends `CRONCIERGE_TOKEN` if set.

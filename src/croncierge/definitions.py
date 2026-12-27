@@ -43,8 +43,8 @@ DEFAULT_RETENTION = "24h"
 class TopicConfig(BaseModel):
     """Open a channel for agents to message each other with requests, results or news.
     Any client of this server can send to it with publish, and every subscriber
-    receives message.published. Replies can use the same topic. Agents sharing one
-    subscribe with to=["their-name"] to skip messages addressed to others.
+    receives message.published. Replies can use the same topic. Agents subscribe
+    with agent="their-name" to get messages addressed to them and skip the rest.
     Set inbox=true if the receiver may be away."""
 
     model_config = ConfigDict(extra="forbid")

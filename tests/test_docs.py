@@ -507,14 +507,14 @@ async def test_messages_guide_request_and_reply(private_endpoint):
         results, _ = await next_push(
             caller,
             FEED_EVENT,
-            {"feeds": ["testing"], "to": ["timing-dev"]},
+            {"agent": "timing-dev"},
             stack,
             tasks,
         )
         requests, _ = await next_push(
             worker,
             FEED_EVENT,
-            {"feeds": ["testing"], "to": ["test-runner"]},
+            {"agent": "test-runner"},
             stack,
             tasks,
         )
@@ -524,12 +524,12 @@ async def test_messages_guide_request_and_reply(private_endpoint):
         assert not results.done()
 
         tool, answer = reply
-        assert answer["to"] == job.data["payload"]["sender"]
+        assert answer["to"] == [job.data["payload"]["sender"]]
         response = await worker.call_tool(tool, {**answer, "in_reply_to": job.event_id})
         report = await results
         assert report.event_id == response.structured_content["event_id"]
         assert report.event_id != job.event_id
-        assert report.data["payload"]["sender"] == request[1]["to"]
+        assert [report.data["payload"]["sender"]] == request[1]["to"]
         assert report.data["payload"]["in_reply_to"] == job.event_id
 
     async with client() as returning:

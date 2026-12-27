@@ -93,6 +93,10 @@ def main() -> None:
     listen.add_argument(
         "--kind", action="append", help="Match payload.kind. Repeat to add more."
     )
+    listen.add_argument(
+        "--agent",
+        help="Agent name. Prints messages addressed to it, on any topic.",
+    )
     listen.add_argument("--all", action="store_true", help="Subscribe to every feed")
     listen.add_argument("--once", action="store_true", help="Exit after one event")
     listen.add_argument(

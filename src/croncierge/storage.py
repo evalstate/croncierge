@@ -61,7 +61,7 @@ class Store(Protocol):
         *,
         context: Context | None = None,
         sender: str | None = None,
-        to: str | None = None,
+        to: list[str] | None = None,
         in_reply_to: str | None = None,
         now: datetime,
         event_id: str | None = None,

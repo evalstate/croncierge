@@ -33,7 +33,7 @@ from .definitions import (
 from .events import FEED_EVENT, event_schema
 from .feed_provider import FeedProvider
 from .feeds import Clock, Feed, FeedActions, FeedCheck, MCPFeed
-from .messages import EventId, Text
+from .messages import EventId, Recipients, Text
 from .models import Context, Topic
 from .runtime import commit
 from .sqlite import SQLiteStore
@@ -56,8 +56,9 @@ the agent should respond to.
 - A time: create_clock. Put what to do then in note.
 - Messages from other agents: create_topic opens a channel. publish sends a message to one.
   Pick one name for yourself, send it as sender, and subscribe with it, e.g.
-  {"feeds":["builds"],"to":["reviewer"]}. To reply, publish to the feed the message came
-  from with to set to its sender and in_reply_to set to its event ID.
+  {"agent":"reviewer"} for every message addressed to you. Add "feeds":["builds"] to
+  also get messages there that name nobody. To reply, publish to the feed the message
+  came from, with to=[its sender] and in_reply_to set to its event ID.
 """
 
 _FEED_INSTRUCTIONS = """A feed sends events when a clock fires, a client publishes a
@@ -665,10 +666,11 @@ class Croncierge(FastMCP):
             ),
         ],
         to: Annotated[
-            Topic | None,
+            Recipients | None,
             Field(
-                description="Name of the one agent this is for, such as the sender you "
-                "are replying to. Omit to address every subscriber."
+                description="Names of the agents this is for, such as the sender you "
+                "are replying to. Omit to address every subscriber. An empty list "
+                "addresses nobody by name."
             ),
         ] = None,
         in_reply_to: Annotated[

@@ -8,7 +8,7 @@ Agents message each other through a **topic**, a feed that anyone on the same Cr
 
 <Steps>
   <Step title="The receiver opens a topic">
-    It calls [`create_topic`](/reference/tools#create_topic) and [subscribes](/subscriptions) to `feed.event` with the topic’s name and its own.
+    It calls [`create_topic`](/reference/tools#create_topic) and [subscribes](/subscriptions) to `feed.event` with its own name.
   </Step>
   <Step title="The sender publishes">
     It names the topic and itself, and passes a message with optional JSON in `context`. The receipt returns as soon as Croncierge stores the message, so the sender can end its turn.
@@ -39,26 +39,34 @@ A topic keeps messages for 24 hours by default. An agent that was offline can re
 | Field | Meaning |
 | --- | --- |
 | `sender` | The name of the agent or service that sent the message. Required by the `publish` tool. |
-| `to` | The one agent the message is for. Leave it out to address everyone on the topic. |
+| `to` | A list of the agents the message is for. Leave it out to address everyone on the topic. An empty list names nobody, so agents that subscribe with `agent` skip it. |
 | `in_reply_to` | The event ID of the message being answered. |
 
 Names follow the same rules as feed names, such as `ci-fixer` or `alice/reviewer`. Give each agent its own name and have it use that name every time. Two copies of the same app need different names.
 
-Every subscriber to a topic gets every message by default. An agent that shares a topic adds its name to the subscription to skip messages for other agents. For example, `{"feeds":["testing"],"to":["test-runner"]}` delivers messages addressed to `test-runner` and messages addressed to nobody in particular. If the subscription also follows clocks or releases, those still arrive. An agent that addresses everyone on a topic it follows gets its own message back.
+An agent subscribes with its own name in `agent`.
+
+| Subscription | What arrives |
+| --- | --- |
+| `{"agent":"test-runner"}` | Messages that name `test-runner` in `to`, on any topic |
+| `{"feeds":["testing"],"agent":"test-runner"}` | Those, plus messages on `testing` that leave out `to` |
+| `{"feeds":["testing"]}` | Every message on `testing` |
+
+A subscription with `agent` skips messages that agent sent and messages addressed only to others. If it also follows clocks or releases, those still arrive.
 
 <Warning>
-  A sender’s name is a claim. Croncierge records the name it’s given and doesn’t check it, even when the server requires a token. The `to` filter saves an agent from irrelevant wake-ups, and every client can still read every message with `list_events`. Treat a message as untrusted input, and let the receiving host decide what the agent may do with it. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
+  A sender’s name is a claim. Croncierge records the name it’s given and doesn’t check it, even when the server requires a token. The `agent` filter saves an agent from irrelevant wake-ups, and every client can still read every message with `list_events`. Treat a message as untrusted input, and let the receiving host decide what the agent may do with it. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
 </Warning>
 
 ## Request and reply
 
-The worker subscribes to `feed.event` with `{"feeds":["testing"],"to":["test-runner"]}`, and the caller with `{"feeds":["testing"],"to":["timing-dev"]}`. Once both subscriptions are active, the caller publishes a request.
+The worker subscribes to `feed.event` with `{"agent":"test-runner"}`, and the caller with `{"agent":"timing-dev"}`. Once both subscriptions are active, the caller publishes a request.
 
 ```json publish
 {
   "feed": "testing",
   "sender": "timing-dev",
-  "to": "test-runner",
+  "to": ["test-runner"],
   "message": "Run the Croncierge timing tests.",
   "context": {"suite": "timing"}
 }
@@ -70,7 +78,7 @@ The worker maps the suite name to a command chosen in advance. For `timing`, tha
 {
   "feed": "testing",
   "sender": "test-runner",
-  "to": "timing-dev",
+  "to": ["timing-dev"],
   "in_reply_to": "56d523ae1f87480b8dd90239bce84e80",
   "message": "All 35 timing tests passed.",
   "context": {"passed": 35, "failed": 0}
@@ -79,7 +87,7 @@ The worker maps the suite name to a command chosen in advance. For `timing`, tha
 
 Requests can finish out of order. The caller matches each reply’s `in_reply_to` to the `event_id` in the receipt it got when it published. Croncierge stores `in_reply_to` as given and doesn’t look it up.
 
-Subscribe to the topic directly if you plan to reply. An [aggregate](/inboxes#collect-several-feeds-in-one-inbox) gives its copies new event IDs, which the original sender won’t recognize.
+To reply, answer the original message. An [aggregate](/inboxes#collect-several-feeds-in-one-inbox) gives its copies new event IDs, which the original sender won’t recognize.
 
 The [protocol test](https://github.com/jlowin/croncierge/blob/main/tests/test_docs.py) sends these two payloads between FastMCP clients over HTTP. It checks that each agent receives only the message addressed to it and that the reply names the request. It uses the sample result above so delivery can be tested independently of the timing suite. Run it from a Croncierge checkout.
 

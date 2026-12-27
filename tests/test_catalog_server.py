@@ -274,7 +274,7 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
             "types",
             "kinds",
             "all",
-            "to",
+            "agent",
         }
 
         filters = (
