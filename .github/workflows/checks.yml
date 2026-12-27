@@ -54,7 +54,7 @@ jobs:
         run: >-
           uv run --locked --python 3.12 --extra ai
           pytest -q tests/test_agents.py tests/test_prompts.py
-          tests/test_web_feeds.py::test_dagster_ai_decisions_with_offline_adapter
+          tests/test_web_feeds.py
 
   dagster:
     name: Embedded Dagster
