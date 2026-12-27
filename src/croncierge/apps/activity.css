@@ -1,0 +1,145 @@
+#connections {
+  display: none;
+}
+
+#feeds {
+  padding-top: 10px;
+}
+
+#feeds section {
+  margin-top: 2px;
+}
+
+.head {
+  position: relative;
+}
+
+.head button {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.head .fold {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  place-items: center;
+}
+
+.head .chevron {
+  margin: 0;
+}
+
+.fold[aria-expanded="false"] .chevron {
+  transform: rotate(-90deg);
+}
+
+#feeds ul button {
+  padding-left: 20px;
+}
+
+.glyph {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--muted-foreground);
+}
+
+.glyph svg {
+  width: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--done);
+  content: "";
+}
+
+.failing {
+  color: var(--destructive);
+}
+
+#clients h2 {
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#clients h2 .count {
+  padding-left: 8px;
+}
+
+#clients ul:not(:last-child) {
+  border-bottom: 1px solid var(--border);
+}
+
+.body pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.body section {
+  display: grid;
+  gap: 8px;
+}
+
+.receipt {
+  --face: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.receipt time {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.id {
+  font: 11px/1.5 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+@media (max-width: 639px) {
+  #connections {
+    display: block;
+    order: 1;
+  }
+
+  main:not(.reading) :is(#feed, #agent) {
+    flex: 1 1 35%;
+  }
+
+  .reading #connections {
+    display: none;
+  }
+
+  #search {
+    order: 2;
+    width: auto;
+    flex: 1 1 40%;
+  }
+}

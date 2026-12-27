@@ -1,0 +1,43 @@
+---
+title: "Activity"
+description: "See every event as it arrives, who it went to, and which agents are subscribed."
+---
+
+The activity app shows a person what a Croncierge server is doing. Ask any connected agent for it.
+
+<Prompt description="See the activity">
+Show me the Croncierge activity.
+</Prompt>
+
+In a host that supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), it opens in the conversation and adds new events while it’s on screen. Select an event for its payload and the subscriptions that received it. The sidebar has a group for each [amenity](/amenities):
+
+| Group | What it lists |
+| --- | --- |
+| Messages | Your channels |
+| Tasks | Your task boards |
+| Clocks | Your timers and schedules |
+| Web monitors | What you watch, with a label for its kind, such as Decision, Agent, or PyPI. Aggregates are here too, as Combined |
+
+Choose a group to see everything in it, or one of its items or an agent to see only those events. An amenity you build gets a group with its own name.
+
+![The activity app, with channels, task boards, clocks, web monitors, and agents on the left and the latest events on the right](/images/activity.png)
+
+Watching is free of side effects. It wakes no agent and marks nothing as read.
+
+## See who is connected
+
+**Connections** lists each open subscription: the agent it named, the client, what it asked for, and how many events it was sent. Below that are the clients that called a tool in the last hour. This is the place to look when an agent should have been woken and wasn’t.
+
+A subscription appears under an agent’s name when it includes [`agent`](/messages#subscribe-with-a-name). Otherwise, it appears under the client’s name.
+
+A client that polls is listed until it has been quiet for five minutes. A [webhook](/webhooks) shows its host name, the time of its last delivery, and its last error. It has no count of events sent.
+
+## How far back it goes
+
+The app opens with the latest 100 events, and **Show older events** loads more. It can load any event the server still [keeps](/feeds). Events you’ve already seen stay in the open app after the server drops them, up to the latest 2,000.
+
+Connections and the list of who received an event cover the time since the server started. If several servers share a database, each one knows only its own.
+
+Anyone who can call tools on this server can open the app and see every subscription. To remove it, [turn off](/amenities#turn-one-off) `activity`.
+
+In other hosts, the agent gets the same as text. The app comes from the [`show_activity`](/reference/tools#show_activity) tool.

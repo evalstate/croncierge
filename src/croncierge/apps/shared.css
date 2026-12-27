@@ -68,6 +68,10 @@ select {
   letter-spacing: inherit;
 }
 
+button:disabled {
+  cursor: default;
+}
+
 button {
   padding: 0;
   border: 0;
@@ -132,6 +136,15 @@ select.field option {
   place-items: center;
   border-radius: var(--radius);
   color: var(--muted-foreground);
+}
+
+/* Connected now */
+.online {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--done);
 }
 
 .count {
@@ -373,6 +386,175 @@ h1 {
   color: var(--mention);
 }
 
+ul.rows {
+  padding: 0;
+  list-style: none;
+}
+
+ul.rows li + li {
+  border-top: 1px solid var(--border);
+}
+
+.line {
+  position: relative;
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  padding: 12px 20px;
+  color: var(--muted-foreground);
+  text-align: left;
+}
+
+.line:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+@media (hover: hover) {
+  .line:hover {
+    background: var(--sidebar);
+  }
+}
+
+.line .face {
+  margin-top: 2px;
+}
+
+.line .lines {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+
+.line .lines > span {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.line .cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line .from {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.line .side {
+  flex: none;
+  font-size: 12px;
+}
+
+.line .side.cut {
+  flex: 0 100 auto;
+}
+
+.line .side.end {
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.line .subject {
+  color: var(--foreground);
+}
+
+.line .latest {
+  font-size: 13px;
+}
+
+.line.unread .from,
+.line.unread .subject {
+  font-weight: 600;
+}
+
+.line.unread::before {
+  position: absolute;
+  top: 25px;
+  left: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mention);
+  content: "";
+}
+
+/* One item, with its properties at the side */
+.page {
+  display: grid;
+  align-content: start;
+  gap: 16px 24px;
+  padding: 20px;
+  grid-template: "title properties" auto "body properties" 1fr / minmax(0, 1fr) 172px;
+}
+
+.body {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 16px;
+  grid-area: body;
+}
+
+.page h2 {
+  grid-area: title;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+h3 {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+dl {
+  --face: 20px;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  grid-area: properties;
+  font-size: 13px;
+}
+
+dt {
+  padding-bottom: 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 1100px) {
+  .page {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 32px 24px;
+    column-gap: 48px;
+  }
+}
+
+.chevron {
+  width: 14px;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
 @keyframes arrive {
   from {
     background: var(--arrived);
@@ -411,5 +593,30 @@ h1 {
   .field {
     height: 36px;
     font-size: 16px;
+  }
+
+  .line {
+    padding: 12px 14px 12px 20px;
+  }
+
+  .page {
+    padding: 16px 14px;
+    grid-template: "title" "properties" "body" / minmax(0, 1fr);
+  }
+
+  dl {
+    gap: 8px;
+  }
+
+  dl > div {
+    display: flex;
+    align-items: center;
+  }
+
+  dt {
+    width: 96px;
+    padding: 0;
+    flex: none;
+    font-size: 13px;
   }
 }

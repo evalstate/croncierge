@@ -93,6 +93,10 @@ async def test_signed_lease_survives_renewal_restart_and_retry(tmp_path, overdue
                     "create_clock",
                     {"name": "test", "when": "in 3s"},
                 )
+                shown = await caller.call_tool("show_activity", {})
+                [hook] = shown.structured_content["subscriptions"]
+                assert (hook["delivery"], hook["client"]) == ("webhook", "127.0.0.1")
+                assert hook["arguments"] == {"feeds": ["test"]}
         for path in (tmp_path / "leases").rglob("*"):
             if path.is_file():
                 assert secret.encode() not in path.read_bytes()

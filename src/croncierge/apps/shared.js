@@ -67,14 +67,13 @@ async function callTool(fallback, input) {
 }
 
 // Read again while someone can see the app, less often when nothing changes.
-function keepFresh(refresh) {
-  const shortest = 5_000;
+function keepFresh(refresh, shortest = 5_000, longest = 60_000) {
   let wait = shortest;
   let timer;
   let visible = true;
   const tick = async () => {
     const changed = await refresh();
-    wait = changed ? shortest : Math.min(wait * 1.3, 60_000);
+    wait = changed ? shortest : Math.min(wait * 1.3, longest);
     plan();
   };
   const plan = (soon) => {
@@ -124,6 +123,23 @@ function button(className, label, onclick) {
   node.onclick = onclick;
   return node;
 }
+
+function svg(className, ...shapes) {
+  const make = (tag, attributes) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    return node;
+  };
+  const node = make("svg", { class: className, viewBox: "0 0 16 16", "aria-hidden": "true" });
+  node.append(...shapes.map(([tag, attributes]) => make(tag, attributes)));
+  return node;
+}
+
+function property(name, ...value) {
+  return el("div", "", el("dt", "", name), el("dd", "", ...value));
+}
+
+const person = (agent) => [face(agent), agent];
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -227,12 +243,13 @@ function options(select, choices, value) {
 
 // Choices in the sidebar. Each has a label and the change it makes to the view.
 function sidebar(list, choices, choose) {
-  reconcile(list, choices.map((choice) => [choice.label, choice]), ({ label, on, change, agent, tag, total }) => {
+  reconcile(list, choices.map((choice) => [choice.label, choice]), ({ label, on, change, agent, tag, total, live }) => {
     const node = button("", "", () => choose(change));
     if (agent) node.append(face(agent));
     if (tag) node.append(dot(tag));
     node.append(el("span", "name", label));
     if (total) node.append(el("span", "count", total));
+    if (live) node.append(el("span", "online"));
     node.title = label;
     node.setAttribute("aria-pressed", String(on));
     return el("li", "", node);

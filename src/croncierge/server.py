@@ -335,8 +335,8 @@ class Croncierge(FastMCP):
     Pass a database path for the default SQLite backend, or inject a Store.
     Python callers and MCP clients use the same methods. Run the server to
     activate clocks, upstream producers, streams and webhook delivery.
-    Built-in amenities are on. Name any you do not want in disable: clocks, feeds,
-    messages or tasks. catalog=False is the same as disabling feeds.
+    Built-in amenities are on. Name any you do not want in disable: activity,
+    clocks, feeds, messages or tasks. catalog=False is the same as disabling feeds.
     """
 
     def __init__(
@@ -423,6 +423,8 @@ class Croncierge(FastMCP):
             auth=auth,
         )
         self.add_extension(self._broker.events)
+        if "activity" not in off:
+            self.add_middleware(self._broker.events.connections)
         offered = dict(self._broker.models)
         for name, build in AMENITIES.items():
             amenity = build()

@@ -30,17 +30,6 @@ header select.none {
   font-weight: 500;
 }
 
-.chevron {
-  width: 14px;
-  margin-left: auto;
-  color: var(--muted-foreground);
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.5;
-}
-
 .folded .chevron {
   transform: rotate(-90deg);
 }
@@ -168,36 +157,6 @@ section.none {
 }
 
 /* One task */
-.page {
-  display: grid;
-  align-content: start;
-  gap: 16px 24px;
-  padding: 20px;
-  grid-template: "title properties" auto "body properties" 1fr / minmax(0, 1fr) 172px;
-}
-
-.body {
-  display: grid;
-  min-width: 0;
-  align-content: start;
-  gap: 16px;
-  grid-area: body;
-}
-
-.page h2 {
-  grid-area: title;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.35;
-}
-
-h3 {
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 500;
-}
-
 .blocker {
   display: flex;
   gap: 8px;
@@ -253,29 +212,6 @@ h3 {
   font-size: 12px;
 }
 
-dl {
-  --face: 20px;
-  display: grid;
-  align-content: start;
-  gap: 14px;
-  grid-area: properties;
-  font-size: 13px;
-}
-
-dt {
-  padding-bottom: 4px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-
-dd {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
 /* Side by side when there is room, as on a full screen */
 @media (min-width: 1100px) {
   #columns {
@@ -284,13 +220,6 @@ dd {
 
   .reading #columns {
     display: none;
-  }
-
-  .page {
-    max-width: 960px;
-    margin: 0 auto;
-    padding: 32px 24px;
-    column-gap: 48px;
   }
 
   #list:has(.columns:not([hidden])) {
@@ -402,26 +331,5 @@ dd {
 
   .title {
     white-space: normal;
-  }
-
-  .page {
-    padding: 16px 14px;
-    grid-template: "title" "properties" "body" / minmax(0, 1fr);
-  }
-
-  dl {
-    gap: 8px;
-  }
-
-  dl > div {
-    display: flex;
-    align-items: center;
-  }
-
-  dt {
-    width: 96px;
-    padding: 0;
-    flex: none;
-    font-size: 13px;
   }
 }
