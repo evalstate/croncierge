@@ -124,5 +124,5 @@ A fresh subscription starts at the current position. To resume, keep the opaque 
 Replay survives server restarts within each feed’s retention period. If `stream.truncated` is true, the server could not supply the entire range. Inspect retained history with `list_events`. Its page cursor is separate from the subscription cursor.
 
 <Note>
-  All clients of the open-source server share access to its feeds and inboxes. A filter selects which events to receive. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
+  All clients of the open-source server share access to its feeds. A filter selects which events to receive. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
 </Note>

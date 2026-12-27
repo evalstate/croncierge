@@ -31,7 +31,7 @@ Enter “Review the FastMCP build” and choose **Wake me in 8s**. Use the arrow
     Compare the process IDs in **Wake-up requested** and **Caller exited**. The caller has the server’s receipt and has exited before `receipt.next_at`. The worker stays connected.
   </Step>
   <Step title="Verify the callback">
-    Expand **Wake-up received**. Match `event.data.feed` to `receipt.name` and `event.data.payload.scheduled_for` to `receipt.next_at` in **Caller exited**. Choose **Copy receipt path**, then open the JSON file in `.croncierge/demo/`. The worker read that file back and checked it against the entire event. The second server writes the receipt. An [inbox feed](/inboxes) serves a different purpose. It keeps a copy inside Croncierge for clients that return later.
+    Expand **Wake-up received**. Match `event.data.feed` to `receipt.name` and `event.data.payload.scheduled_for` to `receipt.next_at` in **Caller exited**. Choose **Copy receipt path**, then open the JSON file in `.croncierge/demo/`. The worker read that file back and checked it against the entire event. The second server writes the receipt.
   </Step>
 </Steps>
 
@@ -84,7 +84,7 @@ You can also follow an npm package, choose a service for [incident updates](/cat
 
 The viewer can watch up to eight feeds at once. To hide **Add feed**, start the viewer with `--no-catalog`.
 
-**Keep events until deleted (inbox)** stores new events in Croncierge beyond the default 24 hours. Read them later with [`list_events`](/reference/tools#list_events). On the viewer’s temporary server, **Remove** deletes the feed and its history. Exiting the demo discards the temporary database, including inboxes.
+Croncierge stores new events for 24 hours. Read them later with [`list_events`](/reference/tools#list_events). On the viewer’s temporary server, **Remove** deletes the feed and its history. Exiting the demo discards the temporary database.
 
 ## Check a feed
 

@@ -91,16 +91,14 @@ async def test_standalone_tool_surface(client):
             "stop_at",
             "note",
             "context",
-            "inbox",
             "retention",
             "preview",
         },
-        "create_channel": {"name", "inbox", "retention", "preview"},
+        "create_channel": {"name", "retention", "preview"},
         "create_pypi_feed": {
             "name",
             "package",
             "every",
-            "inbox",
             "retention",
             "preview",
             "stop_n",
@@ -118,7 +116,7 @@ async def test_standalone_tool_surface(client):
         },
         "get_feed": {"name", "type"},
         "delete_feed": {"name", "type"},
-        "list_feeds": {"type", "status", "inbox", "limit", "offset"},
+        "list_feeds": {"type", "status", "limit", "offset"},
         "post": {"channel", "message", "context", "from", "to"},
         "reply": {"message_id", "message", "context", "from", "to"},
         "read_board": {
@@ -221,7 +219,6 @@ async def test_one_shot_receipt_has_only_its_deadline(client):
         "name",
         "type",
         "status",
-        "inbox",
         "retention",
         "publishable",
         "next_at",
@@ -242,7 +239,7 @@ async def test_listing_filters_intersect_and_pagination_is_alphabetical(client):
     await clock(client, "zebra", when="in 1h")
     await call(client, "update_feed", name="zebra", paused=True)
     await clock(client, "aardvark", when="in 2h")
-    await call(client, "create_channel", name="moose", inbox=True)
+    await call(client, "create_channel", name="moose")
     assert [item["name"] for item in await listing(client, limit=2)] == [
         "aardvark",
         "moose",
@@ -251,10 +248,9 @@ async def test_listing_filters_intersect_and_pagination_is_alphabetical(client):
         "zebra",
     ]
     assert [
-        item["name"]
-        for item in await listing(client, type="clock", status="active", inbox=False)
+        item["name"] for item in await listing(client, type="clock", status="active")
     ] == ["aardvark"]
-    assert await listing(client, type="clock", status="active", inbox=True) == []
+    assert await listing(client, type="channel", status="paused") == []
 
 
 async def test_pause_and_resume_preserve_a_future_deadline(client):
@@ -332,7 +328,7 @@ async def test_failed_edit_keeps_the_original_definition(client, changes):
         {"name": ""},
         {"note": "x" * 4097},
         {"when": "0 9 * * 1-5"},
-        {"inbox": True, "retention": "1h"},
+        {"inbox": True},
     ],
 )
 async def test_invalid_create_cannot_leave_a_feed_behind(client, overrides):

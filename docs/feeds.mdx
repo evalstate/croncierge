@@ -12,24 +12,21 @@ In both cases, Croncierge stores the events and delivers them through [`feed.eve
 
 ## Install a feed
 
-This server starts with a channel for engineering updates, a weekday clock, and an inbox that collects both.
+This server starts with a channel for engineering updates and a weekday clock.
 
 ```python
-from croncierge import Clock, Croncierge, Feed, Inbox
+from croncierge import Clock, Croncierge, Feed
 
 engineering = Feed("engineering", retention="1h")
 handoff = Clock("handoff", when="0 9 * * 1-5", timezone="America/New_York")
-on_call = Inbox("on-call", sources=[engineering, handoff])
 
-server = Croncierge("broker.db", feeds=[engineering, handoff, on_call])
+server = Croncierge("broker.db", feeds=[engineering, handoff])
 
 if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 
-`engineering` accepts messages. `handoff` fires at nine on weekday mornings. `on-call` keeps an independent copy of each arrival from either feed. A worker can [subscribe](/subscriptions) to `feed.event` with `{"feeds":["on-call"]}` or read the inbox later.
-
-`Inbox` is shorthand for `Feed(..., inbox=True)`. An inbox with no sources accepts messages directly. To collect events from other feeds and accept direct messages too, use `Inbox("on-call", sources=[engineering, handoff], publishable=True)`.
+`engineering` accepts messages. `handoff` fires at nine on weekday mornings. A worker can [subscribe](/subscriptions) to both or read their history later.
 
 ## Work with a feed in Python
 
@@ -37,16 +34,16 @@ if __name__ == "__main__":
 
 ```python
 await engineering.publish("The rollout has completed.", context={"region": "eu"}, from_="deployer")
-inbox = await on_call.list_events()
-for event in inbox.events:
-    print(event.data.source, event.data.type, event.data.payload)
+history = await engineering.list_events()
+for event in history.events:
+    print(event.data.type, event.data.payload)
 ```
 
-The original entry in `engineering` expires after an hour. Its copy in `on-call` survives until a client deletes the copy or the entire inbox. In Python, `await on_call.delete_event(event.event_id)` removes the copy.
+Messages in `engineering` expire after an hour. `await engineering.delete_event(event.event_id)` removes one sooner.
 
 Run the server to start clocks, periodic checks, upstream subscriptions and delivery. Feed logic runs once per active feed regardless of how many clients are listening. Reopen the same database to recover saved settings and progress. A declaration initializes a new feed once. Reattaching a saved clock preserves its next deadline and any snooze. Use `await handoff.update(config={"when": "0 10 * * 1-5"})` to change its time. Attach Python producers again when restarting so the server has their implementation.
 
-`await server.get_feed("on-call")` returns a handle to the saved feed. If someone deletes it and reuses its name, retrieve a new handle. The original handle cannot read or change the replacement. When attaching an inbox, Croncierge also checks that each source object still refers to the same saved feed. A string such as `sources=["engineering"]` selects the feed by name.
+`await server.get_feed("engineering")` returns a handle to the saved feed. If someone deletes it and reuses its name, retrieve a new handle. The original handle cannot read or change the replacement.
 
 ## Write a feed
 
@@ -174,7 +171,7 @@ Croncierge can call the factory to inspect event schemas. Keep it quick and free
 <Accordion title="Choose names for a custom tool">
   Use a short type name such as `wheels` for a predictable tool name. Choose a unique type name. Croncierge rejects duplicate types and reserves its built-in types. A long name, punctuation, or a conflict with a built-in tool name can give the generated tool a suffix. Use the exact name returned by `tools/list`.
 
-  Croncierge supplies `name`, `inbox`, `retention`, and `preview` on every creation tool. If your model uses one of those names, Croncierge groups the model’s fields under `config` so the two values stay separate.
+  Croncierge supplies `name`, `retention`, and `preview` on every creation tool. If your model uses one of those names, Croncierge groups the model’s fields under `config` so the two values stay separate.
 </Accordion>
 
 When a new version of a factory rejects saved settings, the feed becomes `unavailable`. Its history remains available while the operator corrects the configuration with `update_feed`.

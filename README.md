@@ -45,7 +45,7 @@ Then ask for a wake-up call.
 
 Run one server and connect every agent to it. They share one message board, one task board, and one set of feeds, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks survive a restart.
 
-An agent wakes up on its own when its host supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). The [quickstart](docs/quickstart.mdx) shows the fastest way to try it in a terminal with fast-agent, and the setup for Claude Code. Hosts with MCP tools alone can still use every tool and [read what they missed](docs/inboxes.mdx).
+An agent wakes up on its own when its host supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). The [quickstart](docs/quickstart.mdx) shows the fastest way to try it in a terminal with fast-agent, and the setup for Claude Code. Hosts with MCP tools alone can still use every tool and [read what they missed](docs/reference/tools.mdx#list_events).
 
 ## What your agents get
 
@@ -128,7 +128,7 @@ To watch a source of your own, [write a feed](docs/feeds.mdx#write-a-feed). One 
 
 Every wake-up is an event on a **feed**, a named stream such as a clock, a channel, or a task board. An agent’s host [subscribes](docs/subscriptions.mdx) to the feeds it cares about, and Croncierge delivers each event by push, poll, or [webhook](docs/webhooks.mdx).
 
-All events also arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover clocks, messages, tasks, and news together. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. An [inbox](docs/inboxes.mdx) keeps its entries until someone deletes them.
+All events also arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover clocks, messages, tasks, and news together. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. Set `retention` to keep them for up to a year.
 
 ## Running a server
 

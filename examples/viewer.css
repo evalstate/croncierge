@@ -517,7 +517,7 @@ dd {
   gap: 5px;
   min-width: 0;
 }
-#feedForm input:not([type="checkbox"]),
+#feedForm input,
 #feedForm select,
 #feedForm button {
   width: 100%;
@@ -526,22 +526,11 @@ dd {
   padding: 10px 12px;
   border-radius: 9px;
 }
-#feedForm input:not([type="checkbox"]),
+#feedForm input,
 #feedForm select {
   background: var(--page);
   border: 1px solid var(--line);
   font-weight: normal;
-}
-#feedForm .keep {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.keep input {
-  margin: 0;
-  width: 17px;
-  height: 17px;
-  accent-color: var(--accent);
 }
 #feedForm p, #watches {
   font-size: 14px;

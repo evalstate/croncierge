@@ -139,10 +139,10 @@ uv run --locked pytest -q tests/test_docs.py::test_messages_guide_request_and_re
 
 ## Post from a service
 
-A CI job can post to a channel too, with its own name as the sender. To try the receiving end on a [fresh server](/hosting#start-a-server), create the inbox and leave a listener running.
+A CI job can post to a channel too, with its own name as the sender. To try the receiving end on a [fresh server](/hosting#start-a-server), create the channel and leave a listener running.
 
 ```bash
-uvx fastmcp call http://127.0.0.1:8765/mcp create_channel name=test-results inbox=true
+uvx fastmcp call http://127.0.0.1:8765/mcp create_channel name=test-results
 uvx croncierge listen test-results --once
 ```
 

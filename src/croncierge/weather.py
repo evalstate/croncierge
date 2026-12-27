@@ -108,7 +108,7 @@ def _forecast(
             )
     if expected != end:
         raise ValueError("Incomplete hourly NWS forecast.")
-    # The cursor records the latest date already handled, even after inbox deletion.
+    # The cursor records the latest date already handled, even after its events expire.
     if cursor is None and peak is None:
         return Batch((day - timedelta(days=1)).isoformat())
     if peak is None or (cursor and day <= date.fromisoformat(cursor)):

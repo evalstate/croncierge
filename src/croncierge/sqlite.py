@@ -271,10 +271,8 @@ def _delete_event(
     db: Transaction, name: str, event_id: str, expected_id: str | None = None
 ) -> bool:
     feed = _lookup(db, name, expected_id)
-    if not feed.inbox and feed.type != "channel":
-        raise ValueError(
-            "Only an inbox or a channel supports deleting individual events."
-        )
+    if feed.type != "channel":
+        raise ValueError("Only messages in a channel can be deleted one by one.")
     return (
         db.execute(
             "DELETE FROM entries WHERE feed=? AND event_id=?",
@@ -436,13 +434,9 @@ class SQLStore(ABC):
                 ).fetchone()
                 if old:
                     previous = _lookup(db, feed.name, group=group)
-                    if (
-                        previous.type != feed.type
-                        or previous.inbox != feed.inbox
-                        or (
-                            feed.type == "installed"
-                            and previous.checkpoint_config != feed.checkpoint_config
-                        )
+                    if previous.type != feed.type or (
+                        feed.type == "installed"
+                        and previous.checkpoint_config != feed.checkpoint_config
                     ):
                         raise ValueError(
                             f"Feed {feed.name} conflicts with a saved feed."
@@ -520,13 +514,12 @@ class SQLStore(ABC):
         return definition
 
     def replace(self, previous: Definition, updated: Definition) -> Definition:
-        if (previous.name, previous.id, previous.type, previous.inbox) != (
+        if (previous.name, previous.id, previous.type) != (
             updated.name,
             updated.id,
             updated.type,
-            updated.inbox,
         ):
-            raise ValueError("Feed identity, type and inbox mode are fixed.")
+            raise ValueError("Feed identity and type are fixed.")
         with self._transaction(write=True) as db:
             if _lookup(db, previous.name, previous.id) != previous:
                 raise ValueError(

@@ -79,7 +79,7 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
         for invalid in [
             {"station": "x"},
             {"station": "ABC", "extra": 1},
-            {"station": "ABC", "inbox": "true"},
+            {"station": "ABC", "retention": 5},
             {"station": "ABC", "type": "clock"},
         ]:
             with pytest.raises(ToolError):
@@ -114,7 +114,6 @@ async def test_nested_settings_do_not_shadow_shared_controls(tmp_path):
         )
         assert set(tool.input_schema["properties"]) == {
             "name",
-            "inbox",
             "retention",
             "preview",
             "stop_n",
@@ -181,7 +180,7 @@ class Detailed(BaseModel):
 
 
 class DetailedConflict(Detailed):
-    inbox: int
+    retention: int
 
 
 async def test_custom_schema_references_resolve_at_the_tool_root(tmp_path):
@@ -215,7 +214,7 @@ async def test_custom_schema_references_resolve_at_the_tool_root(tmp_path):
             if kind == "articles":
                 args["sensor"] = sensor
             else:
-                args["config"] = {"inbox": 5, "sensor": sensor}
+                args["config"] = {"retention": 5, "sensor": sensor}
             validator = Draft202012Validator(schema)
             validator.validate(args)
             response = await client.call_tool(tool.name, args)

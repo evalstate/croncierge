@@ -43,7 +43,6 @@
         "icon": "inbox",
         "pages": [
           "subscriptions",
-          "inboxes",
           "webhooks"
         ]
       },

@@ -201,7 +201,7 @@ class Transaction:
         return _receiver(_named(self._db, name), self._amenity._accepts)
 
     def retention(self, feed: str) -> timedelta | None:
-        """How long a feed keeps events. None if it keeps them until deletion."""
+        """How long a feed keeps events. None for an old one that never expires."""
         found = self._feed(feed)
         if found is None:
             raise ValueError(f"{self._amenity.name} has no feed named {feed!r}.")

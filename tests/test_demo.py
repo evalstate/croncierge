@@ -466,7 +466,6 @@ async def test_viewer_feed_controls_reject_unknown_calls_and_cross_origin(viewer
         "name": "watch",
         "type": "pypi",
         "config": {"package": "dagster"},
-        "inbox": False,
     }
     assert (
         await viewer.post(
@@ -539,7 +538,6 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
                 "name": "fastmcp-github",
                 "type": "github",
                 "config": {"repository": "PrefectHQ/fastmcp"},
-                "inbox": True,
             }
         )
         try:
@@ -558,7 +556,6 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
             assert log[0][1]["tool"] == "create_github_feed"
             assert log[0][1]["request"] == {
                 "name": "fastmcp-github",
-                "inbox": True,
                 "repository": "prefecthq/fastmcp",
                 "every": "20m",
             }
@@ -607,7 +604,6 @@ async def test_private_viewer_stops_listening_without_deleting_a_stale_feed(
                     "name": "fastmcp-github",
                     "type": "github",
                     "config": {"repository": "PrefectHQ/fastmcp"},
-                    "inbox": False,
                 }
             )
             [item] = watches.snapshot()
@@ -754,7 +750,6 @@ async def test_viewer_status_uses_server_checks_without_emitting_events(
                     "name": "fastmcp-pypi",
                     "type": "pypi",
                     "config": {"package": "fastmcp"},
-                    "inbox": False,
                 }
             )
             await asyncio.wait_for(changed.wait(), timeout=3)
@@ -851,9 +846,7 @@ async def test_viewer_holds_first_rain_match_until_create_returns(
         monkeypatch.setattr(worker, "_call", delay_receipt)
         config = {"latitude": 47.6062, "longitude": -122.3321}
         try:
-            await watches.add(
-                {"name": "rain-watch", "type": "rain", "config": config, "inbox": False}
-            )
+            await watches.add({"name": "rain-watch", "type": "rain", "config": config})
             await observed.wait()
             [record] = (await server.list_events("rain-watch")).events
             assert [e["eventId"] for e in events] == [record.event_id]
@@ -921,7 +914,6 @@ async def test_viewer_does_not_attach_on_failed_creation(
                     "name": "collision",
                     "type": "pypi",
                     "config": {"package": "fastmcp"},
-                    "inbox": False,
                 }
             )
         assert not watches.snapshot() and not watches.listeners and not watches.probes
@@ -982,7 +974,6 @@ async def test_viewer_push_failure_prevents_creation(tmp_path, monkeypatch, stal
                     "name": "watch",
                     "type": "pypi",
                     "config": {"package": "fastmcp"},
-                    "inbox": False,
                 }
             )
         assert closed.is_set() and not reports

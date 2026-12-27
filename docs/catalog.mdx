@@ -70,7 +70,7 @@ In the [viewer](/inspect#check-a-feed), look for **Listening** and a **Checked**
 
 A successful check means Croncierge can read the source. An empty history is normal until the next release. To notify you automatically, your app also needs to support [MCP Events](/subscriptions) and keep a subscription active.
 
-If your app supports only MCP tools, it can still create the feed. You won’t get an automatic message. Ask for updates when you return, for example “Show me the FastMCP releases Croncierge recorded today.” Croncierge keeps events for 24 hours by default. An [inbox](/inboxes) keeps them until you delete them.
+If your app supports only MCP tools, it can still create the feed. You won’t get an automatic message. Ask for updates when you return, for example “Show me the FastMCP releases Croncierge recorded today.” Croncierge keeps events for 24 hours by default. Set `retention` when you create a feed to keep them longer, up to a year.
 
 <Accordion title="Check from a terminal">
   From a terminal, call [`get_feed`](/reference/tools#get_feed) for just the feed you want. Use its name from the creation receipt. This example assumes the [server](/hosting#start-a-server) is running on port `8765` and the feed is named `fastmcp-releases`.

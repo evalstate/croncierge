@@ -53,7 +53,7 @@ One client can create a feed and another can receive its events. Here, a worker 
 
 For immediate delivery, the host keeps a [push stream](/subscriptions#choose-a-delivery-method) open or renews a [webhook subscription](/webhooks). The host decides whether to start a new turn and which tools the agent can use.
 
-An agent can also catch up when it returns. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, even if nobody was listening. For work that can wait longer, an [inbox](/inboxes) keeps each entry until someone deletes it.
+An agent can also catch up when it returns. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, even if nobody was listening. Set `retention` to keep them for up to a year.
 
 <Columns cols={2}>
   <Card title="Quickstart" icon="play" href="/quickstart">

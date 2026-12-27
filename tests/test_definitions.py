@@ -8,7 +8,7 @@ from croncierge.definitions import ChannelConfig, Definition
 NOW = datetime(2026, 12, 22, 16, 2, tzinfo=UTC)
 
 
-def test_topic_defaults_and_inbox_retention():
+def test_channel_defaults_and_databases_with_inboxes():
     channel = Definition.create("updates", now=NOW)
     assert channel.type == "channel"
     assert channel.name == "updates"
@@ -17,9 +17,11 @@ def test_topic_defaults_and_inbox_retention():
     assert channel.retention == "30d"
     assert channel.clock is None
 
-    inbox = Definition.create("inbox", inbox=True, now=NOW)
-    assert inbox.inbox
-    assert inbox.retention is None
+    # A feed could once keep its events until someone deleted them. It still does.
+    saved = channel.model_dump(mode="json") | {"inbox": True, "retention": None}
+    inbox = Definition.model_validate(saved)
+    assert inbox.lifetime is None
+    assert "inbox" not in inbox.model_dump()
 
 
 @pytest.mark.parametrize("retention", ["never", "0s", "-1d"])
@@ -34,11 +36,6 @@ def test_updates_retention_without_changing_identity():
     assert updated.id == channel.id
     assert updated.retention == "1d"
     assert channel.retention == "30d"
-
-
-def test_rejects_inbox_with_retention():
-    with pytest.raises(ValueError):
-        Definition.create("inbox", inbox=True, retention="1d", now=NOW)
 
 
 def test_clock_note_update_preserves_relative_deadline_and_completion():

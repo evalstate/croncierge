@@ -52,7 +52,6 @@ class Watches:
                 *targets,
                 "every",
                 "name",
-                "inbox",
                 "retention",
                 "preview",
             }:
@@ -83,10 +82,9 @@ class Watches:
             raise Conflict("Stop a feed before adding another.")
         kind = data.get("type")
         if (
-            set(data) != {"name", "type", "config", "inbox"}
+            set(data) != {"name", "type", "config"}
             or not isinstance(kind, str)
             or kind not in self.forms
-            or type(data["inbox"]) is not bool
         ):
             raise ValueError("Choose an available public feed and supply its settings.")
         name = TypeAdapter(Topic).validate_python(data["name"])
@@ -98,7 +96,7 @@ class Watches:
         config = settings.model_dump(mode="json")
         expected = {**data, "config": config}
         tool = creation_tool_name(kind)
-        params = {"name": name, "inbox": data["inbox"], **config}
+        params = {"name": name, **config}
         # Preview resolves the exact event types without starting the producer.
         preview = await self.worker._call(tool, {**params, "preview": True})
         if (
@@ -201,7 +199,6 @@ class Watches:
                 "name",
                 "type",
                 "config",
-                "inbox",
                 "publishable",
                 "events",
                 "retention",

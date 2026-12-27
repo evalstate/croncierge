@@ -230,7 +230,6 @@ class _Source(FeedActions, ABC):
     """A producer controls its logical event names and payload schemas."""
 
     name: str
-    inbox: bool = field(default=False, kw_only=True)
     publishable: bool | None = field(default=None, kw_only=True)
     retention: str | None = field(default=None, kw_only=True)
     events: Mapping[str, type[BaseModel]] | None = field(default=None, kw_only=True)
@@ -341,14 +340,6 @@ class Feed(_Source):
                 raise ValueError(f"Invalid event in feed {self.name}.")
             self.named_event(data)
         return batch
-
-
-@dataclass(frozen=True)
-class Inbox(Feed):
-    """A feed that keeps each event until explicitly deleted."""
-
-    inbox: bool = field(default=True, init=False)
-    retention: str | None = field(default=None, init=False)
 
 
 @dataclass(frozen=True)

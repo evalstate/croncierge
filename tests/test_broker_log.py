@@ -25,8 +25,8 @@ def connect(store):
     return Client(server, extensions=[EventsClientExtension()]), log, events
 
 
-def channel(store, name, *, now, inbox=False, retention=None):
-    definition = Definition.create(name, inbox=inbox, retention=retention, now=now)
+def channel(store, name, *, now, retention=None):
+    definition = Definition.create(name, retention=retention, now=now)
     return store.create(definition)
 
 
@@ -81,7 +81,7 @@ async def test_poll_resumes_after_reopen_across_deleted_and_expired_entries(tmp_
     path = tmp_path / "broker.db"
     store = SQLiteStore(path)
     now = datetime.now(UTC)
-    channel(store, "inbox", inbox=True, now=now)
+    channel(store, "reviews", now=now)
     channel(store, "short-lived", retention="1s", now=now)
     channel(store, "updates", now=now)
 
@@ -91,8 +91,8 @@ async def test_poll_resumes_after_reopen_across_deleted_and_expired_entries(tmp_
         start = await poll_events_mcp(first_client, FEED_EVENT, ALL)
     assert not start.events and start.cursor is not None
 
-    deleted = store.publish("inbox", "deleted", now=now)
-    assert store.delete_event("inbox", deleted.event_id)
+    deleted = store.publish("reviews", "deleted", now=now)
+    assert store.delete_event("reviews", deleted.event_id)
     store.publish("short-lived", "expired", now=now - timedelta(days=1))
     wanted = [
         store.publish("updates", message, now=now).event_id

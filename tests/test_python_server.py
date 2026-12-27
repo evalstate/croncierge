@@ -3,7 +3,6 @@
 import asyncio
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from inspect import signature
 
 import pytest
 from fastmcp import Client
@@ -20,7 +19,6 @@ from croncierge import (
     Feed,
     FeedEvent,
     FeedType,
-    Inbox,
     NamedEvent,
     SQLiteStore,
 )
@@ -38,7 +36,7 @@ async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
             published.model_dump(mode="json")
         ]
 
-        await client.call_tool("create_channel", {"name": "handoff", "inbox": True})
+        await client.call_tool("create_channel", {"name": "handoff"})
         response = await client.call_tool(
             "post",
             {
@@ -48,8 +46,6 @@ async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
                 "context": {"ticket": 12},
             },
         )
-        handoff = await server.get_feed("handoff")
-        assert (await handoff.get()).inbox
         [event] = (await server.list_events("handoff")).events
         assert event.model_dump(mode="json") == response.structured_content
         assert await server.delete_event("handoff", event.event_id)
@@ -91,9 +87,9 @@ async def test_python_created_clock_fires_as_native_mcp_event(tmp_path):
         assert response.structured_content["status"] == "completed"
 
 
-async def test_attached_feed_objects_manage_an_inbox_before_serving(tmp_path):
+async def test_attached_feed_objects_manage_a_channel_before_serving(tmp_path):
     engineering = Feed("engineering", retention="1h")
-    on_call = Feed("on-call", inbox=True)
+    on_call = Feed("on-call")
     server = Croncierge(tmp_path / "broker.db", feeds=[engineering, on_call])
     extra = Feed("extra")
     assert server.add_feed(extra) is extra
@@ -110,37 +106,10 @@ async def test_attached_feed_objects_manage_an_inbox_before_serving(tmp_path):
     assert (await engineering.list_events()).events == [published]
 
 
-async def test_inbox_topic_can_reopen_as_a_feed_without_changing_mcp_contract(tmp_path):
-    assert {"inbox", "retention"}.isdisjoint(signature(Inbox).parameters)
-    path = tmp_path / "broker.db"
-    reviews = Inbox("reviews")
-    assert isinstance(reviews, Feed)
-    server = Croncierge(path, feeds=[reviews])
-    async with Client(server) as client:
-        result = await client.call_tool("get_feed", {"name": "reviews"})
-        details = result.structured_content
-        assert details["type"] == "channel"
-        assert details["inbox"] is True
-        assert details["retention"] is None
-        event = await reviews.publish("Ready for review")
-
-    restored = Feed("reviews", inbox=True)
-    reopened = Croncierge(path, feeds=[restored])
-    async with Client(reopened):
-        assert (await restored.list_events()).events == [event]
-        assert await restored.delete_event(event.event_id)
-
-    restored_inbox = Inbox("reviews")
-    server = Croncierge(path, feeds=[restored_inbox])
-    assert (await restored_inbox.list_events()).events == []
-    published = await restored_inbox.publish("Next review")
-    assert (await server.list_events("reviews")).events == [published]
-
-
 async def test_configured_feeds_and_events_survive_restart_without_reseeding(tmp_path):
     path = tmp_path / "broker.db"
     engineering = Feed("engineering", retention="1h")
-    on_call = Feed("on-call", inbox=True)
+    on_call = Feed("on-call")
     first = Croncierge(path, feeds=[engineering, on_call])
     async with Client(first):
         previous = await engineering.publish("Before restart")
@@ -161,16 +130,16 @@ async def test_configured_feeds_and_events_survive_restart_without_reseeding(tmp
 async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
     server = Croncierge(tmp_path / "broker.db")
     async with Client(server) as client:
-        inbox = await server.create_feed("handoff", inbox=True)
-        created = await inbox.publish("From Python")
+        channel = await server.create_feed("handoff")
+        created = await channel.publish("From Python")
         history = await client.call_tool("list_events", {"feed": "handoff"})
         assert history.structured_content["events"] == [created.model_dump(mode="json")]
 
-        await inbox.pause()
+        await channel.pause()
         detail = await client.call_tool("get_feed", {"name": "handoff"})
         assert detail.structured_content["status"] == "paused"
-        await inbox.resume()
-        assert (await inbox.get()).status == "active"
+        await channel.resume()
+        assert (await channel.get()).status == "active"
 
         await client.call_tool("create_channel", {"name": "regular"})
         regular = await server.get_feed("regular")
@@ -186,7 +155,6 @@ async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
             "name",
             "type",
             "status",
-            "inbox",
             "retention",
             "publishable",
             "next_at",
@@ -202,10 +170,10 @@ async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
         response = await client.call_tool(
             "post", {"from": "ci", "channel": "handoff", "message": "From MCP"}
         )
-        _, received = (await inbox.list_events()).events
+        _, received = (await channel.list_events()).events
         assert received.model_dump(mode="json") == response.structured_content
-        assert await inbox.delete_event(received.event_id)
-        assert (await inbox.list_events()).events == [created]
+        assert await channel.delete_event(received.event_id)
+        assert (await channel.list_events()).events == [created]
 
 
 async def test_attached_clock_can_be_snoozed_and_read_over_mcp(tmp_path):
@@ -344,12 +312,12 @@ async def test_publishing_is_disabled_by_default_for_python_producer(tmp_path):
 async def test_stale_feed_handle_cannot_act_on_same_name_replacement(
     tmp_path, handle_kind, operation
 ):
-    attached = Feed("inbox", inbox=True)
+    attached = Feed("reviews")
     server = Croncierge(tmp_path / "broker.db", feeds=[attached], catalog=False)
-    handle = attached if handle_kind == "attached" else await server.get_feed("inbox")
+    handle = attached if handle_kind == "attached" else await server.get_feed("reviews")
     assert await handle.delete()
 
-    replacement = await server.create_feed("inbox", inbox=True)
+    replacement = await server.create_feed("reviews")
     original = await replacement.publish("belongs to the replacement")
 
     if operation == "delete":

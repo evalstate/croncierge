@@ -185,7 +185,7 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
             write_fixture(tmp_path, "first", "1", "first sample")
             await client.call_tool(
                 "create_probe_feed",
-                {"name": "first", "fixture": "first", "inbox": True},
+                {"name": "first", "fixture": "first"},
             )
             first = await receive(pending, "starting the first native job")
             assert first.name == FEED_EVENT and first.data["feed"] == "first"
@@ -207,7 +207,7 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
                 write_fixture(tmp_path, "second", "1", "second sample")
                 await client.call_tool(
                     "create_probe_feed",
-                    {"name": "second", "fixture": "second", "inbox": True},
+                    {"name": "second", "fixture": "second"},
                 )
                 write_fixture(tmp_path, "first", "2", "next first sample")
                 observed = {}
@@ -266,7 +266,7 @@ async def test_native_minute_schedule_pushes_a_scheduled_event(
         write_fixture(tmp_path, "first", "1", "initial sample")
         await client.call_tool(
             "create_probe_feed",
-            {"name": "first", "fixture": "first", "every": 60, "inbox": True},
+            {"name": "first", "fixture": "first", "every": 60},
         )
         first = await receive(pending, "initializing the minute feed")
         assert first.data["payload"]["message"] == "initial sample"

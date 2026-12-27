@@ -417,7 +417,7 @@ $("feedForm").onsubmit = (event) => {
     config[input.name] = input.type === "number" ? input.valueAsNumber : input.value.trim();
   const every = $("feedEvery").value.trim();
   if (every) config.every = every;
-  changeWatch("POST", { type, config, name: $("feedName").value.trim(), inbox: $("feedInbox").checked });
+  changeWatch("POST", { type, config, name: $("feedName").value.trim() });
 };
 
 function renderWatches() {

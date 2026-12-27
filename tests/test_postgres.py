@@ -221,7 +221,7 @@ feed_types = [FeedType("observation", Options, lambda config: Observation(config
             async with Client(server) as creator:
                 await creator.call_tool(
                     "create_observation_feed",
-                    {"name": "readings", "station": "test", "inbox": True},
+                    {"name": "readings", "station": "test"},
                 )
             while not worker.registered_polls():
                 await asyncio.sleep(0.01)

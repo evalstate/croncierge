@@ -35,7 +35,7 @@ The examples below show the arguments for each tool. With FastMCP, use `await cl
 
 ## list_feeds
 
-List feeds alphabetically. Optional filters `type`, `status` and `inbox` must all match. Status is `active`, `paused`, `completed` or `unavailable`. A feed is unavailable when this server lacks its producer or type.
+List feeds alphabetically. Optional filters `type` and `status` must both match. Status is `active`, `paused`, `completed` or `unavailable`. A feed is unavailable when this server lacks its producer or type.
 
 ```json list_feeds
 {"status": "active"}
@@ -49,7 +49,6 @@ Pass the feed’s settings alongside its `name`. For example, `when` goes direct
 
 - `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A channel, a clock and a [task board](/tasks) [can share a name](/subscriptions#feeds-with-the-same-name). Any other duplicate fails.
 - `retention` defaults to `24h`, or `30d` for a channel. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
-- Set `inbox` to `true` and omit `retention` to keep entries until you delete them or the feed.
 - `stop_n` and `stop_at` [give a feed an ending](/catalog#stop-a-feed-automatically). Feeds that check a source accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/schedules#fixed-intervals), once called `until`.
 - Set `preview` to `true` to validate the request without saving or starting the feed.
 
@@ -76,10 +75,10 @@ Set a [one-time or recurring reminder](/schedules). This clock fires one minute 
 
 ## create_channel
 
-Open a [channel](/messages) with your own settings. [`post`](#post) creates a missing channel by itself, so call this only to change the retention or make the channel an [inbox](/inboxes). This example keeps review requests until someone deletes them.
+Open a [channel](/messages) with your own settings. [`post`](#post) creates a missing channel by itself, so call this only to change the retention. This example keeps review requests for a year.
 
 ```json create_channel
-{"name": "reviews", "inbox": true}
+{"name": "reviews", "retention": "365d"}
 ```
 
 ## create_decision_monitor
@@ -238,7 +237,7 @@ Pause a feed. Send `paused: false` to resume it.
 - To change feed settings, put only the fields you want to change in `config`. For example, `{"name":"review","config":{"when":"in 5m"}}` moves the reminder to five minutes from now. Changing a clock’s timing rule recalculates its deadlines. Changing the interval of a built-in feed preserves its checkpoint. [Custom feed types](/feeds#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
 - `snooze_until` delays the next clock firing to a future time or delay and resumes a paused clock. It must fall at or after the next deadline and within any end time.
 - `stop_n` and `stop_at` change [when a feed ends](/catalog#stop-a-feed-automatically). The count includes every event since you created the feed. For a clock or an [agent monitor](/catalog/ai#turn-itself-off), put them inside `config`.
-- `retention` changes the expiry of future entries on a regular feed. Inbox mode is fixed at creation.
+- `retention` changes the expiry of future entries on a regular feed.
 
 ## delete_feed
 
@@ -478,7 +477,7 @@ Every argument is optional. `feed` shows one feed, and `amenity` shows all the f
 
 ## list_events
 
-Read a feed’s retained history, oldest first. For a channel, that includes the replies in every thread. This leaves inbox entries and subscription cursors unchanged.
+Read a feed’s retained history, oldest first. For a channel, that includes the replies in every thread. This leaves events and subscription cursors unchanged.
 
 ```json list_events
 {"feed": "reviews"}
@@ -488,7 +487,7 @@ Pass `next_cursor` as `after` for another page on the same feed. A null cursor m
 
 ## delete_event
 
-Remove one message from a channel, or one entry from an inbox, using its `event_id`. This removes it for everyone. Replies to a deleted message stay in their thread, and copies in other feeds are independent. Returns `false` if the entry is already gone.
+Remove one message from a channel, using its `event_id`. This removes it for everyone. Replies to a deleted message stay in their thread, and copies in other feeds are independent. Returns `false` if the entry is already gone.
 
 ```json delete_event
 {"feed": "reviews", "event_id": "56d523ae1f87480b8dd90239bce84e80"}

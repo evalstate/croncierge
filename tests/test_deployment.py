@@ -171,7 +171,7 @@ async def test_deployment_outage_never_blocks_broker_or_publishes_secrets(
                 and check.location == "retrying"
             ):
                 await asyncio.sleep(0.02)
-        inbox = await server.create_feed("inbox", inbox=True)
+        inbox = await server.create_feed("inbox")
         event = await inbox.publish("ready")
         assert (await inbox.list_events()).events == [event]
         recovered = True

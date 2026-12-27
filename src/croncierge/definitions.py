@@ -44,8 +44,8 @@ CHANNEL_RETENTION = "30d"
 
 class ChannelConfig(BaseModel):
     """Open a channel where agents talk to each other. You rarely need this, since post
-    creates a channel the first time it is used. Call it to choose settings, such as
-    inbox=true to keep messages until someone deletes them."""
+    creates a channel the first time it is used. Call it to choose how long the channel
+    keeps messages."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -290,7 +290,7 @@ class Definition(BaseModel):
     publishable: bool = Field(
         default_factory=lambda data: data.get("type") == "channel"
     )
-    inbox: bool = False
+    # None only in databases from when a feed could keep events until deletion.
     retention: Retention | None = DEFAULT_RETENTION
     paused: bool = False
     # Clocks end by their own rule. Omit unset stops so older bodies stay the same.
@@ -306,18 +306,19 @@ class Definition(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def old_names(cls, data: Any) -> Any:
-        if isinstance(data, dict) and data.get("type") == "clock":
+        if not isinstance(data, dict):
+            return data
+        data = {key: value for key, value in data.items() if key != "inbox"}
+        if data.get("type") == "clock":
             return data | {"config": _renamed(data.get("config"))}
-        if isinstance(data, dict) and data.get("type") == "topic":
+        if data.get("type") == "topic":
             return data | {"type": "channel"}
         return data
 
     @model_validator(mode="after")
     def consistent(self) -> Definition:
-        if self.inbox != (self.retention is None):
-            raise ValueError("Inbox events remain until deleted. Omit retention.")
         if self.lifetime and self.lifetime > timedelta(days=366):
-            raise ValueError("Use retention of at most 366 days or create an inbox.")
+            raise ValueError("Use retention of at most 366 days.")
         if self.type == "clock":
             if (self.clock is None) != (self.completed_at is not None):
                 raise ValueError("A clock needs a deadline or a completion time.")
@@ -388,7 +389,6 @@ class Definition(BaseModel):
         *,
         type: str = "channel",
         config: dict[str, Any] | None = None,
-        inbox: bool = False,
         publishable: bool | None = None,
         cadence_field: str | tuple[str, ...] | None = None,
         retention: str | None = None,
@@ -406,16 +406,12 @@ class Definition(BaseModel):
             type=type,
             config=settings.model_dump(mode="json"),
             cadence_field=cadence_field,
-            inbox=inbox,
             publishable=type == "channel" if publishable is None else publishable,
             clock=clock,
             stop_n=stop_n,
             stop_at=_end(stop_at, now),
             retention=retention
-            if inbox or retention is not None
-            else CHANNEL_RETENTION
-            if type == "channel"
-            else DEFAULT_RETENTION,
+            or (CHANNEL_RETENTION if type == "channel" else DEFAULT_RETENTION),
         )
 
     def update(

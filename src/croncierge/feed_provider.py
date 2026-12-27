@@ -46,9 +46,6 @@ class _Options(BaseModel):
         description="A name you choose for this feed. Subscribe and read history with it. "
         "Use letters, digits, _, ., / and -."
     )
-    inbox: bool = Field(
-        False, description="Keep events until deleted. Omit retention when true."
-    )
     retention: Retention | None = Field(
         None,
         description="Event lifetime in s, m, h or d. Defaults to 24h, or 30d for a channel.",

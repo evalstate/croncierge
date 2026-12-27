@@ -115,9 +115,7 @@ async def test_message_reference_examples_work_through_mcp(tmp_path):
     async with Client(
         create_server(tmp_path / "agenda.db"), extensions=[EventsClientExtension()]
     ) as client:
-        await client.call_tool(
-            "create_channel", {"name": request["channel"], "inbox": True}
-        )
+        await client.call_tool("create_channel", {"name": request["channel"]})
         filters = {"feeds": [request["channel"]], "types": [name]}
         cursor = (await poll_events_mcp(client, FEED_EVENT, filters)).cursor
         result = await client.call_tool("post", request)
@@ -141,21 +139,6 @@ async def test_message_reference_examples_work_through_mcp(tmp_path):
     assert event.name == FEED_EVENT
     expected = documented.data["payload"] | {"thread": event.event_id}
     assert event.data == documented.data | {"payload": expected}
-
-
-async def test_inbox_guide_keeps_messages_until_someone_deletes_them(tmp_path):
-    reviews, post, history = arguments("inboxes.mdx")
-    server = create_server(tmp_path / "inboxes.db")
-    async with Client(server) as sender:
-        created = (await sender.call_tool(*reviews)).structured_content
-        assert created["inbox"] and created["retention"] is None
-        sent = (await sender.call_tool(*post)).structured_content
-    async with Client(server) as receiver:
-        waiting = await receiver.call_tool(*history)
-        assert waiting.structured_content["events"] == [sent]
-        entry = {"feed": reviews[1]["name"], "event_id": sent["event_id"]}
-        assert (await receiver.call_tool("delete_event", entry)).data is True
-        assert (await receiver.call_tool(*history)).structured_content["events"] == []
 
 
 def test_calendar_examples_use_the_dates_and_cadence_in_the_guide():

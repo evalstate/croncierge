@@ -47,7 +47,7 @@ For a check every five minutes for the next hour, pass `when="every 5m"` and `st
 
 An interval follows a steady cadence. Without `start`, `every 10m` first fires ten minutes from creation. With a future `start`, the first callback is **at** that instant. A past start anchors the cadence to the first aligned time still in the future.
 
-To check a build at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the feed is marked `completed`. A clock created with `create_clock` disappears when its last retained event expires. An inbox stays until you delete it.
+To check a build at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the feed is marked `completed`. A clock created with `create_clock` disappears when its last retained event expires.
 
 ```json create_clock
 {

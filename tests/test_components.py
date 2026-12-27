@@ -263,7 +263,7 @@ async def test_mcp_preview_clocks_and_topics_never_activate_dagster(tmp_path):
             {"name": "preview", "package": "fastmcp", "preview": True},
         )
         await client.call_tool("create_clock", {"name": "timer", "when": "every 5m"})
-        await client.call_tool("create_channel", {"name": "review", "inbox": True})
+        await client.call_tool("create_channel", {"name": "review"})
         await client.call_tool(
             "post", {"from": "ci", "channel": "review", "message": "ready"}
         )

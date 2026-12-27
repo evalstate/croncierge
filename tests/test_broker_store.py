@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from croncierge import Clock, Croncierge, Feed
+from croncierge import Clock, Croncierge, Feed, get_feed
 from croncierge.definitions import Definition
 from croncierge.events import CLOCK_FIRED, ClockFired, FeedEvent
 from croncierge.messages import MESSAGE_EVENT
@@ -120,25 +120,6 @@ def test_completed_regular_clock_is_deleted_when_event_expires(store):
         store.get("alarm")
 
 
-def test_completed_inbox_clock_survives_until_explicit_feed_deletion(store):
-    store.create(
-        Definition.create(
-            "alarm", type="clock", config={"when": "in 1m"}, inbox=True, now=NOW
-        )
-    )
-    due = NOW + timedelta(minutes=1)
-    later = due + timedelta(days=2)
-    store.tick(due)
-    store.tick(later)
-
-    assert store.get("alarm").completed_at == due
-    assert len(store.history("alarm", now=later).events) == 1
-    assert store.delete("alarm")
-    assert not store.delete("alarm")
-    with pytest.raises(ValueError):
-        store.get("alarm")
-
-
 def test_tick_includes_next_event_cleanup_in_deadline(store):
     store.create(Definition.create("short", retention="10s", now=NOW))
     store.create(Definition.create("long", retention="1m", now=NOW))
@@ -152,15 +133,15 @@ def test_tick_includes_next_event_cleanup_in_deadline(store):
     assert list((store.history("long", now=short_expiry)).events) == [kept]
 
 
-def test_delete_event_is_scoped_to_its_inbox(store):
-    for name in ("inbox-a", "inbox-b"):
-        store.create(Definition.create(name, inbox=True, now=NOW))
-    published = store.publish("inbox-a", "private to a", now=NOW)
+def test_delete_event_is_scoped_to_its_channel(store):
+    for name in ("reviews-a", "reviews-b"):
+        store.create(Definition.create(name, now=NOW))
+    published = store.publish("reviews-a", "private to a", now=NOW)
 
-    assert not store.delete_event("inbox-b", published.event_id)
-    assert list((store.history("inbox-a", now=NOW)).events) == [published]
-    assert store.delete_event("inbox-a", published.event_id)
-    assert not (store.history("inbox-a", now=NOW)).events
+    assert not store.delete_event("reviews-b", published.event_id)
+    assert list((store.history("reviews-a", now=NOW)).events) == [published]
+    assert store.delete_event("reviews-a", published.event_id)
+    assert not (store.history("reviews-a", now=NOW)).events
 
 
 def test_delete_event_removes_a_message_from_a_channel(store):
@@ -179,7 +160,6 @@ def test_publish_to_empty_channel_wraps_message_and_context(store):
 
     assert event.data.feed == "news"
     assert event.data.type == MESSAGE_EVENT
-    assert event.data.source is None
     assert event.data.payload == {
         "thread": event.event_id,
         "message": "hello",
@@ -372,17 +352,16 @@ def test_tick_quarantines_malformed_clock_and_still_fires_valid_clock(tmp_path):
     store = SQLiteStore(path)
     for name in ("corrupt", "valid"):
         store.create(
-            Definition.create(
-                name, type="clock", config={"when": "in 1m"}, inbox=True, now=NOW
-            )
+            Definition.create(name, type="clock", config={"when": "in 1m"}, now=NOW)
         )
     # Introduce disk corruption at the storage boundary, outside valid model inputs.
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("UPDATE feeds SET body=? WHERE name=?", ("invalid JSON", "corrupt"))
     due = NOW + timedelta(minutes=1)
 
-    assert store.tick(due) == (1, None)
-    assert store.tick(due) == (0, None)
+    expiry = due + timedelta(days=1)
+    assert store.tick(due) == (1, expiry)
+    assert store.tick(due) == (0, expiry)
     assert [feed.name for feed in store.list_feeds()] == ["valid"]
     assert len(store.history("valid", now=due).events) == 1
     with pytest.raises(ValueError):
@@ -392,14 +371,14 @@ def test_tick_quarantines_malformed_clock_and_still_fires_valid_clock(tmp_path):
 def test_log_head_survives_deleting_the_last_event_and_reopening(tmp_path):
     path = tmp_path / "broker.db"
     store = SQLiteStore(path)
-    store.create(Definition.create("inbox", inbox=True, now=NOW))
-    past = store.publish("inbox", "will be deleted", now=NOW)
+    store.create(Definition.create("reviews", now=NOW))
+    past = store.publish("reviews", "will be deleted", now=NOW)
     cursor = store.head()
-    assert store.delete_event("inbox", past.event_id)
+    assert store.delete_event("reviews", past.event_id)
 
     reopened = SQLiteStore(path)
     assert reopened.head() == cursor
-    current = reopened.publish("inbox", "after reopen", now=NOW)
+    current = reopened.publish("reviews", "after reopen", now=NOW)
     page = reopened.read(cursor, count=1, now=NOW)
     assert not page.truncated
     assert [event.event_id for _, event in page.entries] == [current.event_id]
@@ -447,10 +426,14 @@ def test_changed_catalog_source_resets_position_and_can_reuse_upstream_key(
 async def test_failed_mixed_attachment_rolls_back_feeds_and_does_not_bind_objects(
     store,
 ):
-    existing = store.create(Definition.create("existing", now=NOW))
+    existing = store.create(
+        Definition.create(
+            "pypi/pydantic", type="pypi", config={"package": "httpx"}, now=NOW
+        )
+    )
     fresh = Feed("fresh")
     clock = Clock("new-clock", when="in 1h")
-    incompatible = Feed(existing.name, inbox=True)
+    incompatible = get_feed(existing.name)
 
     with pytest.raises(ValueError, match="conflicts with a saved feed"):
         Croncierge(store=store, feeds=[fresh, clock, incompatible])
@@ -462,10 +445,10 @@ async def test_failed_mixed_attachment_rolls_back_feeds_and_does_not_bind_object
 
 
 def test_duplicate_declaration_names_leave_saved_config_unmodified(store):
-    saved = store.create(Definition.create("news", inbox=True, now=NOW))
+    saved = store.create(Definition.create("news", now=NOW))
 
     with pytest.raises(ValueError, match="Duplicate feed name"):
-        Croncierge(store=store, feeds=[Feed("news", inbox=True), Feed("news")])
+        Croncierge(store=store, feeds=[Feed("news"), Feed("news")])
 
     assert store.list_feeds() == [saved]
 
