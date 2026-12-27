@@ -1,8 +1,12 @@
 ---
 title: "Welcome to Croncierge"
 sidebarTitle: "Welcome"
-description: "Croncierge is a simple way for AI agents to request a callback at a particular time or when something happens."
+description: "Croncierge deals with the outside world so your agents don’t have to wait around."
 ---
+
+Croncierge keeps track of time, schedules wake-ups, acts as a message broker between agents, and listens for events from other services. When something needs an agent’s attention, Croncierge wakes it up.
+
+Add it to any agent that supports MCP Events and ask for what you want in plain English. Clocks, messages and the default feeds work without writing any code.
 
 Agents often need to wait for something, whether that’s a CI run that hasn’t finished, a new version of a software package, or a reply from another agent. Without a way to be notified, they either sit in a polling loop or stop and rely on you to prompt them again.
 
@@ -26,7 +30,7 @@ One client can create a feed and another can receive its callbacks. Here, a work
 
 <img width="704" src="/images/handoff.svg" alt="A worker subscribes. At 08:00 the caller sets a clock for 09:00 and exits. Croncierge sends the event to the worker at 09:00." />
 
-Croncierge is an open-source event broker built with [FastMCP](https://gofastmcp.com/docs/servers/events). It delivers every callback as [`feed.event`](/reference/event), so a single subscription can follow clocks, topics, and external feeds together.
+Croncierge is open source and built with [FastMCP](https://gofastmcp.com/docs/servers/events). It delivers every callback as [`feed.event`](/reference/event), so a single subscription can follow clocks, topics, and external feeds together.
 
 For immediate delivery, the host keeps a [push stream](/subscriptions#choose-a-delivery-method) open or renews a [webhook subscription](/webhooks). The host decides whether to start a new turn and which tools the agent can use.
 

@@ -3,7 +3,7 @@
   "theme": "almond",
   "version": 2,
   "name": "Croncierge",
-  "description": "Simple callbacks for AI agents.",
+  "description": "Wake-up calls for agents, over MCP Events.",
   "colors": {
     "primary": "#1F55D6",
     "light": "#8FB6FF",
