@@ -35,7 +35,7 @@ def offline_providers(tmp_path, monkeypatch):
 
     path = tmp_path / "operator-prices.json"
     monkeypatch.setenv("PRODUCT_PRICES", str(path))
-    starting_price = dict(arguments("catalog/prices.mdx"))[""]
+    starting_price = dict(arguments("monitors/prices.mdx"))[""]
     path.write_text(json.dumps(starting_price), encoding="utf-8")
     changed = False
 
@@ -159,7 +159,7 @@ def offline_providers(tmp_path, monkeypatch):
 async def test_connected_guide_through_mcp(
     guide, filename, event_type, payload, tmp_path, monkeypatch, offline_providers
 ):
-    page = f"catalog/{guide}.mdx"
+    page = f"monitors/{guide}.mdx"
     examples = dict(arguments(page))
     [tool] = [name for name in examples if name.startswith("create_")]
     request = examples[tool]

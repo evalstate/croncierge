@@ -13,7 +13,7 @@ Send this to an agent [connected to Croncierge](/quickstart#connect-your-own-age
 
 Croncierge checks the feed every five minutes by default. The first check quietly records existing posts. After that, you’ll get a link for each new entry, plus the title if the publisher supplies one. Croncierge only reads the feed. It never opens the linked articles.
 
-You can [check when Croncierge last read the feed](/catalog#check-a-monitor) before the next post appears.
+You can [check when Croncierge last read the feed](/monitors/ready-made#check-a-monitor) before the next post appears.
 
 ## Follow one section
 
@@ -44,10 +44,10 @@ To hear only about security posts, ask your agent to limit Croncierge’s GitHub
 
 ## Sites and formats
 
-Croncierge reads any public HTTPS site unless the operator [limits the sites](/catalog/web#limit-the-sites). With a limit, it also skips links to sites outside the list. Use the direct feed URL because Croncierge doesn’t follow redirects.
+Croncierge reads any public HTTPS site unless the operator [limits the sites](/monitors/web#limit-the-sites). With a limit, it also skips links to sites outside the list. Use the direct feed URL because Croncierge doesn’t follow redirects.
 
 <Accordion title="Supported formats and limits">
-  Use RSS 2.0, Atom, or a flat XML sitemap (`urlset`). Sitemap indexes are unsupported. Each entry needs a link. Only absolute URLs that meet the [web origin rules](/catalog/web#limit-the-sites) qualify.
+  Use RSS 2.0, Atom, or a flat XML sitemap (`urlset`). Sitemap indexes are unsupported. Each entry needs a link. Only absolute URLs that meet the [web origin rules](/monitors/web#limit-the-sites) qualify.
 
   Croncierge accepts uncompressed UTF-8 XML up to 2 MiB and 4,096 entries per check. It reports up to 256 new entries at a time. Additional entries can arrive on later checks if they remain in the feed.
 </Accordion>

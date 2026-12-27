@@ -40,7 +40,7 @@ Pass the settings alongside a `name`. For example, `when` goes directly in the a
 
 - `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A channel, a clock, a monitor and a [task board](/tasks) [can share a name](/subscriptions#shared-names).
 - `retention` defaults to `24h`, or `30d` for a channel. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
-- `stop_n` and `stop_at` [give a monitor an ending](/catalog#stop-a-monitor-automatically). Monitors accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/schedules#fixed-intervals), once called `until`.
+- `stop_n` and `stop_at` [give a monitor an ending](/monitors/ready-made#stop-a-monitor-automatically). Monitors accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/schedules#fixed-intervals), once called `until`.
 - Set `preview` to `true` to validate the request without saving or starting anything.
 
 A short timer or a condition that already matches can produce an event right away. [Subscribe to the name first](/subscriptions#catch-the-first-alert) to catch the first alert.
@@ -159,11 +159,11 @@ Create an [agent monitor](/monitors/agent). An agent repeats your task on a sche
 
 ## Ready-made monitors
 
-The examples below use `preview: true`. Omit it to start checking the source. Set `every` to a whole number of minutes, hours, or days from `1m` through `365d`. For [catalog sources](/catalog#change-the-interval), each distinct interval can have one monitor per source.
+The examples below use `preview: true`. Omit it to start checking the source. Set `every` to a whole number of minutes, hours, or days from `1m` through `365d`. For [catalog sources](/monitors/ready-made#change-the-interval), each distinct interval can have one monitor per source.
 
 ### create_pypi_monitor
 
-Follow stable releases of a [Python package](/catalog/pypi). The default interval is five minutes.
+Follow stable releases of a [Python package](/monitors/pypi). The default interval is five minutes.
 
 ```json create_pypi_monitor
 {
@@ -176,7 +176,7 @@ Follow stable releases of a [Python package](/catalog/pypi). The default interva
 
 ### create_npm_monitor
 
-Follow stable releases of a [public npm package](/catalog/npm). Include the scope in `package` when it has one. The default interval is ten minutes.
+Follow stable releases of a [public npm package](/monitors/npm). Include the scope in `package` when it has one. The default interval is ten minutes.
 
 ```json create_npm_monitor
 {
@@ -188,7 +188,7 @@ Follow stable releases of a [public npm package](/catalog/npm). Include the scop
 
 ### create_github_monitor
 
-Follow [published GitHub releases](/catalog/github) for a public repository. The default interval is 20 minutes.
+Follow [published GitHub releases](/monitors/github) for a public repository. The default interval is 20 minutes.
 
 ```json create_github_monitor
 {
@@ -201,7 +201,7 @@ Follow [published GitHub releases](/catalog/github) for a public repository. The
 
 ### create_incident_monitor
 
-Follow [incident reports and updates](/catalog/incidents#services) for a supported service. The default interval is two minutes.
+Follow [incident reports and updates](/monitors/incidents#services) for a supported service. The default interval is two minutes.
 
 ```json create_incident_monitor
 {
@@ -213,7 +213,7 @@ Follow [incident reports and updates](/catalog/incidents#services) for a support
 
 ### create_earthquake_monitor
 
-Follow [USGS earthquake reports](/catalog/earthquakes). The default minimum magnitude is 4.5 and the default interval is two minutes.
+Follow [USGS earthquake reports](/monitors/earthquakes). The default minimum magnitude is 4.5 and the default interval is two minutes.
 
 ```json create_earthquake_monitor
 {
@@ -225,7 +225,7 @@ Follow [USGS earthquake reports](/catalog/earthquakes). The default minimum magn
 
 ### create_weather_monitor
 
-Check a [US rain forecast](/catalog/rain) for `today` or `tomorrow`. The defaults are tomorrow, a 50% threshold, and hourly checks. A qualifying forecast can alert on the first check and at most once per local forecast date.
+Check a [US rain forecast](/monitors/rain) for `today` or `tomorrow`. The defaults are tomorrow, a 50% threshold, and hourly checks. A qualifying forecast can alert on the first check and at most once per local forecast date.
 
 ```json create_weather_monitor
 {
@@ -240,7 +240,7 @@ Check a [US rain forecast](/catalog/rain) for `today` or `tomorrow`. The default
 
 ### create_articles_monitor
 
-Follow new links in an [RSS feed, Atom feed or sitemap](/catalog/articles). `path_prefix` limits it to one section.
+Follow new links in an [RSS feed, Atom feed or sitemap](/monitors/articles). `path_prefix` limits it to one section.
 
 ```json create_articles_monitor
 {
@@ -252,7 +252,7 @@ Follow new links in an [RSS feed, Atom feed or sitemap](/catalog/articles). `pat
 
 ### create_uptime_monitor
 
-Hear when an [address stops answering](/catalog/web#check-an-http-status) and when it recovers.
+Hear when an [address stops answering](/monitors/web#check-an-http-status) and when it recovers.
 
 ```json create_uptime_monitor
 {
@@ -264,7 +264,7 @@ Hear when an [address stops answering](/catalog/web#check-an-http-status) and wh
 
 ### create_json_monitor
 
-Hear when a [field in a JSON document](/catalog/web#compare-a-json-field) reaches a value, and when it changes again.
+Hear when a [field in a JSON document](/monitors/web#compare-a-json-field) reaches a value, and when it changes again.
 
 ```json create_json_monitor
 {
@@ -278,7 +278,7 @@ Hear when a [field in a JSON document](/catalog/web#compare-a-json-field) reache
 
 ### create_statuspage_monitor
 
-Follow incidents on [any site that uses Statuspage](/catalog/web#add-a-statuspage-site).
+Follow incidents on [any site that uses Statuspage](/monitors/web#add-a-statuspage-site).
 
 ```json create_statuspage_monitor
 {
@@ -295,13 +295,13 @@ These tools appear when the operator enables their sources. The guides show the 
 | Tool | Source and settings |
 | --- | --- |
 | [`create_prompt_monitor`](/monitors/decision#ask-about-approved-pages) | A `question` about pages selected by the operator |
-| [`create_stock_monitor`](/catalog/stocks) | `symbol` and one of `above`, `below`, or `percent` |
-| [`create_price_monitor`](/catalog/prices) | `product`, optional `currency`, and either `above` or `below` |
-| [`create_x_monitor`](/catalog/x) | `username` without `@` |
+| [`create_stock_monitor`](/monitors/stocks) | `symbol` and one of `above`, `below`, or `percent` |
+| [`create_price_monitor`](/monitors/prices) | `product`, optional `currency`, and either `above` or `below` |
+| [`create_x_monitor`](/monitors/x) | `username` without `@` |
 
 Each accepts `every`. The default is five minutes except for X posts (15 minutes) and agents and prompts (one hour). Each agent or prompt check uses a model and can incur charges.
 
-A [custom monitor type](/feeds#offer-a-configurable-type) adds its own tool. For example, registering `wheels` adds `create_wheels_monitor`.
+A [custom monitor type](/monitors/custom#offer-a-configurable-type) adds its own tool. For example, registering `wheels` adds `create_wheels_monitor`.
 
 ## list_monitors
 
@@ -333,8 +333,8 @@ Pause a monitor. Send `paused: false` to resume it.
 {"name": "fastmcp-releases", "paused": true}
 ```
 
-- To change its settings, put only the fields you want to change in `config`. For example, `{"name":"fastmcp-releases","config":{"every":"1h"}}` checks once an hour. Changing the interval of a built-in monitor preserves its checkpoint. [Custom monitor types](/feeds#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
-- `stop_n` and `stop_at` change [when a monitor ends](/catalog#stop-a-monitor-automatically). The count includes every event since you created the monitor. For an [agent monitor](/monitors/agent#turn-itself-off), put them inside `config`.
+- To change its settings, put only the fields you want to change in `config`. For example, `{"name":"fastmcp-releases","config":{"every":"1h"}}` checks once an hour. Changing the interval of a built-in monitor preserves its checkpoint. [Custom monitor types](/monitors/custom#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
+- `stop_n` and `stop_at` change [when a monitor ends](/monitors/ready-made#stop-a-monitor-automatically). The count includes every event since you created the monitor. For an [agent monitor](/monitors/agent#turn-itself-off), put them inside `config`.
 - `retention` changes the expiry of future events.
 
 ## delete_monitor

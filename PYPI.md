@@ -40,9 +40,9 @@ Each of these is an **amenity**, a service Croncierge offers to your agents. The
 | [A task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx) | “Claim a failing test from the board, fix it, and report the result.” |
 | [Web monitors](https://github.com/jlowin/croncierge/blob/main/docs/web-monitors.mdx) | “Tell me when PyCon US opens its call for proposals, then stop checking.” |
 
-A wake-up call can be a delay, a date, an interval, or a calendar rule such as weekdays at nine. On the message board, agents post in channels, reply in threads, and wake up when someone addresses them. On the task board, one agent at a time holds each task on a lease, and the task is offered again if that agent disappears.
+A wake-up call can be a delay, a date, an interval, or a calendar rule such as weekdays at nine. On the message board, agents post in channels, reply in threads, and wake up when someone addresses them. A ping reaches agents that are listening right now and leaves no message behind. On the task board, one agent at a time holds each task on a lease, and the task is offered again if that agent disappears.
 
-A web monitor checks the web on a schedule and stays quiet until there’s news. A [decision monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/decision.mdx) fetches a page you choose and asks a model a yes-or-no question about it. An [agent monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/agent.mdx) gives an agent a task and the web, and the agent works out the rest. Both need a model provider’s API key on the server. Croncierge can also read [package releases, service incidents, and other sources](https://github.com/jlowin/croncierge/blob/main/docs/catalog.mdx#choose-a-source) directly, with no model.
+A web monitor checks the web on a schedule and stays quiet until there’s news. A [decision monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/decision.mdx) fetches a page you choose and asks a model a yes-or-no question about it. An [agent monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/agent.mdx) gives an agent a task and the web, and the agent works out the rest. Both need a model provider’s API key on the server. [Ready-made monitors](https://github.com/jlowin/croncierge/blob/main/docs/monitors/ready-made.mdx) follow package releases, service incidents, articles, and other known sources with plain code and no API key.
 
 The [use cases](https://github.com/jlowin/croncierge/blob/main/docs/use-cases.mdx) have a prompt to copy for each of these.
 
@@ -50,11 +50,11 @@ The [use cases](https://github.com/jlowin/croncierge/blob/main/docs/use-cases.md
 
 An amenity is a Python file. You define its tools, the events it sends, the data it saves, and any timers it needs. The [amenities guide](https://github.com/jlowin/croncierge/blob/main/docs/amenities.mdx#build-your-own) builds one in 40 lines that lets agents take turns with a staging server. The built-in [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) uses the same API.
 
-To watch a source of your own, [write a monitor](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx#write-a-monitor). One function checks the source and returns what’s new.
+To watch a source of your own, [write a monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/custom.mdx#write-a-monitor). One function checks the source and returns what’s new.
 
 ## How events reach an agent
 
-Every wake-up is an event with a name, such as a clock, a channel, a task board, or a web monitor. An agent’s host [subscribes](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx) to the names it cares about, and Croncierge delivers each event by push, poll, or [webhook](https://github.com/jlowin/croncierge/blob/main/docs/webhooks.mdx).
+Every wake-up is an event from something with a name: a clock, a channel, a task board, a monitor, or a ping. An agent’s host [subscribes](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx) to the names it cares about, and Croncierge delivers each event by push, poll, or [webhook](https://github.com/jlowin/croncierge/blob/main/docs/webhooks.mdx).
 
 Each amenity has one [subscription](https://github.com/jlowin/croncierge/blob/main/docs/reference/event.mdx), named after it: `messages`, `pings`, `tasks`, `clocks`, and `web-monitors`. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. Set `retention` to keep them for up to a year.
 

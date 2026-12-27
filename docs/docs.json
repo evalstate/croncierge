@@ -35,7 +35,7 @@
               "web-monitors",
               "monitors/decision",
               "monitors/agent",
-              "catalog"
+              "monitors/ready-made"
             ]
           }
         ]
@@ -53,7 +53,7 @@
         "icon": "hammer",
         "pages": [
           "amenities",
-          "feeds",
+          "monitors/custom",
           "testing",
           "inspect"
         ]

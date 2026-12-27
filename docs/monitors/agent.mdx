@@ -9,7 +9,7 @@ An agent monitor uses an agent to collect information. Use one when you know wha
 Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
 </Prompt>
 
-If you already know the page, use a [decision monitor](/monitors/decision). It uses a model to evaluate that page, which costs less. For package releases or service incidents, use a [monitor that needs no model](/catalog).
+If you already know the page, use a [decision monitor](/monitors/decision). It uses a model to evaluate that page, which costs less. For package releases or service incidents, use a [monitor that needs no model](/monitors/ready-made).
 
 ## Tasks that work well
 
@@ -96,7 +96,7 @@ If a check fails, [`get_monitor`](/reference/tools#get_monitor) shows the reason
 To change the shortest interval or the most turns, use [`WebMonitors(min_every="1h", max_turns=8)`](/amenities#turn-one-off).
 
 <Accordion title="Limit the models">
-  To choose which models clients can use, or to set a default, bind the monitor type in a [monitor module](/feeds#load-a-monitor-module).
+  To choose which models clients can use, or to set a default, bind the monitor type in a [monitor module](/monitors/custom#load-a-monitor-module).
 
   ```python ai_policy.py
   from dagster_ai import AI
