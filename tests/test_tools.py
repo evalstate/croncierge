@@ -58,6 +58,8 @@ async def test_standalone_tool_surface(client):
         "read_board",
         "read_channel",
         "read_thread",
+        "edit_message",
+        "mark_read",
         "create_task",
         "claim_task",
         "update_task",
@@ -119,6 +121,7 @@ async def test_standalone_tool_surface(client):
             "since",
             "agent",
             "text",
+            "unread_by",
         },
         "read_channel": {
             "channel",
@@ -128,8 +131,11 @@ async def test_standalone_tool_surface(client):
             "since",
             "agent",
             "text",
+            "unread_by",
         },
         "read_thread": {"message_id", "limit", "after"},
+        "edit_message": {"message_id", "message", "from"},
+        "mark_read": {"message_ids", "from"},
         "list_events": {"feed", "limit", "after"},
         "delete_event": {"feed", "event_id"},
     }.items():
