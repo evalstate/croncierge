@@ -10,6 +10,7 @@ from croncierge import Croncierge, Tasks
 
 APPS = {
     "show_board": "ui://messages/messages.html",
+    "show_activity": "ui://activity/activity.html",
     "show_tasks": "ui://tasks/tasks.html",
 }
 

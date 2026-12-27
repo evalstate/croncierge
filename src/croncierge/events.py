@@ -11,6 +11,7 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool
 
+from ._connections import Connections
 from .definitions import Definition, Producer
 from .feeds import FEED_EVENT, NamedEvent
 from .messages import MESSAGE_EVENT, EventId, Recipients, Text
@@ -146,6 +147,7 @@ class FeedEvents(EventsExtension):
         webhooks: WebhookDelivery | None = None,
     ) -> None:
         super().__init__(log=log, webhooks=webhooks)
+        self.connections = Connections()
         self.addressed = {MESSAGE_EVENT}
         model = type("FeedEvent", (FeedEvent,), {"addressed": self.addressed})
         self.event(FEED_EVENT)(model)
@@ -156,6 +158,27 @@ class FeedEvents(EventsExtension):
     def names(self) -> set[str]:
         """Every event type a client can subscribe to."""
         return set(self._registrations)
+
+    # FastMCP 4.2.11 calls these for each stream, poll and event it sends. Watching them
+    # is how show_activity knows who is subscribed.
+
+    async def _handle_stream(self, context: Any, params: Any) -> Any:
+        self._subscription(params.name, params.arguments)  # Raises if it's invalid.
+        stream = self.connections.open(context.session, params)
+        try:
+            return await super()._handle_stream(context, params)
+        finally:
+            self.connections.close(stream)
+
+    async def _handle_poll(self, context: Any, params: Any) -> Any:
+        self._subscription(params.name, params.arguments)
+        self.connections.polled(context.session, params)
+        return await super()._handle_poll(context, params)
+
+    def _occurrence(self, name: str, event: Any) -> Any:
+        occurrence = super()._occurrence(name, event)
+        self.connections.sent(occurrence.event_id)
+        return occurrence
 
     def _subscription(
         self, name: str, arguments: dict[str, Any] | None

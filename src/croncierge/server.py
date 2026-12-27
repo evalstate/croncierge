@@ -21,6 +21,7 @@ from ._location import DagsterDeployment
 from ._producers import WORKER_REQUIRED, declarations
 from ._registrations import Registration
 from ._scheduling import CREATE_HELP, EVENT, INSTRUCTIONS, install_tools
+from .activity import Activity
 from .amenities import Amenity
 from .broker import Broker
 from .catalog import available_feeds, catalog_id, resolve_source
@@ -472,6 +473,8 @@ class Croncierge(FastMCP):
         """Offer an amenity's tools and events to agents, and run its timers."""
         amenity._attach(self._broker)
         self.add_provider(amenity)
+        if isinstance(amenity, Activity):
+            self.add_middleware(self._broker.events.connections)
         if amenity.instructions:
             self.instructions = f"{self.instructions}\n\n{amenity.instructions}"
         return amenity

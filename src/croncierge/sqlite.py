@@ -6,7 +6,7 @@ import json
 import logging
 import sqlite3
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, closing
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -954,6 +954,45 @@ class SQLStore(ABC):
         with self._transaction() as db:
             feed = _lookup(db, name, expected_id)
             return _page(db, feed, "", (), now=now, limit=limit, after=after)
+
+    def recent(
+        self,
+        *,
+        now: datetime,
+        limit: int,
+        before: int | None = None,
+        after: int | None = None,
+        feeds: Sequence[str] | None = None,
+        event_id: str | None = None,
+    ) -> list[tuple[int, str | None, StoredEvent]]:
+        """Events from every feed, or the feeds with these IDs, newest first. Each has
+        its position and the ID of its feed."""
+        if feeds is not None and not feeds:
+            return []
+        where, values = "", []
+        for test, value in (
+            ("seq<?", before),
+            ("seq>?", after),
+            ("event_id=?", event_id),
+        ):
+            if value is not None:
+                where += f" AND {test}"
+                values.append(value)
+        if feeds:
+            where += f" AND feeds.id IN ({','.join('?' * len(feeds))})"
+            values += feeds
+        with self._transaction() as db:
+            rows = db.execute(
+                f"""SELECT seq,feeds.id,entries.body FROM entries
+                LEFT JOIN feeds ON feeds.name=entries.feed
+                WHERE (expires IS NULL OR expires>?)
+                {where} ORDER BY seq DESC LIMIT ?""",
+                (now.timestamp(), *values, limit),
+            ).fetchall()
+        return [
+            (seq, feed, StoredEvent.model_validate_json(body))
+            for seq, feed, body in rows
+        ]
 
     def delete_event(
         self, name: str, event_id: str, *, expected_id: str | None = None

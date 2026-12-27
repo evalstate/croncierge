@@ -18,6 +18,7 @@ from croncierge._builtin import AMENITIES
 from croncierge.broker import datetime as real_datetime
 
 OWNED = {
+    "activity": ({"show_activity"}, set()),
     "clocks": ({"create_clock"}, {"clock.fired"}),
     "messages": (
         {"create_channel", "post", "reply", "read_board", "read_channel"},
