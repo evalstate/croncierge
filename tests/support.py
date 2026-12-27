@@ -4,6 +4,7 @@ import asyncio
 import socket
 import ssl
 from contextlib import aclosing, asynccontextmanager
+from datetime import datetime
 
 import trustme
 import uvicorn
@@ -19,6 +20,18 @@ EVENT_NAMES = [
     "task.finished",
     "task.lease_ending",
 ]
+
+
+def skip_ahead(monkeypatch, delay):
+    """Move the clock that amenities use, so a slow test run can't reach a deadline
+    early. Timers that are now due run at the next change."""
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return super().now(tz) + delay
+
+    monkeypatch.setattr("croncierge.amenities.datetime", Later)
 
 
 async def next_push(client, event, arguments, stack, tasks):
