@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from fastmcp.server.providers import LocalProvider
 from pydantic import BaseModel, TypeAdapter
 from pydantic_core import to_json
 
+from ._apps import MIME_TYPE, build_page
 from .definitions import DEFAULT_RETENTION, PUBLIC_TYPES, Definition
 from .events import Addressed, FeedEvent
 from .feeds import NamedEvent
@@ -327,6 +329,16 @@ class Amenity(LocalProvider):
             return model
 
         return register
+
+    def page(self, title: str, *files: Path) -> dict[str, Any]:
+        """Serve a page that a host draws in the conversation, from its HTML, CSS and
+        JavaScript files. Pass what this returns as meta to the tool that opens it. The
+        page also gets Croncierge's styles and its functions for talking to the host."""
+        uri = f"ui://{self.name}/{files[0].stem}.html"
+        self.resource(
+            uri, name=title, mime_type=MIME_TYPE, meta={"ui": {"prefersBorder": True}}
+        )(lambda: build_page(title, files))
+        return {"ui": {"resourceUri": uri}}
 
     def timer(self, handler: Handler) -> Handler:
         """Declare a function to call when a timer is due. Its name identifies saved

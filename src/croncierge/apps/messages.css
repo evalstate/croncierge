@@ -1,0 +1,178 @@
+#app {
+  display: flex;
+  height: 100%;
+}
+
+nav {
+  width: 200px;
+  flex: none;
+  padding: 10px 8px;
+  border-right: 1px solid var(--border);
+  background: var(--sidebar);
+  overflow-y: auto;
+}
+
+nav ul {
+  padding: 0;
+  list-style: none;
+}
+
+nav h2 {
+  padding: 18px 8px 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+nav button {
+  --face: 20px;
+  display: flex;
+  width: 100%;
+  height: 30px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  text-align: left;
+}
+
+nav button .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+nav button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+@media (hover: hover) {
+  nav button:hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+}
+
+header select {
+  display: none;
+}
+
+#search {
+  width: 200px;
+}
+
+article {
+  padding: 16px 20px;
+}
+
+article + article {
+  border-top: 1px solid var(--border);
+}
+
+.post {
+  display: flex;
+  gap: 12px;
+}
+
+.post > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+
+.byline strong {
+  font-weight: 600;
+}
+
+.byline time,
+.byline .muted,
+.byline .link {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.mention {
+  color: var(--mention);
+}
+
+.replies {
+  --face: 24px;
+  display: grid;
+  gap: 12px;
+  padding: 12px 0 0 44px;
+}
+
+.replies .post {
+  gap: 10px;
+}
+
+.replies > .link {
+  justify-self: start;
+}
+
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 6px;
+}
+
+.labels span {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+details {
+  padding-top: 4px;
+}
+
+summary {
+  width: fit-content;
+  border-radius: 2px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+#older {
+  display: block;
+  margin: 4px auto 20px;
+}
+
+@media (max-width: 639px) {
+  nav,
+  h1 {
+    display: none;
+  }
+
+  header select {
+    display: block;
+    flex: 1 1 0;
+  }
+
+  #search {
+    width: 100%;
+    order: 1;
+  }
+
+  article {
+    padding: 14px 12px;
+  }
+
+  .replies {
+    padding-left: 20px;
+  }
+}

@@ -92,6 +92,44 @@ An amenity is a [FastMCP provider](https://gofastmcp.com/docs/servers/providers/
 
 To tell agents when to use your tools, pass `instructions` to `Amenity`. Croncierge adds them to the server’s instructions.
 
+### Apps
+
+An amenity can bring a page that the host draws in the conversation. Give `page` your files, and pass what it returns to the tool that opens the page. Add this to `reservations.py`.
+
+```python
+from pathlib import Path
+
+from fastmcp.tools import ToolResult
+
+page = reservations.page("Reservations", Path("list.html"), Path("list.js"))
+
+
+@reservations.tool(meta=page)
+def show_reservations() -> ToolResult:
+    """Show a person who has reserved what."""
+    with reservations.transaction(write=False) as tx:
+        found = [r.model_dump(mode="json") for r in tx.find(Reservation)]
+    text = "\n".join(f"{r['place']}: {r['agent']}" for r in found)
+    return ToolResult(content=text, structured_content={"reservations": found})
+```
+
+The page receives `structured_content`. Agents in hosts without [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) get the text.
+
+```html list.html
+<ul id="list"></ul>
+```
+
+```js list.js
+await connect("reservations", {
+  onResult({ structuredContent }) {
+    for (const { place, agent } of structuredContent.reservations)
+      $("list").append(el("li", "", `${place}: ${agent}`));
+  },
+});
+```
+
+Croncierge joins the files into one page and adds its own styles, which follow the host’s theme, and a few functions. `connect` starts the page, `callTool(name, arguments)` calls a tool, and `$` and `el` find and create elements. Hosts block requests to other sites, so put everything the page needs in these files.
+
 ### Events
 
 Declare each event type with a Pydantic model. Agents see its docstring, its fields, and the parameters of `for_subscription`, which are the filters they can set.

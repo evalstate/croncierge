@@ -14,7 +14,6 @@ from fastmcp import FastMCP
 from fastmcp.server.auth import AuthProvider
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
-from . import _page
 from ._ai import installed as installed_ai
 from ._builtin import AMENITIES
 from ._location import DagsterDeployment
@@ -413,7 +412,6 @@ class Croncierge(FastMCP):
                 method, annotations={"destructiveHint": True, "idempotentHint": True}
             )
         self.tool(self.update_feed)
-        _page.install(self)
 
     def add_amenity(self, amenity: Amenity) -> Amenity:
         """Offer an amenity's tools and events to agents, and run its timers."""

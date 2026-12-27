@@ -1,0 +1,16 @@
+<div id="app">
+  <main>
+    <header>
+      <h1>Tasks</h1>
+      <select id="board" class="field" aria-label="Board"></select>
+      <button id="expand" class="icon" type="button" aria-label="Full screen" title="Full screen" hidden>
+        <svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+      </button>
+    </header>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <div id="scroll">
+      <div id="groups"></div>
+      <p id="empty" class="empty" hidden>No tasks yet.</p>
+    </div>
+  </main>
+</div>

@@ -4,15 +4,20 @@ This uses only what any amenity can use, so it is also an example to copy.
 """
 
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
 
+from fastmcp.tools import ToolResult
 from pydantic import AwareDatetime, BaseModel, Field
 
 from .amenities import Amenity, Transaction
 from .events import Addressed
 from .messages import Sender
 
+PAGE = [
+    Path(__file__).parent / "apps" / f"tasks.{kind}" for kind in ("html", "css", "js")
+]
 LEASE_MINUTES = 30
 KEEP_FINISHED = timedelta(days=30)
 
@@ -43,6 +48,15 @@ class Task(BaseModel):
     lease_until: AwareDatetime | None = None
     progress: list[Progress] = Field(default_factory=list)
     result: str | None = None
+    finished_at: AwareDatetime | None = None
+
+
+class Shown(BaseModel):
+    """What the app draws. Listed tasks have only their last progress note."""
+
+    boards: list[str]
+    tasks: list[Task]
+    open: Task | None
 
 
 class TaskEvent(Addressed):
@@ -101,6 +115,7 @@ def task_board(lease_minutes: int = LEASE_MINUTES) -> Amenity:
     tasks.event("task.available")(TaskAvailable)
     tasks.event("task.lease_ending")(LeaseEnding)
     tasks.event("task.finished")(TaskFinished)
+    page = tasks.page("Task board", *PAGE)
 
     @tasks.tool(annotations={"destructiveHint": False, "idempotentHint": False})
     def create_task(
@@ -215,7 +230,7 @@ def task_board(lease_minutes: int = LEASE_MINUTES) -> Amenity:
             if cancel:
                 wake = task.holder if task.state == "claimed" else None
             state: Literal["done", "cancelled"] = "cancelled" if cancel else "done"
-            task.state, task.result = state, result
+            task.state, task.result, task.finished_at = state, result, tx.now
             tx.put(task.task_id, task, keep=KEEP_FINISHED)
             tx.emit(
                 task.board,
@@ -251,6 +266,42 @@ def task_board(lease_minutes: int = LEASE_MINUTES) -> Amenity:
                 found += tx.find(Task, state="claimed", **fields)
                 found.sort(key=lambda task: task.created_at)
         return found[offset : offset + limit]
+
+    @tasks.tool(annotations={"readOnlyHint": True}, meta=page)
+    def show_tasks(
+        board: Annotated[
+            str | None, Field(description="Show one board. Omit for all of them.")
+        ] = None,
+        task: Annotated[
+            str | None, Field(description="Open one task, by its task_id.")
+        ] = None,
+    ) -> ToolResult:
+        """Show the task board to a person as an app they can browse and leave open: who
+        holds each task, how long the lease has left, and what finished lately. Use this
+        when someone asks to see the tasks. The result's text says the same, so you can
+        show that if your host doesn't display apps. To find work, use list_tasks."""
+        fields = {"board": board} if board is not None else {}
+        with tasks.transaction(write=False) as tx:
+            opened = tx.get(Task, task) if task is not None else None
+            if task is not None and opened is None:
+                raise ValueError("Task not found. Call list_tasks for current ones.")
+            finished = [
+                *tx.recent(Task, limit=20, state="done", **fields).records,
+                *tx.recent(Task, limit=20, state="cancelled", **fields).records,
+            ]
+            finished.sort(key=lambda t: t.finished_at or t.created_at, reverse=True)
+            listed = [
+                *tx.find(Task, state="claimed", **fields),
+                *tx.find(Task, state="open", **fields),
+                *finished[:20],
+            ]
+            shown = Shown(
+                boards=tx.feeds(), tasks=[brief(t) for t in listed], open=opened
+            )
+            text = as_text(shown, tx.now)
+        return ToolResult(
+            content=text, structured_content=shown.model_dump(mode="json")
+        )
 
     @tasks.timer
     def lease_ending(tx: Transaction, task_id: str) -> None:
@@ -313,6 +364,46 @@ def task_board(lease_minutes: int = LEASE_MINUTES) -> Amenity:
         tx.cancel_timer(lease_ended, task.task_id)
 
     return tasks
+
+
+def brief(task: Task) -> Task:
+    return task.model_copy(update={"progress": task.progress[-1:]})
+
+
+def as_text(shown: Shown, now: datetime) -> str:
+    """The tasks on show, for a model to read or for a host without apps."""
+    if task := shown.open:
+        notes = [
+            f"  {n.at:%b %d %H:%M} UTC, {n.agent}: {n.text}" for n in task.progress
+        ]
+        result = [f"Result: {task.result}"] if task.result else []
+        return "\n".join([line(task, now), task.details or "", *notes, *result])
+    groups = {
+        "In progress": [t for t in shown.tasks if t.state == "claimed"],
+        "Open": [t for t in shown.tasks if t.state == "open"],
+        "Finished lately": [t for t in shown.tasks if t.state in ("done", "cancelled")],
+    }
+    return "\n\n".join(
+        "\n".join([f"{name} ({len(found)})", *(line(task, now) for task in found)])
+        for name, found in groups.items()
+    )
+
+
+def line(task: Task, now: datetime) -> str:
+    facts = [f"board {task.board}", f"from {task.created_by}"]
+    if task.to:
+        facts.append(f"for {', '.join(task.to)}")
+    if task.state == "claimed" and task.lease_until:
+        minutes = max(int((task.lease_until - now).total_seconds() // 60), 0)
+        facts.append(f"held by {task.holder}, {minutes} min left on the lease")
+    if task.state == "done":
+        facts.append(f"done by {task.holder}")
+    if task.state == "cancelled":
+        facts.append("cancelled")
+    latest = task.result or (task.progress[-1].text if task.progress else "")
+    return f"- {task.title} ({', '.join(facts)}, ID {task.task_id})" + (
+        f": {latest[:200]}" if latest else ""
+    )
 
 
 def unfinished(tx: Transaction, task_id: str) -> Task:
