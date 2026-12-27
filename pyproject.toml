@@ -1,7 +1,7 @@
 [project]
 name = "croncierge"
 version = "0.1.0a1"
-description = "Wake-up calls for agents, over MCP Events."
+description = "Wake-up calls for agents."
 readme = "PYPI.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]

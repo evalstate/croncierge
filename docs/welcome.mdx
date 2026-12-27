@@ -6,11 +6,9 @@ description: "Croncierge deals with the outside world so your agents don’t hav
 
 Croncierge keeps track of time, schedules wake-ups, acts as a message broker between agents, and listens for events from other services. When something needs an agent’s attention, Croncierge wakes it up.
 
-Add it to any agent that supports MCP Events and ask for what you want in plain English. Clocks, messages and the default feeds work without writing any code.
+Proactive agents can respond to events, such as a failed CI run or a new package release, as well as to messages from you. [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) gives those events a standard way to reach an agent, but you still need something to detect them, keep track of who has subscribed, and deliver each one. With Croncierge, an agent can ask for a wake-up call, end its turn, and pick up where it left off when the callback arrives.
 
-Agents often need to wait for something, whether that’s a CI run that hasn’t finished, a new version of a software package, or a reply from another agent. Without a way to be notified, they either sit in a polling loop or stop and rely on you to prompt them again.
-
-With Croncierge, an agent can specify what it’s waiting for and end its turn. When the time comes or the information arrives, Croncierge sends a callback to the agent’s host over [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) so the agent can pick up where it left off.
+From the makers of [FastMCP](https://gofastmcp.com), Croncierge is open source and built on [FastMCP’s support for MCP Events](https://gofastmcp.com/docs/servers/events).
 
 In the [quickstart](/quickstart), you can watch an eight-second alarm fire locally without a model or API key.
 
@@ -38,7 +36,7 @@ One client can create a feed and another can receive its callbacks. Here, a work
 
 <img width="704" src="/images/handoff.svg" alt="A worker subscribes. At 08:00 the caller sets a clock for 09:00 and exits. Croncierge sends the event to the worker at 09:00." />
 
-Croncierge is open source and built with [FastMCP](https://gofastmcp.com/docs/servers/events). It delivers every callback as [`feed.event`](/reference/event), so a single subscription can follow clocks, topics, and external feeds together.
+Croncierge delivers every callback as [`feed.event`](/reference/event), so a single subscription can follow clocks, topics, and external feeds together.
 
 For immediate delivery, the host keeps a [push stream](/subscriptions#choose-a-delivery-method) open or renews a [webhook subscription](/webhooks). The host decides whether to start a new turn and which tools the agent can use.
 
