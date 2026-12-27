@@ -30,16 +30,16 @@ async def test_python_can_manage_an_inbox_before_serving(tmp_path):
     server = Croncierge(store=SQLiteStore(tmp_path / "broker.db"))
     assert isinstance(server, FastMCP)
 
-    topic = await server.create_feed("engineering", retention="1h")
+    channel = await server.create_feed("engineering", retention="1h")
     aggregate = await server.create_feed(
         "on-call", type="aggregate", inbox=True, config={"sources": ["engineering"]}
     )
-    published = await server.publish(
+    published = await server.post(
         "engineering", "The rollout has completed", sender="ci"
     )
     inbox = await server.list_events("on-call")
 
-    assert (await topic.get()).retention == "1h"
+    assert (await channel.get()).retention == "1h"
     assert (await aggregate.get()).inbox
     [event] = inbox.events
     assert event.data.feed == "on-call"
@@ -47,6 +47,7 @@ async def test_python_can_manage_an_inbox_before_serving(tmp_path):
     assert event.data.type == "message.published"
     assert event.data.payload == {
         "sender": "ci",
+        "thread": published.event_id,
         "message": "The rollout has completed",
         "context": {},
     }
@@ -54,7 +55,8 @@ async def test_python_can_manage_an_inbox_before_serving(tmp_path):
     assert await server.delete_event("on-call", event.event_id)
     assert not await server.delete_event("on-call", event.event_id)
     assert (await server.list_events("on-call")).events == []
-    assert (await server.list_events("engineering")).events == [published]
+    [kept] = (await server.list_events("engineering")).events
+    assert kept.model_dump() == published.model_dump()
 
 
 async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
@@ -63,18 +65,18 @@ async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
     async with Client(server) as client:
         response = await client.call_tool("get_feed", {"name": "engineering"})
         assert response.structured_content["retention"] == "1h"
-        published = await server.publish("engineering", "From Python", sender="ci")
+        published = await server.post("engineering", "From Python", sender="ci")
         history = await client.call_tool("list_events", {"feed": "engineering"})
         assert history.structured_content["events"] == [
             published.model_dump(mode="json")
         ]
 
-        await client.call_tool("create_topic", {"name": "handoff", "inbox": True})
+        await client.call_tool("create_channel", {"name": "handoff", "inbox": True})
         response = await client.call_tool(
-            "publish",
+            "post",
             {
                 "sender": "ci",
-                "feed": "handoff",
+                "channel": "handoff",
                 "message": "From MCP",
                 "context": {"ticket": 12},
             },
@@ -151,7 +153,7 @@ async def test_inbox_topic_can_reopen_as_a_feed_without_changing_mcp_contract(tm
     async with Client(server) as client:
         result = await client.call_tool("get_feed", {"name": "reviews"})
         details = result.structured_content
-        assert details["type"] == "topic"
+        assert details["type"] == "channel"
         assert details["inbox"] is True
         assert details["retention"] is None
         event = await reviews.publish("Ready for review")
@@ -208,7 +210,7 @@ async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
         await inbox.resume()
         assert (await inbox.get()).status == "active"
 
-        await client.call_tool("create_topic", {"name": "regular"})
+        await client.call_tool("create_channel", {"name": "regular"})
         regular = await server.get_feed("regular")
         await regular.update(retention="2h")
         detail = await client.call_tool("get_feed", {"name": "regular"})
@@ -236,7 +238,7 @@ async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
         }
 
         response = await client.call_tool(
-            "publish", {"sender": "ci", "feed": "handoff", "message": "From MCP"}
+            "post", {"sender": "ci", "channel": "handoff", "message": "From MCP"}
         )
         _, received = (await inbox.list_events()).events
         assert received.model_dump(mode="json") == response.structured_content
@@ -320,10 +322,10 @@ async def test_publishable_python_producer_delivers_messages_and_named_events(tm
         initial = await poll_events_mcp(client, FEED_EVENT, filters)
         direct = await rollouts.publish("Manual annotation from Python")
         response = await client.call_tool(
-            "publish",
+            "post",
             {
                 "sender": "ci",
-                "feed": "rollouts",
+                "channel": "rollouts",
                 "message": "Manual annotation from MCP",
             },
         )
@@ -368,7 +370,7 @@ async def test_publishing_is_disabled_by_default_for_python_producer(tmp_path):
             await rollouts.publish("Rejected")
         with pytest.raises(ToolError):
             await client.call_tool(
-                "publish", {"sender": "ci", "feed": "rollouts", "message": "Rejected"}
+                "post", {"sender": "ci", "channel": "rollouts", "message": "Rejected"}
             )
         assert (await rollouts.list_events()).events == []
 
@@ -380,8 +382,8 @@ async def test_publishable_aggregate_accepts_messages_and_forwards_sources(tmp_p
     async with Client(server) as client:
         await engineering.publish("From an upstream feed")
         direct = await client.call_tool(
-            "publish",
-            {"sender": "ci", "feed": "on-call", "message": "Direct to on-call"},
+            "post",
+            {"sender": "ci", "channel": "on-call", "message": "Direct to on-call"},
         )
         details = (
             await client.call_tool("get_feed", {"name": "on-call"})
@@ -481,7 +483,7 @@ async def test_reopened_feed_respects_current_publish_policy(
             scheduler="local",
         )
     async with Client(initial):
-        kept = await initial.publish("rollouts", "before reopening", sender="ci")
+        kept = await initial.post("rollouts", "before reopening", sender="ci")
 
     if change == "custom-schema-changed":
         reopened = Croncierge(
@@ -542,8 +544,8 @@ async def test_reopened_feed_respects_current_publish_policy(
         elif interface == "mcp":
             with pytest.raises(ToolError):
                 await client.call_tool(
-                    "publish",
-                    {"sender": "ci", "feed": "rollouts", "message": "rejected"},
+                    "post",
+                    {"sender": "ci", "channel": "rollouts", "message": "rejected"},
                 )
         else:
             # Use the server's installed extension to cover the SDK emit path.
@@ -556,7 +558,8 @@ async def test_reopened_feed_respects_current_publish_policy(
                     )
                 )
 
-        assert (await reopened.list_events("rollouts")).events == [kept]
+        [retained] = (await reopened.list_events("rollouts")).events
+        assert retained.model_dump() == kept.model_dump()
 
         if change == "custom-factory-rejects-config" and interface == "metadata":
             response = await client.call_tool(
@@ -566,7 +569,11 @@ async def test_reopened_feed_respects_current_publish_policy(
             assert response.structured_content["status"] == "active"
             assert response.structured_content["publishable"] is True
             assert MESSAGE_EVENT in response.structured_content["events"]
-            restored = await reopened.publish(
+            restored = await reopened.post(
                 "rollouts", "after updating the repository", sender="ci"
             )
-            assert (await reopened.list_events("rollouts")).events == [kept, restored]
+            history = await reopened.list_events("rollouts")
+            assert [event.model_dump() for event in history.events] == [
+                kept.model_dump(),
+                restored.model_dump(),
+            ]

@@ -58,7 +58,7 @@ The server uses each selected source ID as the feed name. For a scoped package l
 
 To follow uv releases, subscribe to `feed.event` with `{"feeds":["github/astral-sh/uv"]}`. To hear only about GitHub incident resolutions, use `{"feeds":["status/github"],"kinds":["resolved"]}`.
 
-An external scheduler can call `get_feed("github/astral-sh/uv")` from the `croncierge` package and [read that source once per run](../docs/feeds.mdx#run-a-single-check). A separate worker can forward selected facts using the `publish` tool. That path sends `message.published`, so subscribers can tell it apart from a server-installed feed.
+An external scheduler can call `get_feed("github/astral-sh/uv")` from the `croncierge` package and [read that source once per run](../docs/feeds.mdx#run-a-single-check). A separate worker can forward selected facts using the `post` tool. That path sends `message.published`, so subscribers can tell it apart from a server-installed feed.
 
 ## Add a feed
 
@@ -68,10 +68,10 @@ You can try a new source in a single Python file. Start with how you learn about
 | --- | --- |
 | A site or API checked periodically | [`Feed.poll(cursor)`](../docs/feeds.mdx#write-a-feed). Return a `Batch` with a new cursor and one stable key for each item. |
 | An MCP server that supports push | [`MCPFeed.transform(event)`](../docs/feeds.mdx#forward-an-mcp-event). Select the fields to include in a `NamedEvent` or return `None` to skip it. |
-| A service that already receives the change | [Call `publish`](../docs/subscriptions.mdx#publish-from-a-service) on a topic. A CI job or verified webhook handler can do this directly. |
+| A service that already receives the change | [Call `post`](../docs/messages.mdx#post-from-a-service) with a channel. A CI job or verified webhook handler can do this directly. |
 
 For a polling source, start with the [Python example](../docs/feeds.mdx#write-a-feed). Export `feeds` for a fixed instance or `feed_types` with a [`FeedType`](../docs/feeds.mdx#offer-a-configurable-type) to let clients choose settings. Load your file with `--feed-module`. Croncierge schedules the checks in [Dagster](../docs/dagster.mdx) and generates an MCP creation tool for each type.
 
 [Contributions are welcome](../CONTRIBUTING.md#contribute-a-feed). Include a sample subscription and [test what happens on the first check](../docs/feeds.mdx#test-a-feed). A feed for new items skips existing entries. A condition that already matches should alert once.
 
-Anyone with access to a self-hosted server can subscribe to its topics. Only publish data that everyone on that server may see. Keep private feeds on a separate, protected server.
+Anyone with access to a self-hosted server can subscribe to its channels. Only post data that everyone on that server may see. Keep private feeds on a separate, protected server.

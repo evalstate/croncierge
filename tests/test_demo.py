@@ -532,7 +532,7 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
         worker = Worker(client, client, "unused", tmp_path, report)
         watches = Watches(worker, external=external)
         await watches.discover()
-        await client.call_tool("create_topic", {"name": "unrelated"})
+        await client.call_tool("create_channel", {"name": "unrelated"})
         receipt = await watches.add(
             {
                 "name": "fastmcp-github",
@@ -550,7 +550,7 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
             with pytest.raises(Conflict):
                 await watches.stop({"name": "unrelated"})
             await client.call_tool(
-                "publish", {"sender": "ci", "feed": "unrelated", "message": "private"}
+                "post", {"sender": "ci", "channel": "unrelated", "message": "private"}
             )
             assert item["listening"]
             assert log[0][0] == "created" and log[0][1]["cursor"] is not None
@@ -931,7 +931,7 @@ async def test_viewer_does_not_attach_on_failed_creation(
             assert not await server.list_feeds()
             return
         assert (await server.get_feed("collision")).type == (
-            "topic" if failure == "conflict" else "pypi"
+            "channel" if failure == "conflict" else "pypi"
         )
 
 

@@ -13,7 +13,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp_events import EventsClientExtension, subscribe_events
 from pydantic import TypeAdapter, ValidationError
 
-from .events import FEED_EVENT, Filters
+from .events import FEED_EVENT, Filters, Threads
 from .models import Topic
 
 
@@ -39,16 +39,20 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
             ("feeds", args.feeds),
             ("types", args.type),
             ("kinds", args.kind),
+            ("threads", args.thread),
         )
         if value
     }
     if filters and args.all:
-        parser.error("Use --all without feed names, --type or --kind.")
+        parser.error("Use --all without feed names, --type, --kind or --thread.")
     if not (filters or args.all or args.agent):
-        parser.error("Choose feed names, --type, --kind or --agent, or use --all.")
+        parser.error(
+            "Choose feed names, --type, --kind, --thread or --agent, or use --all."
+        )
     try:
-        for values in filters.values():
-            TypeAdapter(Filters).validate_python(values)
+        for key, values in filters.items():
+            allowed = Threads if key == "threads" else Filters
+            TypeAdapter(allowed).validate_python(values)
         if args.agent is not None:
             TypeAdapter(Topic).validate_python(args.agent)
     except ValidationError:

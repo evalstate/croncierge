@@ -52,7 +52,7 @@ def _refusal(feed: Definition, allowed: bool) -> str:
     if not allowed:
         return (
             f"Feed {feed.name!r} is of type {feed.type} and does not accept messages. "
-            "Publish to a topic, or make one with create_topic."
+            "Post to a channel instead."
         )
     if feed.completed_at:
         return f"Feed {feed.name!r} has completed and no longer accepts messages."
@@ -189,6 +189,75 @@ def _append(db: Transaction, item: StoredEvent, *, forwarded: bool = False) -> b
     return True
 
 
+def _locate(db: Transaction, event_id: str, now: datetime) -> tuple[str, str]:
+    """Find a message's channel and thread. A message starts a thread by itself."""
+    row = db.execute(
+        """SELECT body,thread FROM entries LEFT JOIN posts USING(event_id)
+        WHERE event_id=? AND (expires IS NULL OR expires>?)""",
+        (event_id, now.timestamp()),
+    ).fetchone()
+    if row is None:
+        raise ValueError("Message not found. It may have expired or been deleted.")
+    data = StoredEvent.model_validate_json(row[0]).data
+    if data.type != MESSAGE_EVENT:
+        raise ValueError(
+            f"{data.type} events have no thread. Post to a channel to discuss one."
+        )
+    if data.source is not None:
+        raise ValueError(
+            f"This is a copy kept by {data.feed!r}. Use the original message"
+            + (f", or its thread {t!r}." if (t := data.payload.get("thread")) else ".")
+        )
+    return data.feed, row[1] or event_id
+
+
+def _participants(db: Transaction, thread: str) -> list[str]:
+    """Everyone who has posted in a thread or been addressed there, in order."""
+    names: dict[str, None] = {}
+    for (body,) in db.execute(
+        """SELECT body FROM entries LEFT JOIN posts USING(event_id)
+        WHERE thread=? OR event_id=? ORDER BY seq""",
+        (thread, thread),
+    ).fetchall():
+        message = Published.model_validate(
+            StoredEvent.model_validate_json(body).data.payload
+        )
+        if message.sender:
+            names[message.sender] = None
+        names.update(dict.fromkeys(message.to or ()))
+    return list(names)
+
+
+def _page(
+    db: Transaction,
+    feed: Definition,
+    where: str,
+    params: tuple,
+    *,
+    now: datetime,
+    limit: int,
+    after: str | None,
+) -> History:
+    """Read a feed oldest first. A cursor marks a position in that feed."""
+    if not 1 <= limit <= 100:
+        raise ValueError("Use a page size between 1 and 100.")
+    start = 0
+    if after is not None:
+        identity, _, value = after.rpartition(":")
+        if identity != feed.id or not _valid_number(value):
+            raise ValueError("Use a history cursor returned for this feed.")
+        start = int(value)
+    rows = db.execute(
+        f"""SELECT seq,body FROM entries WHERE feed=? AND seq>?
+        AND (expires IS NULL OR expires>?) {where} ORDER BY seq LIMIT ?""",
+        (feed.name, start, now.timestamp(), *params, limit + 1),
+    ).fetchall()
+    return History(
+        events=[StoredEvent.model_validate_json(body) for _, body in rows[:limit]],
+        next_cursor=f"{feed.id}:{rows[limit - 1][0]}" if len(rows) > limit else None,
+    )
+
+
 def _legacy_schedule(db: Transaction, schedule: Schedule) -> Definition:
     """Preserve resolved times, including a snooze, without re-parsing relative rules."""
     name = schedule.name
@@ -248,6 +317,11 @@ _SCHEMA = """
             seq {sequence}, feed TEXT NOT NULL REFERENCES feeds(name) ON DELETE CASCADE,
             event_id TEXT UNIQUE NOT NULL, expires DOUBLE PRECISION, body TEXT NOT NULL, forwarded INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS posts (
+            event_id TEXT PRIMARY KEY REFERENCES entries(event_id) ON DELETE CASCADE,
+            thread TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS post_thread ON posts(thread);
         CREATE INDEX IF NOT EXISTS feed_history ON entries(feed,seq);
         CREATE INDEX IF NOT EXISTS feed_expiry ON entries(expires) WHERE expires IS NOT NULL;
     """
@@ -468,9 +542,19 @@ class SQLStore(ABC):
             deadline, UTC
         ) if deadline is not None else None
 
+    def ensure(self, definition: Definition) -> bool:
+        with self._transaction(write=True) as db:
+            if db.execute(
+                "SELECT 1 FROM feeds WHERE name=? OR catalog=? LIMIT 1",
+                (definition.name, definition.name),
+            ).fetchone():
+                return False
+            _save(db, definition, new=True)
+        return True
+
     def publish(
         self,
-        name: str,
+        name: str | None,
         message: str,
         *,
         context: Context | None = None,
@@ -482,24 +566,50 @@ class SQLStore(ABC):
         expected_id: str | None = None,
         can_publish: Callable[[Definition], bool] | None = None,
     ) -> StoredEvent:
-        payload = Published(
-            sender=sender,
-            to=to,
-            in_reply_to=in_reply_to,
-            message=message,
-            context=context or {},
-        )
-        event = StoredEvent(
-            event_id=event_id or uuid4().hex,
-            timestamp=now,
-            data=FeedEvent.wrap(name, NamedEvent(MESSAGE_EVENT, payload)),
-        )
+        event_id = thread = event_id or uuid4().hex
         with self._transaction(write=True) as db:
+            if in_reply_to is not None:
+                channel, thread = _locate(db, in_reply_to, now)
+                if name not in (None, channel):
+                    raise ValueError(f"That message is in {channel!r}. Reply there.")
+                name = channel
+                if to is None:
+                    to = [n for n in _participants(db, thread) if n != sender]
+            if name is None:
+                raise ValueError("Name a channel, or a message to reply to.")
+            payload = Published(
+                sender=sender,
+                to=to,
+                in_reply_to=in_reply_to,
+                thread=thread,
+                message=message,
+                context=context or {},
+            )
+            event = StoredEvent(
+                event_id=event_id,
+                timestamp=now,
+                data=FeedEvent.wrap(name, NamedEvent(MESSAGE_EVENT, payload)),
+            )
             feed = _lookup(db, name, expected_id)
             allowed = can_publish(feed) if can_publish is not None else feed.publishable
             if not allowed or feed.paused or feed.completed_at:
                 raise ValueError(_refusal(feed, allowed))
-            _append(db, event)
+            if _append(db, event):
+                # A message saved before threads existed joins one when answered.
+                for key in {thread, event_id}:
+                    db.execute(
+                        "INSERT INTO posts(event_id,thread) SELECT event_id,? "
+                        "FROM entries WHERE event_id=? ON CONFLICT DO NOTHING",
+                        (thread, key),
+                    )
+                if in_reply_to is not None:
+                    # Expire a thread as a whole, so no answer outlives its question.
+                    ttl = feed.lifetime
+                    db.execute(
+                        "UPDATE entries SET expires=? WHERE event_id IN "
+                        "(SELECT event_id FROM posts WHERE thread=?)",
+                        ((now + ttl).timestamp() if ttl else None, thread),
+                    )
         return event
 
     def schedule_polls(self, active: list[tuple[Definition, float]]) -> None:
@@ -716,27 +826,30 @@ class SQLStore(ABC):
         after: str | None = None,
         expected_id: str | None = None,
     ) -> History:
-        if not 1 <= limit <= 100:
-            raise ValueError("Use a page size between 1 and 100.")
         with self._transaction() as db:
             feed = _lookup(db, name, expected_id)
-            start = 0
-            if after is not None:
-                identity, _, value = after.rpartition(":")
-                if identity != feed.id or not _valid_number(value):
-                    raise ValueError("Use a history cursor returned for this feed.")
-                start = int(value)
-            rows = db.execute(
-                """SELECT seq,body FROM entries WHERE feed=? AND seq>?
-                AND (expires IS NULL OR expires>?) ORDER BY seq LIMIT ?""",
-                (name, start, now.timestamp(), limit + 1),
-            ).fetchall()
-        return History(
-            events=[StoredEvent.model_validate_json(body) for _, body in rows[:limit]],
-            next_cursor=f"{feed.id}:{rows[limit - 1][0]}"
-            if len(rows) > limit
-            else None,
-        )
+            return _page(db, feed, "", (), now=now, limit=limit, after=after)
+
+    def thread(
+        self,
+        event_id: str,
+        *,
+        now: datetime,
+        limit: int = 50,
+        after: str | None = None,
+    ) -> History:
+        with self._transaction() as db:
+            channel, thread = _locate(db, event_id, now)
+            return _page(
+                db,
+                _lookup(db, channel),
+                "AND (event_id=? OR event_id IN "
+                "(SELECT event_id FROM posts WHERE thread=?))",
+                (thread, thread),
+                now=now,
+                limit=limit,
+                after=after,
+            )
 
     def delete_event(
         self, name: str, event_id: str, *, expected_id: str | None = None

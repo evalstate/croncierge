@@ -25,7 +25,7 @@ def connect(store):
     return Client(server, extensions=[EventsClientExtension()]), log, events
 
 
-def topic(store, name, *, now, inbox=False, retention=None):
+def channel(store, name, *, now, inbox=False, retention=None):
     definition = Definition.create(name, inbox=inbox, retention=retention, now=now)
     return store.create(definition)
 
@@ -33,7 +33,7 @@ def topic(store, name, *, now, inbox=False, retention=None):
 async def test_native_push_wakes_after_commit_and_notify(tmp_path, monkeypatch):
     store = SQLiteStore(tmp_path / "broker.db")
     now = datetime.now(UTC)
-    topic(store, "updates", now=now)
+    channel(store, "updates", now=now)
     client, log, _ = connect(store)
     waiting = asyncio.Event()
     awakened = asyncio.Event()
@@ -69,7 +69,11 @@ async def test_native_push_wakes_after_commit_and_notify(tmp_path, monkeypatch):
     assert event.data == {
         "feed": "updates",
         "type": MESSAGE_EVENT,
-        "payload": {"message": "ready", "context": {}},
+        "payload": {
+            "thread": committed.event_id,
+            "message": "ready",
+            "context": {},
+        },
     }
 
 
@@ -77,9 +81,9 @@ async def test_poll_resumes_after_reopen_across_deleted_and_expired_entries(tmp_
     path = tmp_path / "broker.db"
     store = SQLiteStore(path)
     now = datetime.now(UTC)
-    topic(store, "inbox", inbox=True, now=now)
-    topic(store, "short-lived", retention="1s", now=now)
-    topic(store, "updates", now=now)
+    channel(store, "inbox", inbox=True, now=now)
+    channel(store, "short-lived", retention="1s", now=now)
+    channel(store, "updates", now=now)
 
     store.publish("updates", "before subscription", now=now)
     first_client, _, _ = connect(store)
@@ -118,8 +122,8 @@ async def test_poll_resumes_after_reopen_across_deleted_and_expired_entries(tmp_
 @pytest.mark.parametrize(
     ("feed_name", "event_type", "source", "expected"),
     [
-        ("updates", "clock.fired", None, "Only direct topic messages"),
-        ("updates", MESSAGE_EVENT, "forged", "Only direct topic messages"),
+        ("updates", "clock.fired", None, "Only direct channel messages"),
+        ("updates", MESSAGE_EVENT, "forged", "Only direct channel messages"),
         ("clock", MESSAGE_EVENT, None, "is of type clock and does not accept messages"),
         ("paused", MESSAGE_EVENT, None, "is paused. Resume it with update_feed"),
     ],
@@ -129,11 +133,11 @@ async def test_emit_rejects_ineligible_publications(
 ):
     now = datetime.now(UTC)
     store = SQLiteStore(tmp_path / "broker.db")
-    topic(store, "updates", now=now)
+    channel(store, "updates", now=now)
     store.create(
         Definition.create("clock", type="clock", config={"when": "in 1h"}, now=now)
     )
-    paused = topic(store, "paused", now=now)
+    paused = channel(store, "paused", now=now)
     store.replace(paused, paused.update(paused=True, now=now))
 
     client, _, events = connect(store)
@@ -155,7 +159,7 @@ async def test_emit_rejects_ineligible_publications(
 async def test_emit_persists_message_and_preserves_custom_id(tmp_path):
     now = datetime.now(UTC)
     store = SQLiteStore(tmp_path / "broker.db")
-    topic(store, "updates", now=now)
+    channel(store, "updates", now=now)
     client, _, events = connect(store)
     async with client:
         start = await poll_events_mcp(client, FEED_EVENT, ALL)
@@ -167,7 +171,11 @@ async def test_emit_persists_message_and_preserves_custom_id(tmp_path):
 
     [event] = result.events
     assert event.event_id == "caller-id"
-    assert event.data["payload"] == {"message": "hello", "context": {}}
+    assert event.data["payload"] == {
+        "thread": "caller-id",
+        "message": "hello",
+        "context": {},
+    }
     assert [entry.event_id for entry in store.history("updates", now=now).events] == [
         "caller-id"
     ]

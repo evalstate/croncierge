@@ -54,9 +54,13 @@ class Store(Protocol):
         """Fire due clocks and complete feeds that have reached stop_at."""
         ...
 
+    def ensure(self, definition: Definition) -> bool:
+        """Create a feed unless its name is taken. True if this call created it."""
+        ...
+
     def publish(
         self,
-        name: str,
+        name: str | None,
         message: str,
         *,
         context: Context | None = None,
@@ -67,7 +71,23 @@ class Store(Protocol):
         event_id: str | None = None,
         expected_id: str | None = None,
         can_publish: Callable[[Definition], bool] | None = None,
-    ) -> StoredEvent: ...
+    ) -> StoredEvent:
+        """Store a message and set its thread. With in_reply_to, find the thread and
+        its channel, address everyone else in the thread unless to is given, and
+        restart the retention of the whole thread. Only a reply can omit name."""
+        ...
+
+    def thread(
+        self,
+        event_id: str,
+        *,
+        now: datetime,
+        limit: int = 50,
+        after: str | None = None,
+    ) -> History:
+        """Read the thread that contains this message, oldest first."""
+        ...
+
     def history(
         self,
         name: str,

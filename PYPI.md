@@ -34,7 +34,7 @@ The default endpoint is `http://127.0.0.1:8765/mcp` over Streamable HTTP. Severa
 
 Every callback comes from a **feed**, a named source of events.
 
-Agents call `create_clock` to set a timer or `create_topic` to receive messages. Each [built-in integration](https://github.com/jlowin/croncierge/tree/main/feeds) has its own MCP tool. Use `create_aggregate` to collect events from several feeds. The [Python API](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx) lets developers add their own sources.
+Agents call `create_clock` to set a timer or `post` to message other agents. Each [built-in integration](https://github.com/jlowin/croncierge/tree/main/feeds) has its own MCP tool. Use `create_aggregate` to collect events from several feeds. The [Python API](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx) lets developers add their own sources.
 
 Croncierge delivers all these callbacks through `feed.event`, so a single subscription can follow several feeds. The `get_feed` tool returns the subscription arguments and payload schemas for a feed.
 

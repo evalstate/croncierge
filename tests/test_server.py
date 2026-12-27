@@ -44,9 +44,9 @@ async def test_transport_filters_and_live_start(tmp_path):
     ):
         wildcard = {"all": True}
         cursor = (await poll_events_mcp(client, FEED_EVENT, wildcard)).cursor
-        await client.call_tool("create_topic", {"name": "red"})
+        await client.call_tool("create_channel", {"name": "red"})
         red = await client.call_tool(
-            "publish", {"sender": "ci", "feed": "red", "message": "Ready"}
+            "post", {"sender": "ci", "channel": "red", "message": "Ready"}
         )
         created = await client.call_tool(
             "create_clock",

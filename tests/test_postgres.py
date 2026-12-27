@@ -270,3 +270,17 @@ def test_feeds_stop_after_a_count_or_at_a_time(dsn):
     end = NOW + timedelta(days=30)
     assert store.tick(end)[0] == 1
     assert store.get("month").completed_at == end
+
+
+def test_replies_share_a_thread_that_expires_together(dsn):
+    store = PostgresStore(dsn)
+    assert store.ensure(Definition.create("builds", now=NOW))
+    assert not store.ensure(Definition.create("builds", now=NOW))
+    question = store.publish("builds", "Why is CI red?", sender="alice", now=NOW)
+    later = NOW + timedelta(days=29)
+    answer = store.publish(
+        None, "Fixed", sender="bob", in_reply_to=question.event_id, now=later
+    )
+    assert answer.data.payload["to"] == ["alice"]
+    kept = store.thread(answer.event_id, now=NOW + timedelta(days=40))
+    assert kept.events == [question, answer]

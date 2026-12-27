@@ -117,7 +117,7 @@ def test_clocks_still_accept_until(tmp_path):
         ("pypi", {"stop_at": "2020-01-01T00:00:00Z"}),
         ("pypi", {"stop_at": "2030-01-01T00:00:00"}),
         ("pypi", {"stop_n": 0}),
-        ("topic", {"stop_n": 1}),
+        ("channel", {"stop_n": 1}),
         ("clock", {"stop_at": "in 1d"}),
     ],
 )
@@ -160,7 +160,7 @@ async def test_running_feeds_stop_at_either_condition(tmp_path):
         stops = {"stop_n", "stop_at"}
         assert stops <= tools["create_count_feed"]["properties"].keys()
         assert stops <= tools["create_pypi_feed"]["properties"].keys()
-        for name in ("create_topic", "create_clock", "create_own_feed"):
+        for name in ("create_channel", "create_clock", "create_own_feed"):
             assert "stop_n" not in tools[name]["properties"]
 
         result = await client.call_tool(

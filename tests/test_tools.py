@@ -42,7 +42,7 @@ async def test_standalone_tool_surface(client):
         "list_feeds",
         "get_feed",
         "create_clock",
-        "create_topic",
+        "create_channel",
         "create_aggregate",
         "create_pypi_feed",
         "create_npm_feed",
@@ -52,7 +52,9 @@ async def test_standalone_tool_surface(client):
         "create_weather_feed",
         "update_feed",
         "delete_feed",
-        "publish",
+        "post",
+        "reply",
+        "read_thread",
         "list_events",
         "delete_event",
     }
@@ -78,7 +80,7 @@ async def test_standalone_tool_surface(client):
             "retention",
             "preview",
         },
-        "create_topic": {"name", "inbox", "retention", "preview"},
+        "create_channel": {"name", "inbox", "retention", "preview"},
         "create_aggregate": {"name", "sources", "inbox", "retention", "preview"},
         "create_pypi_feed": {
             "name",
@@ -100,7 +102,9 @@ async def test_standalone_tool_surface(client):
             "stop_at",
         },
         "list_feeds": {"type", "status", "inbox", "limit", "offset"},
-        "publish": {"feed", "message", "context", "sender", "to", "in_reply_to"},
+        "post": {"channel", "message", "context", "sender", "to"},
+        "reply": {"message_id", "message", "context", "sender", "to"},
+        "read_thread": {"message_id", "limit", "after"},
         "list_events": {"feed", "limit", "after"},
         "delete_event": {"feed", "event_id"},
     }.items():
@@ -155,7 +159,7 @@ async def test_aggregate_preview_checks_dependencies_without_creating_a_feed(cli
         await call(client, "create_aggregate", **args, preview=True)
     assert await listing(client) == []
 
-    await call(client, "create_topic", name="source")
+    await call(client, "create_channel", name="source")
     preview = await call(client, "create_aggregate", **args, preview=True)
     assert preview["preview"] is True
     assert set(preview["events"]) == {"message.published"}
@@ -163,7 +167,7 @@ async def test_aggregate_preview_checks_dependencies_without_creating_a_feed(cli
 
 
 async def test_preview_rejects_duplicate_feed_name_without_overwriting_it(client):
-    await call(client, "create_topic", name="original")
+    await call(client, "create_channel", name="original")
     with pytest.raises(ToolError):
         await call(
             client,
@@ -174,7 +178,7 @@ async def test_preview_rejects_duplicate_feed_name_without_overwriting_it(client
         )
     [original] = await listing(client)
     assert original["name"] == "original"
-    assert original["type"] == "topic"
+    assert original["type"] == "channel"
 
 
 async def test_one_shot_receipt_has_only_its_deadline(client):
@@ -197,7 +201,7 @@ async def test_one_shot_receipt_has_only_its_deadline(client):
 async def test_name_collision_keeps_existing_definition(client):
     original = await clock(client, when="in 1h")
     with pytest.raises(ToolError):
-        await call(client, "create_topic", name="release-review")
+        await call(client, "create_channel", name="release-review")
     saved = await call(client, "get_feed", name="release-review")
     assert saved["type"] == "clock"
     assert saved["next_at"] == original["next_at"]
@@ -207,7 +211,7 @@ async def test_listing_filters_intersect_and_pagination_is_alphabetical(client):
     await clock(client, "zebra", when="in 1h")
     await call(client, "update_feed", name="zebra", paused=True)
     await clock(client, "aardvark", when="in 2h")
-    await call(client, "create_topic", name="moose", inbox=True)
+    await call(client, "create_channel", name="moose", inbox=True)
     assert [item["name"] for item in await listing(client, limit=2)] == [
         "aardvark",
         "moose",
@@ -288,7 +292,7 @@ async def test_failed_edit_keeps_the_original_definition(client, changes):
     "overrides",
     [
         {"url": "https://example.invalid"},
-        {"tool": "publish"},
+        {"tool": "post"},
         {"token": "secret"},
         {"owner": "abc"},
         {"type": "clock"},
@@ -330,9 +334,10 @@ async def test_receipt_clock_matches_relative_start_end_and_snooze(client):
 async def test_core_tools_explain_the_settings_an_agent_must_fill_in(client):
     tools = {tool.name: tool for tool in await client.list_tools()}
     assert "Wake an agent up" in tools["create_clock"].description
-    assert "message each other" in tools["create_topic"].description
-    assert "agents subscribed" in tools["publish"].description
-    for name in ("create_clock", "create_topic", "create_aggregate", "publish"):
+    assert "talk to each other" in tools["create_channel"].description
+    assert "Start a thread" in tools["post"].description
+    assert "in its thread" in tools["reply"].description
+    for name in ("create_clock", "create_channel", "create_aggregate", "post", "reply"):
         for field, schema in tools[name].input_schema["properties"].items():
             assert schema.get("description"), f"{name}.{field}"
 
@@ -343,11 +348,11 @@ async def test_instructions_name_only_tools_the_server_offers(tmp_path, catalog)
     async with Client(server) as client:
         offered = {tool.name for tool in await client.list_tools()}
     named = set(re.findall(r"create_[a-z]+(?:_feed)?\b", server.instructions or ""))
-    assert {"create_clock", "create_topic"} <= named <= offered
+    assert {"create_clock"} <= named <= offered
     assert ("create_pypi_feed" in named) == catalog
 
 
-async def test_publishing_to_the_wrong_feed_points_to_a_topic(client):
+async def test_publishing_to_the_wrong_feed_points_to_a_channel(client):
     await clock(client, "bell", when="in 1h")
-    with pytest.raises(ToolError, match="create_topic"):
-        await call(client, "publish", sender="ci", feed="bell", message="Hello")
+    with pytest.raises(ToolError, match="Post to a channel"):
+        await call(client, "post", sender="ci", channel="bell", message="Hello")

@@ -185,7 +185,7 @@ async def test_listen_waits_for_authenticated_stream_then_prints_one_matching_ev
     endpoint = authenticated_endpoint
     async with asyncio.timeout(15), Client(endpoint, auth="operator") as caller:
         for name in ("reviews", "builds", "ignored"):
-            await caller.call_tool("create_topic", {"name": name})
+            await caller.call_tool("create_channel", {"name": name})
         listener = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
@@ -211,14 +211,14 @@ async def test_listen_waits_for_authenticated_stream_then_prints_one_matching_ev
             else:
                 pytest.fail("Listener exited before its push stream was ready")
             await caller.call_tool(
-                "publish",
-                {"sender": "ci", "feed": "ignored", "message": "Should never print"},
+                "post",
+                {"sender": "ci", "channel": "ignored", "message": "Should never print"},
             )
             expected = await caller.call_tool(
-                "publish",
+                "post",
                 {
                     "sender": "ci",
-                    "feed": "builds",
+                    "channel": "builds",
                     "message": "Ready",
                     "context": {"branch": "main"},
                 },

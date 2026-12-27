@@ -67,7 +67,7 @@ async def test_default_server_advertises_broker_without_installed_catalog_feeds(
         assert feeds.structured_content == {"result": []}
         tools = {tool.name for tool in await client.list_tools()}
         assert {
-            "create_topic",
+            "create_channel",
             "create_clock",
             "create_aggregate",
             "create_pypi_feed",
@@ -82,8 +82,8 @@ async def test_default_server_advertises_broker_without_installed_catalog_feeds(
             item.type: item.model_dump(mode="json")
             for item in await server.list_feed_types()
         }
-        assert {"topic", "clock", "aggregate", "catalog"} <= available.keys()
-        assert available["topic"]["publishable"]
+        assert {"channel", "clock", "aggregate", "catalog"} <= available.keys()
+        assert available["channel"]["publishable"]
         assert not available["catalog"]["publishable"]
         assert available["catalog"]["description"]
         assert "source" in available["catalog"]["config_schema"]["properties"]
@@ -126,7 +126,7 @@ async def test_disable_catalog_hides_public_create_tools(tmp_path):
             tool.name
             for tool in await client.list_tools()
             if tool.name.startswith("create_")
-        } == {"create_topic", "create_clock", "create_aggregate"}
+        } == {"create_channel", "create_clock", "create_aggregate"}
 
 
 async def test_installed_fastmcp_feed_exposes_typed_schema(tmp_path, monkeypatch):
@@ -188,8 +188,8 @@ async def test_dynamic_catalog_feed_can_be_paused_and_resumed(tmp_path, monkeypa
             await client.call_tool("get_feed", {"name": "fastmcp"})
         with pytest.raises(ToolError):
             await client.call_tool(
-                "publish",
-                {"sender": "ci", "feed": "release-watch", "message": "fake release"},
+                "post",
+                {"sender": "ci", "channel": "release-watch", "message": "fake release"},
             )
 
 
@@ -275,6 +275,7 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
             "kinds",
             "all",
             "agent",
+            "threads",
         }
 
         filters = (
@@ -288,10 +289,10 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
         ]
         with pytest.raises(ToolError):
             await client.call_tool(
-                "publish",
+                "post",
                 {
                     "sender": "ci",
-                    "feed": UV,
+                    "channel": UV,
                     "message": "Impersonation attempt",
                     "context": update.model_dump(mode="json"),
                 },

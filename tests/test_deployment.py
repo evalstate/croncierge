@@ -70,7 +70,7 @@ async def test_verified_mcp_create_edit_pause_and_delete_in_external_dagster(
         assert check["status"] == "pending" and check["location"] == "ready"
         assert check["job"] in visible
         assert check["trigger"] == check["job"] + "_schedule"
-        await client.call_tool("create_topic", {"name": "another"})
+        await client.call_tool("create_channel", {"name": "another"})
         await client.call_tool(
             "update_feed", {"name": args["name"], "config": {"every": "30m"}}
         )

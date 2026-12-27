@@ -1,4 +1,4 @@
-"""Publish messages to a topic on a shared Croncierge server."""
+"""Publish messages to a channel on a shared Croncierge server."""
 
 from __future__ import annotations
 

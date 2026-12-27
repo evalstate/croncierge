@@ -149,7 +149,7 @@ async def test_subscriber_receives_committed_event_after_caller_cancellation(
             committed.set()
             return result
 
-        def publish(self, name: str, message: str, **kwargs: Any):
+        def publish(self, name: str | None, message: str, **kwargs: Any):
             before_write()
             result = super().publish(name, message, **kwargs)
             committed.set()
@@ -195,7 +195,7 @@ async def test_subscriber_receives_committed_event_after_caller_cancellation(
                     "handoff", type="clock", config={"when": "in 1s"}
                 )
             else:
-                work = server.publish(
+                work = server.post(
                     "handoff", "committed after cancellation", sender="ci"
                 )
 
