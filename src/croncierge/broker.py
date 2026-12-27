@@ -78,6 +78,7 @@ class Broker:
             self._destination = scheduler
         self.server = server
         self.store = store
+        self.address: str | None = None
         self.running = False
         self.stopped = False
         self.models = dict(BUILTINS)
@@ -267,6 +268,8 @@ class Broker:
     @asynccontextmanager
     async def lifespan(self, server: FastMCP) -> AsyncGenerator[dict, None]:
         with self.store.own_timer():
+            if isinstance(self.store, SQLiteStore):
+                self.store.announce(self.address)
             if self._destination:
                 self.deployment = DeploymentSync(self._destination)
             if isinstance(self.store, SQLStore):

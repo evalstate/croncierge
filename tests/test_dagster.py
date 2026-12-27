@@ -173,7 +173,7 @@ async def test_pause_during_read_fences_worker_and_excludes_other_sensor(tmp_pat
         pending = asyncio.create_task(tick(sensor))
         try:
             assert await asyncio.to_thread(started.wait, 5)
-            with pytest.raises(RuntimeError, match="already runs"):
+            with pytest.raises(RuntimeError, match="still using"):
                 await tick(sensor)
             await server.update_feed("test", paused=True)
         finally:

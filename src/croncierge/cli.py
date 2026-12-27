@@ -1,8 +1,10 @@
 """Run a local event broker. Use HTTP for a lifetime independent of the caller."""
 
 import argparse
+import errno
 import os
 import shutil
+import socket
 import subprocess
 import sys
 from contextlib import suppress
@@ -18,6 +20,7 @@ from ._location import DagsterDeployment
 from .catalog import available_feeds, get_feed, resolve_source
 from .postgres import PostgresStore
 from .server import Croncierge
+from .store import AlreadyRunning
 from .webhooks import AllowedWebhooks, encrypted_store
 
 MINT = "mint@4.3.204"
@@ -62,6 +65,37 @@ def _dev(parser: argparse.ArgumentParser, target: str, flags: list[str]) -> None
         return
     if result.returncode:
         raise SystemExit(result.returncode)
+
+
+def _port_in_use(host: str, port: int) -> bool:
+    try:
+        family, kind, proto, _, address = socket.getaddrinfo(
+            host, port, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE
+        )[0]
+        with socket.socket(family, kind, proto) as sock:
+            if os.name == "posix":
+                # Match uvicorn, which can reuse a port that just closed.
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(address)
+    except OSError as error:
+        # Leave any other problem with the address for the server to report.
+        return error.errno == errno.EADDRINUSE
+    return False
+
+
+def _run(server: Croncierge, args: argparse.Namespace) -> None:
+    if args.stdio:
+        server.run(transport="stdio", show_banner=False)
+        return
+    if _port_in_use(args.host, args.port):
+        # The usual cause is a server with this database, which says where it is.
+        with server._broker.store.own_timer():
+            sys.exit(
+                f"Port {args.port} is already in use by another program, or by a "
+                "Croncierge server with a different database.\n"
+                f"Choose another port, for example --port {args.port % 65535 + 1}."
+            )
+    server.run(transport="http", host=args.host, port=args.port, show_banner=False)
 
 
 def main() -> None:
@@ -324,15 +358,15 @@ def main() -> None:
         parser.error(
             "Install the feed module and its dependencies before starting Croncierge."
         )
+    except AlreadyRunning as exc:
+        sys.exit(str(exc))
     except (ValueError, RuntimeError) as exc:
         parser.error(str(exc))
-    with suppress(KeyboardInterrupt):
-        if args.stdio:
-            server.run(transport="stdio", show_banner=False)
-        else:
-            server.run(
-                transport="http", host=args.host, port=args.port, show_banner=False
-            )
+    try:
+        with suppress(KeyboardInterrupt):
+            _run(server, args)
+    except AlreadyRunning as exc:
+        sys.exit(str(exc))
 
 
 if __name__ == "__main__":
