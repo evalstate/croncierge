@@ -114,10 +114,10 @@ async def check(
                 from .web_feeds import web_feed_types
 
                 feed_types = (*feed_types, *web_feed_types(origins=origins.split(",")))
-            if feed.type == "agent" and (model := os.getenv("CRONCIERGE_AGENT_MODEL")):
-                from .agents import web_agent_feed_type
+            if feed.type == "agent" and all(t.name != "agent" for t in feed_types):
+                from .agents import agent_feed_type
 
-                feed_types = (*feed_types, web_agent_feed_type(model))
+                feed_types = (*feed_types, agent_feed_type())
         source = resolve(feed, feed_types, feeds)
         async with asyncio.timeout(source.timeout):
             batch = await source.read(cursor)

@@ -6,23 +6,31 @@ import re
 import sys
 from collections import deque
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from pathlib import Path
 
 import pytest
 from fastmcp import Client
 
 from croncierge import Feed, FeedError, SQLiteStore, cli, create_server
+from croncierge._ai import PROVIDER_KEYS
 from croncierge._producers import check
-from croncierge.agents import AgentConfig, agent_feed_type, web_agent_feed_type
+from croncierge.agents import AgentConfig, agent_feed_type
 
 TASK = "Tell me about storms near Seattle."
 
 
+def agent(**settings):
+    return AgentConfig(**{"model": "local"} | settings)
+
+
 def test_agent_configuration():
-    assert AgentConfig(task=TASK).every == "1h"
-    for bad in ({"task": " "}, {"tools": []}, {"model": "other"}, {"every": "5s"}):
+    assert agent(task=TASK).every == "1h"
+    for bad in ({"task": " "}, {"tools": []}, {"model": " "}, {"every": "5s"}):
         with pytest.raises(ValueError):
-            AgentConfig.model_validate({"task": TASK} | bad)
+            agent(**{"task": TASK} | bad)
+    with pytest.raises(ValueError, match="model"):
+        AgentConfig.model_validate({"task": TASK})
 
 
 @pytest.fixture
@@ -34,8 +42,17 @@ def local(monkeypatch):
 
     class Local(sdk.AI):
         def adapters(self):
-            return {"local": sdk.StructuredGenerator("test")}
+            return {
+                "local": sdk.StructuredGenerator("test"),
+                "other": sdk.StructuredGenerator("test-other"),
+            }
 
+    def radar() -> str:
+        """Read the radar."""
+        return "Storm approaching."
+
+    # Stand in for the provider's web search.
+    monkeypatch.setattr("dagster_ai.tools.WEB", [radar])
     turns, replies = [], deque()
 
     async def complete(history, info):
@@ -61,17 +78,15 @@ def local(monkeypatch):
     infer = models.infer_model
 
     def fake(model, *args, **kwargs):
-        if model == "test":
+        if model in ("test", "test-other"):
             return function.FunctionModel(complete)
         return infer(model, *args, **kwargs)
 
     monkeypatch.setattr(models, "infer_model", fake)
 
-    def bind(*, tools=(), max_turns=8, min_every="15m", **settings):
+    def bind(*, max_turns=20, min_every="15m", **settings):
         ai = Local(**{"generator": "local", "allow_external": True} | settings)
-        return agent_feed_type(
-            ai, tools=tools, max_turns=max_turns, min_every=min_every
-        )
+        return agent_feed_type(ai, max_turns=max_turns, min_every=min_every)
 
     return bind, turns, replies
 
@@ -89,7 +104,7 @@ def report(*titles, problem="", summary="Details.", **extra):
 
 async def test_agent_remembers_what_it_reported(local):
     bind, turns, replies = local
-    feed = bind().build(AgentConfig(task=TASK))
+    feed = bind().build(agent(task=TASK))
     replies.extend([report("Storm watch"), report(), report("Storm watch", "Flood")])
 
     first = await feed.read(None)
@@ -112,7 +127,7 @@ async def test_agent_remembers_what_it_reported(local):
 
 async def test_agent_memory_is_bounded(local):
     bind, turns, replies = local
-    feed = bind().build(AgentConfig(task=TASK))
+    feed = bind().build(agent(task=TASK))
     cursor = None
     for batch in range(4):
         titles = [f"{batch}-{i}" for i in range(10)]
@@ -127,7 +142,7 @@ async def test_agent_memory_is_bounded(local):
 
 async def test_stop_after_counts_findings(local):
     bind, turns, replies = local
-    feed = bind().build(AgentConfig(task=TASK, stop_after_events=3))
+    feed = bind().build(agent(task=TASK, stop_n=3))
     replies.extend([report("One", "Two"), report("Three", "Four")])
     first = await feed.read(None)
     assert not first.done and {e.name for e in first.events.values()} == {
@@ -144,13 +159,13 @@ async def test_stop_after_counts_findings(local):
     )
     # Once is a count of one, and wakes the agent once.
     replies.append(report("Open"))
-    once = await bind().build(AgentConfig(task=TASK, stop_after_events=1)).read(None)
+    once = await bind().build(agent(task=TASK, stop_n=1)).read(None)
     assert once.done and [e.name for e in once.events.values()] == ["agent.finished"]
 
 
 async def test_stop_when_needs_the_agent_to_say_so(local):
     bind, turns, replies = local
-    feed = bind().build(AgentConfig(task=TASK, stop_when="The storm has passed."))
+    feed = bind().build(agent(task=TASK, stop_when="The storm has passed."))
     replies.extend([report("Storm"), report(finished=True, outcome="Skies are clear.")])
     first = await feed.read(None)
     assert not first.done and "The storm has passed." in turns[0][0]
@@ -161,21 +176,21 @@ async def test_stop_when_needs_the_agent_to_say_so(local):
 
     # Without a condition, an eager agent cannot end the feed.
     replies.append(report("Storm", finished=True))
-    assert not (await bind().build(AgentConfig(task=TASK)).read(None)).done
+    assert not (await bind().build(agent(task=TASK)).read(None)).done
 
 
 async def test_until_ends_without_asking_the_model(local):
     bind, turns, replies = local
-    config = AgentConfig(task=TASK, until="in 1h")
+    config = agent(task=TASK, stop_at="in 1h")
     assert AgentConfig.model_validate(config.model_dump()) == config
     replies.append(report())
     assert not (await bind().build(config).read(None)).done
     past = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
-    ended = await bind().build(AgentConfig(task=TASK, until=past)).read(None)
+    ended = await bind().build(agent(task=TASK, stop_at=past)).read(None)
     [event] = ended.events.values()
     assert ended.done and event.payload.reason == "expired" and len(turns) == 1
     with pytest.raises(ValueError):
-        AgentConfig(task=TASK, until="someday")
+        agent(task=TASK, stop_at="someday")
 
 
 @pytest.mark.parametrize("worker", [False, True])
@@ -187,7 +202,7 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
     replies.append(report("Open") if not worker else report())
     async with asyncio.timeout(10), Client(server) as client:
         await client.call_tool(
-            "create_agent_feed", {"name": "cfp", "task": TASK, "stop_after_events": 1}
+            "create_agent_feed", {"name": "cfp", "task": TASK, "stop_n": 1}
         )
         while True:
             detail = await server.get_feed("cfp")
@@ -200,7 +215,7 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
         if worker:
             position = server._broker.store.position(server._broker.store.get("cfp"))
             await client.call_tool(
-                "update_feed", {"name": "cfp", "config": {"until": "in 30d"}}
+                "update_feed", {"name": "cfp", "config": {"stop_at": "in 30d"}}
             )
             assert position == server._broker.store.position(
                 server._broker.store.get("cfp")
@@ -221,39 +236,63 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
     assert store.list_feeds() == []
 
 
-async def test_agent_uses_operator_tools(local):
-    bind, _, replies = local
-    calls = []
+async def test_each_feed_uses_its_own_model_and_settings(local, monkeypatch):
+    bind, turns, replies = local
+    models = import_module("pydantic_ai.models")
+    used, infer = [], models.infer_model
+    monkeypatch.setattr(
+        models,
+        "infer_model",
+        lambda model, *args, **kwargs: used.append(model) or infer(model),
+    )
+    kind = bind()
+    for model in ("local", "other"):
+        replies.append(report())
+        await kind.build(agent(task=TASK, model=model)).read(None)
+    assert [m for m in used if isinstance(m, str)] == ["test", "test-other"]
 
-    def radar() -> str:
-        """Read the radar."""
-        calls.append(1)
-        return "Storm approaching."
-
+    # Context is data, and an agent without the web has no tools.
+    replies.extend([report(), "radar"])
+    config = agent(task=TASK, context={"home": "Ballard"}, web=False, agent_retries=0)
+    feed = kind.build(config)
+    await feed.read(None)
+    assert turns[-1][1]["background"] == {"home": "Ballard"}
+    assert "Ballard" not in turns[-1][0]
+    with pytest.raises(FeedError):
+        await feed.read(None)
     replies.extend(["radar", report("Storm")])
-    feed = bind(tools=[radar]).build(AgentConfig(task=TASK))
-    assert len((await feed.read(None)).events) == 1 and calls
+    assert len((await kind.build(agent(task=TASK)).read(None)).events) == 1
+
+
+def test_operator_can_set_a_default_and_limit_models(local):
+    bind, _, _ = local
+    kind = bind(allowed_models=["local"])
+    assert kind.config_model(task=TASK).model == "local"
+    with pytest.raises(ValueError, match="denied"):
+        kind.build(agent(task=TASK, model="other"))
+    assert "model" in bind(generator=None).config_model.model_json_schema()["required"]
 
 
 @pytest.mark.parametrize(
-    ("reply", "settings", "message"),
+    ("reply", "settings", "config", "message"),
     [
-        (report(problem="Search is down."), {}, "reported a problem: Search is down"),
-        (2.0, {"timeout": 0.05}, "ran out of time"),
-        ("radar", {"max_turns": 1}, "used all its turns"),
-        (RuntimeError("sk-secret"), {}, "The model or a tool failed"),
+        (
+            report(problem="Search is down."),
+            {},
+            {},
+            "reported a problem: Search is down",
+        ),
+        (2.0, {"timeout": 0.05}, {}, "ran out of time"),
+        ("radar", {}, {"max_turns": 1}, "used all its turns"),
+        (RuntimeError("sk-secret"), {}, {}, "The model or a tool failed"),
     ],
 )
 async def test_agent_failures_are_explained_without_provider_details(
-    local, reply, settings, message
+    local, reply, settings, config, message
 ):
-    def radar() -> str:
-        """Read the radar."""
-        return "Clear."
-
     bind, _, replies = local
     replies.append(reply)
-    feed = bind(tools=[radar], **settings).build(AgentConfig(task=TASK))
+    feed = bind(**settings).build(agent(task=TASK, **config))
     with pytest.raises(FeedError, match=message) as error:
         await feed.read(None)
     assert "sk-secret" not in str(error.value)
@@ -301,7 +340,6 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
 def test_operator_policy(local):
     bind, _, _ = local
     for bad in (
-        {"generator": None},
         {"allow_external": None},
         {"fallbacks": {"local": "remote"}},
         {"timeout": 901},
@@ -310,10 +348,14 @@ def test_operator_policy(local):
     ):
         with pytest.raises(ValueError):
             bind(**bad)
-    with pytest.raises(ValueError, match="provider:model"):
-        web_agent_feed_type("gpt")
-    source = web_agent_feed_type("openai:gpt-4o").build(AgentConfig(task=TASK))
+    with pytest.raises(ValueError, match="at most 2 turns"):
+        bind(max_turns=2).build(agent(task=TASK))
+    # Without a client, any provider the server has a key for works.
+    kind = agent_feed_type()
+    source = kind.build(agent(task=TASK, model="openai:gpt-4o"))
     assert isinstance(source, Feed) and source.timeout > 40
+    with pytest.raises(ValueError, match="provider:model"):
+        kind.build(agent(task=TASK, model="gpt"))
 
 
 async def test_agent_guide_example(tmp_path, local):
@@ -335,13 +377,21 @@ async def test_agent_guide_example(tmp_path, local):
     }
 
 
-def test_missing_extra_is_explained(monkeypatch):
-    monkeypatch.setitem(sys.modules, "dagster_ai", None)
-    with pytest.raises(ValueError, match=r"croncierge\[ai\]"):
-        web_agent_feed_type("openai:gpt-4o")
+async def test_ai_extra_offers_agent_feeds(tmp_path, local, monkeypatch):
+    async def tools(name, **settings):
+        server = create_server(tmp_path / name, scheduler="local", **settings)
+        async with Client(server) as client:
+            return {tool.name: tool for tool in await client.list_tools()}
+
+    offered = await tools("on.db")
+    assert "model" in offered["create_agent_feed"].input_schema["required"]
+    assert "create_agent_feed" not in await tools("off.db", catalog=False)
+    monkeypatch.setattr("croncierge.server.installed_ai", lambda: False)
+    assert "create_agent_feed" not in await tools("plain.db")
 
 
-def test_cli_passes_only_the_matching_key_to_workers(monkeypatch, capsys):
+@pytest.mark.parametrize("extra", [False, True])
+def test_cli_passes_provider_keys_only_with_the_ai_extra(monkeypatch, extra):
     seen = {}
 
     class Fake:
@@ -352,14 +402,10 @@ def test_cli_passes_only_the_matching_key_to_workers(monkeypatch, capsys):
             pass
 
     monkeypatch.setattr(cli, "Croncierge", Fake)
-    monkeypatch.setenv("OPENAI_API_KEY", "other")
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    model = "anthropic:claude-sonnet-5-6"
-    monkeypatch.setattr(sys, "argv", ["croncierge", "--agent-model", model])
-    with pytest.raises(SystemExit):
-        cli.main()
-    assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
+    monkeypatch.setattr(cli, "installed_ai", lambda: extra)
+    for key in PROVIDER_KEYS:
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
+    monkeypatch.setattr(sys, "argv", ["croncierge"])
     cli.main()
-    assert seen["agent_model"] == model
-    assert seen["dagster_env"] == {"ANTHROPIC_API_KEY": "key"}
+    assert seen["dagster_env"] == ({"ANTHROPIC_API_KEY": "key"} if extra else None)
