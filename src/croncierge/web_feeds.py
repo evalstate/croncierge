@@ -560,7 +560,7 @@ def web_feed_types(
 ) -> tuple[FeedType[Any], ...]:
     """Allow GETs to exact public HTTPS origins.
 
-    With the ai extra installed this includes decision feeds, which name their own
+    With Dagster AI installed this includes decision feeds, which name their own
     model. Pass a Dagster AI client to set a default in decision_model or limit
     the choice with allowed_models.
     """

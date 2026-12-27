@@ -38,6 +38,7 @@ from croncierge import (
     releases,
     weather,
 )
+from croncierge._ai import installed
 from croncierge._http import PublicFeed
 from croncierge.broker import Broker
 from croncierge.definitions import Definition
@@ -75,6 +76,9 @@ def example(tmp_path, page, filename, **replacements):
 
 async def test_tool_reference_examples_work_through_mcp(tmp_path):
     tools = dict(arguments("reference/tools.mdx"))
+    if not installed():
+        # Dagster AI needs Python below 3.14.
+        del tools["create_agent_feed"]
     async with Client(create_server(tmp_path / "demo.db")) as client:
         assert set(tools) == {tool.name for tool in await client.list_tools()}
         for name, args in tools.items():
