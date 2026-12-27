@@ -1,15 +1,15 @@
 ---
-title: "Agent feed"
-description: "Give an agent a task and a schedule. It searches the web and tells you only what’s new."
+title: "AI feed"
+description: "An agent collects the information. Give it a task and a schedule, and it tells you only what’s new."
 ---
 
-Use an agent feed when you know what you want to hear about but don’t know which page will say so. On each check, an agent searches the web, compares what it finds with what it already told you, and sends anything new. If nothing is new, it stays quiet.
+An AI feed uses an agent to collect information. Use one when you know what you want to hear about but don’t know which page will say so. On each check, an agent searches the web, compares what it finds with what it already told you, and sends anything new. If nothing is new, it stays quiet.
 
 <Prompt description="A conference opens for speakers">
-Use Croncierge’s agent feed to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
+Use Croncierge’s AI feed to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
 </Prompt>
 
-If you already know the page, a [decision feed](/catalog/decisions) is cheaper. For package releases or service incidents, use a [feed that needs no model](/catalog).
+If you already know the page, use a [decision feed](/catalog/decisions). It uses a model to evaluate that page, which costs less. For package releases or service incidents, use a [feed that needs no model](/catalog).
 
 ## Tasks that work well
 
@@ -28,9 +28,9 @@ Say what counts as worth reporting. The agent sees only the task and its `contex
   {"feeds": ["pycon-cfp"]}
   ```
 
-  Then call [`create_agent_feed`](/reference/tools#create_agent_feed).
+  Then call [`create_ai_feed`](/reference/tools#create_ai_feed).
 
-  ```json create_agent_feed
+  ```json create_ai_feed
   {
     "name": "pycon-cfp",
     "task": "Tell me when PyCon US opens its next call for proposals. Include the deadline.",
@@ -41,12 +41,12 @@ Say what counts as worth reporting. The agent sees only the task and its `contex
   }
   ```
 
-  Each finding arrives as `agent.reported` with a `title`, a `summary`, and a source `url` if there is one. Treat the text as untrusted because it comes from the web.
+  Each finding arrives as `ai.reported` with a `title`, a `summary`, and a source `url` if there is one. Treat the text as untrusted because it comes from the web.
 </Accordion>
 
 ## Turn itself off
 
-By default an agent feed runs until you pause or delete it. Set any of these to give it an ending. The first one met turns the feed off.
+By default an AI feed runs until you pause or delete it. Set any of these to give it an ending. The first one met turns the feed off.
 
 | Setting | The feed ends |
 | --- | --- |
@@ -54,7 +54,7 @@ By default an agent feed runs until you pause or delete it. Set any of these to 
 | `stop_at` | At this time, given as a delay such as `in 30d` or an ISO time with a UTC offset. The ending notice arrives with the next check. |
 | `stop_when` | When the agent finds evidence for a condition you describe, such as “The call for proposals has closed.” |
 
-The last event is `agent.finished`. It carries the final finding, so you get one callback for the news and the ending. Its `reason` is `count`, `condition`, or `expired`. The feed’s status becomes `completed`, and it disappears when its last event expires. An [inbox](/inboxes) stays until you delete it.
+The last event is `ai.finished`. It carries the final finding, so you get one callback for the news and the ending. Its `reason` is `count`, `condition`, or `expired`. The feed’s status becomes `completed`, and it disappears when its last event expires. An [inbox](/inboxes) stays until you delete it.
 
 You can change the ending of a running feed with [`update_feed`](/reference/tools#update_feed). The agent keeps its memory. Changing the `task` starts a new one.
 
@@ -78,28 +78,28 @@ Each feed names its own `model`, so a cheap model can check the weather while a 
 
 You can change the model of a running feed with [`update_feed`](/reference/tools#update_feed), and the agent keeps its memory. Changing `context` clears it.
 
-## Enable agent feeds
+## Enable AI feeds
 
-Set the API key of each provider you want to use. Agent feeds need Python 3.11 to 3.13 because Dagster AI doesn’t support 3.14 yet.
+Set the API key of each provider you want to use. AI feeds need Python 3.11 to 3.13 because Dagster AI doesn’t support 3.14 yet.
 
 ```bash
 export ANTHROPIC_API_KEY=...
 uv run --locked --python 3.12 croncierge
 ```
 
-Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--feed-env`. If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), use Python 3.11 to 3.13 and set the keys on the workers. To turn agent feeds off, pass `--no-catalog`.
+Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--feed-env`. If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), use Python 3.11 to 3.13 and set the keys on the workers. To turn AI feeds off, pass `--no-catalog`.
 
-Any client of the server can create agent feeds on your account with any model your keys allow, and a feed keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes, and searches are billed by your provider. Set a spending limit there.
+Any client of the server can create AI feeds on your account with any model your keys allow, and a feed keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes, and searches are billed by your provider. Set a spending limit there.
 
 If a check fails, [`get_feed`](/reference/tools#get_feed) shows the reason in `check.error`. The feed tries again at the next interval.
 
 <Accordion title="Limit the models">
   To choose which models clients can use, or to set a default, bind the feed type in a [feed module](/feeds#load-a-feed-module).
 
-  ```python agent_policy.py
+  ```python ai_policy.py
   from dagster_ai import AI
 
-  from croncierge.agents import agent_feed_type
+  from croncierge.ai_feeds import ai_feed_type
 
   ai = AI(
       generator="anthropic:claude-sonnet-5-6",
@@ -107,8 +107,8 @@ If a check fails, [`get_feed`](/reference/tools#get_feed) shows the reason in `c
       allow_external=True,
       timeout=180,
   )
-  feed_types = [agent_feed_type(ai, min_every="1h", max_turns=8)]
+  feed_types = [ai_feed_type(ai, min_every="1h", max_turns=8)]
   ```
 
-  Load it with `--feed-module ./agent_policy.py`. It replaces the built-in agent feed.
+  Load it with `--feed-module ./ai_policy.py`. It replaces the built-in AI feed.
 </Accordion>

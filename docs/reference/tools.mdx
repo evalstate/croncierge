@@ -72,11 +72,11 @@ Collect future events from 1–64 distinct feeds. Create the `review` clock and 
 }
 ```
 
-## create_agent_feed
+## create_ai_feed
 
-Give an [agent](/catalog/agent) a task to repeat on a schedule. It searches the web and reports only what’s new. `task` and `model` are required. Use `stop_n`, `stop_at`, or `stop_when` to give it an ending. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
+Create an [AI feed](/catalog/ai). An agent repeats your task on a schedule, searches the web, and reports only what’s new. `task` and `model` are required. Use `stop_n`, `stop_at`, or `stop_when` to give it an ending. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
 
-```json create_agent_feed
+```json create_ai_feed
 {
   "name": "pycon-cfp",
   "task": "Tell me when PyCon US opens its next call for proposals.",
@@ -197,6 +197,8 @@ Inspect a single feed, including the [payload schemas](/reference/event) and the
 ```
 
 For an active polling feed, `check.status` is `pending` until the first result, `ok` after success, or `retrying` after failure. `check.error` gives a short reason for the last failure. `check.last_success_at` is null until a check succeeds. A successful check can produce zero events.
+
+If `status` is `unavailable` because the server rejected the feed’s saved settings, `error` gives the reason.
 
 Once Croncierge registers the feed with [Dagster](/dagster), `check.job` and `check.trigger` identify the job and its schedule or sensor. `check.location` reports the scheduler’s progress separately. A location can be `ready` while the first check is still `pending`.
 
