@@ -48,7 +48,11 @@ async def test_published_envelope_matches_push_and_exact_case_poll(server, clien
                 await asyncio.sleep(0.01)
             cursor = subscription.cursor
             other = await call(
-                publisher, "post", sender="ci", channel="Releases", message="Ignored"
+                publisher,
+                "post",
+                **{"from": "ci"},
+                channel="Releases",
+                message="Ignored",
             )
             payload = {
                 "from": "ci",
@@ -106,7 +110,7 @@ async def test_publish_rejects_invalid_arguments_without_emitting(client, change
         await call(
             client,
             "post",
-            **({"sender": "ci", "channel": "releases", "message": "Ready"} | changes),
+            **({"from": "ci", "channel": "releases", "message": "Ready"} | changes),
         )
     assert not (
         await poll_events_mcp(client, FEED_EVENT, filters, cursor=cursor)
@@ -125,7 +129,9 @@ async def test_only_active_channels_accept_publication(client, destination):
         sources=["paused"],
     )
     with pytest.raises(ToolError):
-        await call(client, "post", sender="ci", channel=destination, message="Ready")
+        await call(
+            client, "post", **{"from": "ci"}, channel=destination, message="Ready"
+        )
     assert (await call(client, "list_events", feed=destination))["events"] == []
 
 
@@ -136,7 +142,7 @@ async def test_history_pages_independent_repeats_with_bounded_unicode_payload(cl
     context = {"text": "é" * 8186}
     assert len(json.dumps(context, ensure_ascii=False).encode()) == 16384
     args = {
-        "sender": "ci",
+        "from": "ci",
         "channel": channel,
         "message": "é" * 4096,
         "context": context,
@@ -157,7 +163,7 @@ async def test_history_pages_independent_repeats_with_bounded_unicode_payload(cl
 async def test_aggregate_inbox_keeps_forwarded_event_after_source_deletion(client):
     await call(client, "create_channel", name="source")
     await call(
-        client, "post", sender="ci", channel="source", message="Before aggregation"
+        client, "post", **{"from": "ci"}, channel="source", message="Before aggregation"
     )
     inbox = await call(
         client,
@@ -172,7 +178,7 @@ async def test_aggregate_inbox_keeps_forwarded_event_after_source_deletion(clien
     assert (await call(client, "list_events", feed="inbox"))["events"] == []
     start = await poll_events_mcp(client, FEED_EVENT, {"feeds": ["inbox"]})
     original = await call(
-        client, "post", sender="ci", channel="source", message="Keep this"
+        client, "post", **{"from": "ci"}, channel="source", message="Keep this"
     )
     native = await poll_events_mcp(
         client, FEED_EVENT, {"feeds": ["inbox"]}, cursor=start.cursor
@@ -195,7 +201,7 @@ async def test_aggregate_inbox_keeps_forwarded_event_after_source_deletion(clien
 async def test_delete_event_rejects_regular_feed(client):
     await call(client, "create_channel", name="regular")
     event = await call(
-        client, "post", sender="ci", channel="regular", message="Keep this"
+        client, "post", **{"from": "ci"}, channel="regular", message="Keep this"
     )
     with pytest.raises(ToolError):
         await call(client, "delete_event", feed="regular", event_id=event["event_id"])
@@ -233,7 +239,7 @@ async def test_agents_sharing_a_channel_address_each_other_and_reply(client):
 
     cursors = {name: (await received(name)).cursor for name in ("fixer", "caller")}
     news = await call(
-        client, "post", channel="builds", message="Main is red", sender="ci"
+        client, "post", channel="builds", message="Main is red", **{"from": "ci"}
     )
     request = await call(
         client,
@@ -248,7 +254,7 @@ async def test_agents_sharing_a_channel_address_each_other_and_reply(client):
         "reply",
         message_id=request["event_id"],
         message="Fixed",
-        sender="fixer",
+        **{"from": "fixer"},
     )
     assert "to" not in news["data"]["payload"]
     assert reply["data"]["payload"] == {

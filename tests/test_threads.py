@@ -22,6 +22,7 @@ async def client(tmp_path):
 
 
 async def call(client, tool, **arguments):
+    arguments = {name.rstrip("_"): value for name, value in arguments.items()}
     return (await client.call_tool(tool, arguments)).structured_content
 
 
@@ -56,8 +57,8 @@ async def heard(opened):
 
 
 async def test_first_post_creates_a_channel_that_keeps_messages_for_a_month(client):
-    first = await call(client, "post", channel="builds", message="Red", sender="ci")
-    again = await call(client, "post", channel="builds", message="Green", sender="ci")
+    first = await call(client, "post", channel="builds", message="Red", from_="ci")
+    again = await call(client, "post", channel="builds", message="Green", from_="ci")
     assert first["channel_created"] is True
     assert "channel_created" not in again
     channel = await call(client, "get_feed", name="builds")
@@ -74,18 +75,18 @@ async def test_replies_wake_the_people_in_a_thread(client):
         channel={"feeds": ["builds"]},
     )
 
-    async def reply(to_message, message, sender, **options):
+    async def reply(to_message, message, from_, **options):
         return await call(
             client,
             "reply",
             message_id=to_message["event_id"],
             message=message,
-            sender=sender,
+            from_=from_,
             **options,
         )
 
     question = await call(
-        client, "post", channel="builds", message="Why is CI red?", sender="alice"
+        client, "post", channel="builds", message="Why is CI red?", from_="alice"
     )
     everyone = {"channel": ["Why is CI red?"]}
     assert await heard(opened) == {"follower": ["Why is CI red?"], **everyone}
@@ -131,8 +132,8 @@ async def test_replies_wake_the_people_in_a_thread(client):
 
 
 async def test_thread_subscription_follows_only_that_thread(client):
-    ours = await call(client, "post", channel="builds", message="Ours", sender="alice")
-    other = await call(client, "post", channel="builds", message="Other", sender="eve")
+    ours = await call(client, "post", channel="builds", message="Ours", from_="alice")
+    other = await call(client, "post", channel="builds", message="Other", from_="eve")
     await call(client, "create_aggregate", name="digest", sources=["builds"])
     thread = {"threads": [ours["event_id"]]}
     opened = await listeners(
@@ -148,14 +149,14 @@ async def test_thread_subscription_follows_only_that_thread(client):
             "reply",
             message_id=message["event_id"],
             message=f"Re {message['data']['payload']['message']}",
-            sender="bob",
+            from_="bob",
         )
     await call(
         client,
         "reply",
         message_id=ours["event_id"],
         message="For carol",
-        sender="alice",
+        from_="alice",
         to=["carol"],
     )
     # Following a thread by name includes messages for others, but never your own.
@@ -164,6 +165,77 @@ async def test_thread_subscription_follows_only_that_thread(client):
         "bob": ["For carol"],
         "copies": ["Re Ours", "For carol"],
     }
+
+
+def outline(page):
+    """Each thread's message, reply count and the replies shown."""
+    return [
+        (
+            texts([thread["message"]])[0],
+            thread["reply_count"],
+            texts(thread["latest_replies"]),
+        )
+        for thread in page["threads"]
+    ]
+
+
+async def test_anyone_can_read_a_channel_with_replies_under_each_message(client):
+    async def post(message):
+        return await call(client, "post", channel="builds", message=message, from_="a")
+
+    async def reply(event, message):
+        return await call(
+            client, "reply", message_id=event["event_id"], message=message, from_="b"
+        )
+
+    first = await post("First")
+    await post("Second")
+    answer = await reply(first, "One")
+    await reply(answer, "Two, to the reply")
+    await reply(first, "Three")
+    await post("Third")
+
+    page = await call(client, "read_channel", channel="builds", replies=2)
+    assert outline(page) == [
+        ("Third", 0, []),
+        ("First", 3, ["Two, to the reply", "Three"]),
+        ("Second", 0, []),
+    ]
+    assert page["older"] is None
+
+    top = await call(client, "read_channel", channel="builds", limit=2, replies=0)
+    assert outline(top) == [("Third", 0, []), ("First", 3, [])]
+    rest = await call(client, "read_channel", channel="builds", before=top["older"])
+    assert outline(rest) == [("Second", 0, [])]
+
+    quiet = await call(client, "read_channel", channel="builds", since=page["newest"])
+    assert (quiet["threads"], quiet["newest"]) == ([], page["newest"])
+    await reply(first, "Four")
+    changed = await call(
+        client, "read_channel", channel="builds", since=page["newest"], replies=1
+    )
+    assert outline(changed) == [("First", 4, ["Four"])]
+
+
+async def test_read_channel_covers_only_channels(client):
+    await call(client, "create_channel", name="builds")
+    await call(client, "create_aggregate", name="digest", sources=["builds"])
+    empty = await call(client, "read_channel", channel="builds")
+    assert empty["threads"] == []
+    with pytest.raises(ToolError, match="list_events"):
+        await call(client, "read_channel", channel="digest")
+    with pytest.raises(ToolError, match="cursor"):
+        await call(client, "read_channel", channel="builds", since="elsewhere:1")
+
+
+async def test_replies_stay_readable_after_their_message_is_deleted(client):
+    await call(client, "create_channel", name="builds", inbox=True)
+    first = await call(client, "post", channel="builds", message="First", from_="a")
+    thread = first["event_id"]
+    await call(client, "reply", message_id=thread, message="One", from_="b")
+    await call(client, "delete_event", feed="builds", event_id=thread)
+    [left] = (await call(client, "read_channel", channel="builds"))["threads"]
+    assert (left["thread"], left["message"], left["reply_count"]) == (thread, None, 1)
 
 
 @pytest.mark.parametrize("filters", [{"threads": []}, {"threads": ["x"], "all": True}])
@@ -175,18 +247,18 @@ async def test_thread_filter_rejects_empty_or_contradictory_arguments(client, fi
 async def test_reply_explains_why_an_event_has_no_thread(client):
     await call(client, "create_channel", name="builds")
     await call(client, "create_aggregate", name="digest", sources=["builds"])
-    original = await call(client, "post", channel="builds", message="Hi", sender="ci")
+    original = await call(client, "post", channel="builds", message="Hi", from_="ci")
     [copy] = (await call(client, "list_events", feed="digest"))["events"]
     with pytest.raises(ToolError, match=original["event_id"]):
         await call(
-            client, "reply", message_id=copy["event_id"], message="Re", sender="bob"
+            client, "reply", message_id=copy["event_id"], message="Re", from_="bob"
         )
     with pytest.raises(ToolError, match="not found"):
-        await call(client, "reply", message_id="missing", message="Re", sender="bob")
+        await call(client, "reply", message_id="missing", message="Re", from_="bob")
     await call(client, "update_feed", name="builds", paused=True)
     with pytest.raises(ToolError, match="paused"):
         await call(
-            client, "reply", message_id=original["event_id"], message="Re", sender="bob"
+            client, "reply", message_id=original["event_id"], message="Re", from_="bob"
         )
 
 
@@ -198,11 +270,11 @@ def store(tmp_path):
 
 
 def test_a_reply_keeps_the_whole_thread(store):
-    question = store.publish("builds", "Question", sender="alice", now=NOW)
-    store.publish("builds", "Unrelated", sender="eve", now=NOW)
+    question = store.publish("builds", "Question", from_="alice", now=NOW)
+    store.publish("builds", "Unrelated", from_="eve", now=NOW)
     later = NOW + timedelta(minutes=50)
     store.publish(
-        "builds", "Answer", sender="bob", in_reply_to=question.event_id, now=later
+        "builds", "Answer", from_="bob", in_reply_to=question.event_id, now=later
     )
     after = NOW + timedelta(minutes=70)
     store.tick(after)
@@ -227,7 +299,7 @@ def test_reply_must_name_the_channel_its_message_is_in(store):
 
 
 def test_topics_saved_by_an_older_server_become_channels(store):
-    question = store.publish("builds", "Question", sender="alice", now=NOW)
+    question = store.publish("builds", "Question", from_="alice", now=NOW)
     with store._transaction(write=True) as db:
         db.execute("""UPDATE feeds SET body=replace(body,'"channel"','"topic"')""")
         db.execute("UPDATE entries SET body=json_remove(body,'$.data.payload.thread')")
@@ -237,7 +309,7 @@ def test_topics_saved_by_an_older_server_become_channels(store):
     assert (channel.type, channel.retention) == ("channel", "1h")
     assert not reopened.ensure(Definition.create("builds", now=NOW))
     answer = reopened.publish(
-        None, "Answer", sender="bob", in_reply_to=question.event_id, now=NOW
+        None, "Answer", from_="bob", in_reply_to=question.event_id, now=NOW
     )
     assert answer.data.payload["to"] == ["alice"]
     thread = reopened.thread(answer.event_id, now=NOW).events

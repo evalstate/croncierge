@@ -530,8 +530,8 @@ async def test_messages_guide_request_and_reply(private_endpoint):
         report = await results
         assert report.event_id == response.structured_content["event_id"]
         assert report.event_id != job.event_id
-        assert [report.data["payload"]["sender"]] == request[1]["to"]
-        assert report.data["payload"]["to"] == [job.data["payload"]["sender"]]
+        assert [report.data["payload"]["from"]] == request[1]["to"]
+        assert report.data["payload"]["to"] == [job.data["payload"]["from"]]
         assert report.data["payload"]["in_reply_to"] == job.event_id
         assert report.data["payload"]["thread"] == job.event_id
 

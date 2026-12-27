@@ -26,6 +26,25 @@ class History(BaseModel):
     next_cursor: str | None
 
 
+class Thread(BaseModel):
+    """A message with the replies under it. message is null if it was deleted."""
+
+    thread: str
+    message: StoredEvent | None
+    reply_count: int
+    latest_replies: list[StoredEvent]
+    last_activity: AwareDatetime
+
+
+class ChannelPage(BaseModel):
+    """Threads with the latest activity first. Pass newest as since to see what changed
+    after this page, or older as before to go further back."""
+
+    threads: list[Thread]
+    newest: str
+    older: str | None
+
+
 class Store(Protocol):
     """Synchronous operations run in worker threads. Support concurrent callers."""
 
@@ -86,6 +105,20 @@ class Store(Protocol):
         after: str | None = None,
     ) -> History:
         """Read the thread that contains this message, oldest first."""
+        ...
+
+    def channel(
+        self,
+        name: str,
+        *,
+        now: datetime,
+        limit: int = 20,
+        replies: int = 3,
+        before: str | None = None,
+        since: str | None = None,
+    ) -> ChannelPage:
+        """Read a channel as threads, the most recently active first, each with its
+        latest replies. A new reply moves its thread to the top."""
         ...
 
     def history(

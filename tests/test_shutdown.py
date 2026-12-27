@@ -196,7 +196,7 @@ async def test_subscriber_receives_committed_event_after_caller_cancellation(
                 )
             else:
                 work = server.post(
-                    "handoff", "committed after cancellation", sender="ci"
+                    "handoff", "committed after cancellation", from_="ci"
                 )
 
             caller = tasks.create_task(work)

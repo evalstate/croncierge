@@ -23,7 +23,7 @@ from .events import CLOCK_FIRED, ClockFired, FeedEvent, Published
 from .feeds import _FORWARDED, FeedCheck, NamedEvent
 from .messages import MESSAGE_EVENT
 from .models import Context, Schedule, Topic
-from .storage import History, StoredEvent
+from .storage import ChannelPage, History, StoredEvent, Thread
 from .store import SQLiteFile
 
 logger = logging.getLogger(__name__)
@@ -222,10 +222,20 @@ def _participants(db: Transaction, thread: str) -> list[str]:
         message = Published.model_validate(
             StoredEvent.model_validate_json(body).data.payload
         )
-        if message.sender:
-            names[message.sender] = None
+        if message.from_:
+            names[message.from_] = None
         names.update(dict.fromkeys(message.to or ()))
     return list(names)
+
+
+def _position(feed: Definition, cursor: str | None) -> int | None:
+    """Read a cursor, which marks a position in one feed."""
+    if cursor is None:
+        return None
+    identity, _, value = cursor.rpartition(":")
+    if identity != feed.id or not _valid_number(value):
+        raise ValueError("Use a history cursor returned for this feed.")
+    return int(value)
 
 
 def _page(
@@ -241,12 +251,7 @@ def _page(
     """Read a feed oldest first. A cursor marks a position in that feed."""
     if not 1 <= limit <= 100:
         raise ValueError("Use a page size between 1 and 100.")
-    start = 0
-    if after is not None:
-        identity, _, value = after.rpartition(":")
-        if identity != feed.id or not _valid_number(value):
-            raise ValueError("Use a history cursor returned for this feed.")
-        start = int(value)
+    start = _position(feed, after) or 0
     rows = db.execute(
         f"""SELECT seq,body FROM entries WHERE feed=? AND seq>?
         AND (expires IS NULL OR expires>?) {where} ORDER BY seq LIMIT ?""",
@@ -574,11 +579,11 @@ class SQLStore(ABC):
                     raise ValueError(f"That message is in {channel!r}. Reply there.")
                 name = channel
                 if to is None:
-                    to = [n for n in _participants(db, thread) if n != sender]
+                    to = [n for n in _participants(db, thread) if n != from_]
             if name is None:
                 raise ValueError("Name a channel, or a message to reply to.")
             payload = Published(
-                sender=sender,
+                from_=from_,
                 to=to,
                 in_reply_to=in_reply_to,
                 thread=thread,
@@ -829,6 +834,70 @@ class SQLStore(ABC):
         with self._transaction() as db:
             feed = _lookup(db, name, expected_id)
             return _page(db, feed, "", (), now=now, limit=limit, after=after)
+
+    def channel(
+        self,
+        name: str,
+        *,
+        now: datetime,
+        limit: int = 20,
+        replies: int = 3,
+        before: str | None = None,
+        since: str | None = None,
+    ) -> ChannelPage:
+        with self._transaction() as db:
+            feed = _lookup(db, name)
+            if feed.type != "channel":
+                raise ValueError(
+                    f"Feed {name!r} is of type {feed.type}. Read it with list_events."
+                )
+            start, end = _position(feed, since), _position(feed, before)
+            # A message saved before threads existed is a thread of its own.
+            posts = """SELECT seq,event_id,body,COALESCE(thread,event_id) AS root
+                FROM entries LEFT JOIN posts USING(event_id)
+                WHERE feed=? AND (expires IS NULL OR expires>?)"""
+            live = (name, now.timestamp())
+            rows = db.execute(
+                f"""SELECT root,MAX(seq) AS latest FROM ({posts}) AS posted
+                GROUP BY root HAVING MAX(seq)>?
+                AND (CAST(? AS BIGINT) IS NULL OR MAX(seq)<?)
+                ORDER BY latest DESC LIMIT ?""",
+                (*live, start or 0, end, end, limit + 1),
+            ).fetchall()
+            threads = []
+            for root, _ in rows[:limit]:
+                select = f"FROM ({posts}) AS posted WHERE root=?"
+                message = db.execute(
+                    f"SELECT body {select} AND event_id=?", (*live, root, root)
+                ).fetchone()
+                (count,) = db.execute(
+                    f"SELECT COUNT(*) {select} AND event_id!=?", (*live, root, root)
+                ).fetchone()
+                latest = db.execute(
+                    f"SELECT body {select} AND event_id!=? ORDER BY seq DESC LIMIT ?",
+                    (*live, root, root, max(replies, 1)),
+                ).fetchall()
+                answers = [StoredEvent.model_validate_json(b) for (b,) in latest]
+                opening = (
+                    StoredEvent.model_validate_json(message[0]) if message else None
+                )
+                last = answers[0] if answers else opening
+                assert last is not None
+                threads.append(
+                    Thread(
+                        thread=root,
+                        message=opening,
+                        reply_count=count,
+                        latest_replies=answers[:replies][::-1],
+                        last_activity=last.timestamp,
+                    )
+                )
+        newest = rows[0][1] if rows else start or 0
+        return ChannelPage(
+            threads=threads,
+            newest=f"{feed.id}:{newest}",
+            older=f"{feed.id}:{rows[limit - 1][1]}" if len(rows) > limit else None,
+        )
 
     def thread(
         self,

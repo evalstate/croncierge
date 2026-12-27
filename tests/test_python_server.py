@@ -35,7 +35,7 @@ async def test_python_can_manage_an_inbox_before_serving(tmp_path):
         "on-call", type="aggregate", inbox=True, config={"sources": ["engineering"]}
     )
     published = await server.post(
-        "engineering", "The rollout has completed", sender="ci"
+        "engineering", "The rollout has completed", from_="ci"
     )
     inbox = await server.list_events("on-call")
 
@@ -46,7 +46,7 @@ async def test_python_can_manage_an_inbox_before_serving(tmp_path):
     assert event.data.source == "engineering"
     assert event.data.type == "message.published"
     assert event.data.payload == {
-        "sender": "ci",
+        "from": "ci",
         "thread": published.event_id,
         "message": "The rollout has completed",
         "context": {},
@@ -65,7 +65,7 @@ async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
     async with Client(server) as client:
         response = await client.call_tool("get_feed", {"name": "engineering"})
         assert response.structured_content["retention"] == "1h"
-        published = await server.post("engineering", "From Python", sender="ci")
+        published = await server.post("engineering", "From Python", from_="ci")
         history = await client.call_tool("list_events", {"feed": "engineering"})
         assert history.structured_content["events"] == [
             published.model_dump(mode="json")
@@ -75,7 +75,7 @@ async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
         response = await client.call_tool(
             "post",
             {
-                "sender": "ci",
+                "from": "ci",
                 "channel": "handoff",
                 "message": "From MCP",
                 "context": {"ticket": 12},
@@ -238,7 +238,7 @@ async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
         }
 
         response = await client.call_tool(
-            "post", {"sender": "ci", "channel": "handoff", "message": "From MCP"}
+            "post", {"from": "ci", "channel": "handoff", "message": "From MCP"}
         )
         _, received = (await inbox.list_events()).events
         assert received.model_dump(mode="json") == response.structured_content
@@ -324,7 +324,7 @@ async def test_publishable_python_producer_delivers_messages_and_named_events(tm
         response = await client.call_tool(
             "post",
             {
-                "sender": "ci",
+                "from": "ci",
                 "channel": "rollouts",
                 "message": "Manual annotation from MCP",
             },
@@ -370,7 +370,7 @@ async def test_publishing_is_disabled_by_default_for_python_producer(tmp_path):
             await rollouts.publish("Rejected")
         with pytest.raises(ToolError):
             await client.call_tool(
-                "post", {"sender": "ci", "channel": "rollouts", "message": "Rejected"}
+                "post", {"from": "ci", "channel": "rollouts", "message": "Rejected"}
             )
         assert (await rollouts.list_events()).events == []
 
@@ -383,7 +383,7 @@ async def test_publishable_aggregate_accepts_messages_and_forwards_sources(tmp_p
         await engineering.publish("From an upstream feed")
         direct = await client.call_tool(
             "post",
-            {"sender": "ci", "channel": "on-call", "message": "Direct to on-call"},
+            {"from": "ci", "channel": "on-call", "message": "Direct to on-call"},
         )
         details = (
             await client.call_tool("get_feed", {"name": "on-call"})
@@ -483,7 +483,7 @@ async def test_reopened_feed_respects_current_publish_policy(
             scheduler="local",
         )
     async with Client(initial):
-        kept = await initial.post("rollouts", "before reopening", sender="ci")
+        kept = await initial.post("rollouts", "before reopening", from_="ci")
 
     if change == "custom-schema-changed":
         reopened = Croncierge(
@@ -545,7 +545,7 @@ async def test_reopened_feed_respects_current_publish_policy(
             with pytest.raises(ToolError):
                 await client.call_tool(
                     "post",
-                    {"sender": "ci", "channel": "rollouts", "message": "rejected"},
+                    {"from": "ci", "channel": "rollouts", "message": "rejected"},
                 )
         else:
             # Use the server's installed extension to cover the SDK emit path.
@@ -570,7 +570,7 @@ async def test_reopened_feed_respects_current_publish_policy(
             assert response.structured_content["publishable"] is True
             assert MESSAGE_EVENT in response.structured_content["events"]
             restored = await reopened.post(
-                "rollouts", "after updating the repository", sender="ci"
+                "rollouts", "after updating the repository", from_="ci"
             )
             history = await reopened.list_events("rollouts")
             assert [event.model_dump() for event in history.events] == [

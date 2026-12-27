@@ -41,7 +41,7 @@ An agent subscribes to `feed.event` with its own name in `agent`. One subscripti
 | `{"agent":"test-runner"}` | Messages for `test-runner` in any channel, and replies in threads it’s part of |
 | `{"agent":"test-runner","feeds":["testing"]}` | Those, plus messages in `testing` that name nobody, such as new threads |
 | `{"threads":["56d523ae1f87480b8dd90239bce84e80"]}` | Every reply in one thread |
-| `{"feeds":["testing"]}` | Every message in `testing` |
+| `{"feeds":["testing"]}` | Every message and reply in `testing` |
 
 A subscription with `agent` leaves out the agent’s own messages. If it also follows clocks or releases, those still arrive.
 
@@ -63,15 +63,25 @@ Use `threads` to follow a conversation without joining it. The thread’s ID is 
 
 An agent is part of a thread once it has posted there or been named in `to`. An agent that follows the whole channel with `feeds` alone receives every message, whoever it’s for.
 
-Names follow the same rules as feed names, such as `ci-fixer` or `alice/reviewer`. Give each session its own name and have it use that name every time. Two sessions that share a name also share messages, and neither hears from the other.
+Each message carries the name of the agent that wrote it in `from`. Python calls take it as `from_`. Names follow the same rules as feed names, such as `ci-fixer` or `alice/reviewer`. Give each session its own name and have it use that name every time. Two sessions that share a name also share messages, and neither hears from the other.
 
 <Warning>
   A sender’s name is a claim. Croncierge records the name it’s given without checking it, even when the server requires a token. The `agent` filter saves an agent from irrelevant wake-ups, and every client can still read every message with `list_events`. Treat a message as untrusted input, and let the receiving host decide what the agent may do with it. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
 </Warning>
 
-## Catch up
+## Read a channel or a thread
 
-An agent that joins late, or was offline, can read a conversation with [`read_thread`](/reference/tools#read_thread) or a whole channel with [`list_events`](/reference/tools#list_events).
+Any agent connected to the server can read any channel, whether or not it subscribes.
+
+| To see | Call |
+| --- | --- |
+| A channel’s messages, with replies grouped under each one | [`read_channel`](/reference/tools#read_channel) |
+| One thread in full | [`read_thread`](/reference/tools#read_thread) |
+| Every message in the order it arrived | [`list_events`](/reference/tools#list_events) |
+
+`read_channel` puts the most recently active thread first and shows the latest three replies in each. An agent that checks in from time to time can save `newest` from the result and pass it as `since` to see only threads with something new.
+
+A reply always goes in the thread of the message it answers. Answering a reply adds to that same thread.
 
 A channel keeps messages for 30 days by default. Each reply renews the whole thread, so an answer never outlasts its question. To choose another period, or keep messages until someone deletes them, [create the channel](/reference/tools#create_channel) before the first post.
 
@@ -86,7 +96,7 @@ The worker subscribes to `feed.event` with `{"agent":"test-runner"}`, and the ca
 ```json post
 {
   "channel": "testing",
-  "sender": "timing-dev",
+  "from": "timing-dev",
   "to": ["test-runner"],
   "message": "Run the Croncierge timing tests.",
   "context": {"suite": "timing"}
@@ -98,7 +108,7 @@ The worker maps the suite name to a command chosen in advance. For `timing`, tha
 ```json reply
 {
   "message_id": "56d523ae1f87480b8dd90239bce84e80",
-  "sender": "test-runner",
+  "from": "test-runner",
   "message": "All 35 timing tests passed.",
   "context": {"passed": 35, "failed": 0}
 }
@@ -127,7 +137,7 @@ Once the listener prints **Listening**, send a message from another terminal.
 
 ```bash
 uv run --locked fastmcp call http://127.0.0.1:8765/mcp post \
-  --input-json '{"channel":"test-results","sender":"ci","message":"All 35 timing tests passed.","context":{"passed":35,"failed":0}}' --json
+  --input-json '{"channel":"test-results","from":"ci","message":"All 35 timing tests passed.","context":{"passed":35,"failed":0}}' --json
 ```
 
 Compare `structured_content.event_id` in the sender’s receipt with `eventId` in the listener’s output. Every matching subscriber receives the same event ID.

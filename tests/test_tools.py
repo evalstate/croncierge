@@ -54,6 +54,7 @@ async def test_standalone_tool_surface(client):
         "delete_feed",
         "post",
         "reply",
+        "read_channel",
         "read_thread",
         "list_events",
         "delete_event",
@@ -102,8 +103,9 @@ async def test_standalone_tool_surface(client):
             "stop_at",
         },
         "list_feeds": {"type", "status", "inbox", "limit", "offset"},
-        "post": {"channel", "message", "context", "sender", "to"},
-        "reply": {"message_id", "message", "context", "sender", "to"},
+        "post": {"channel", "message", "context", "from", "to"},
+        "reply": {"message_id", "message", "context", "from", "to"},
+        "read_channel": {"channel", "limit", "replies", "before", "since"},
         "read_thread": {"message_id", "limit", "after"},
         "list_events": {"feed", "limit", "after"},
         "delete_event": {"feed", "event_id"},
@@ -355,4 +357,4 @@ async def test_instructions_name_only_tools_the_server_offers(tmp_path, catalog)
 async def test_publishing_to_the_wrong_feed_points_to_a_channel(client):
     await clock(client, "bell", when="in 1h")
     with pytest.raises(ToolError, match="Post to a channel"):
-        await call(client, "post", sender="ci", channel="bell", message="Hello")
+        await call(client, "post", **{"from": "ci"}, channel="bell", message="Hello")

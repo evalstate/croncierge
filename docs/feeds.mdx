@@ -285,7 +285,7 @@ Run `uv run --locked python reviews.py`. Subscribe on port 8767 to `feed.event` 
 
 ```bash
 uv run --locked fastmcp call http://127.0.0.1:8765/mcp post \
-  --input-json '{"channel":"builds","sender":"ci","message":"Linux CI","context":{"branch":"fix/repeated-hour","status":"passed","duration":94}}' --json
+  --input-json '{"channel":"builds","from":"ci","message":"Linux CI","context":{"branch":"fix/repeated-hour","status":"passed","duration":94}}' --json
 ```
 
 The downstream event has type `review.ready` and payload `{"branch":"fix/repeated-hour"}`. A failed build returns `None` from `transform`, advancing the upstream cursor without forwarding the report. Croncierge marks relayed events to prevent another `MCPFeed` from forwarding them again.

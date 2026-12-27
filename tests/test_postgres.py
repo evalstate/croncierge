@@ -276,11 +276,13 @@ def test_replies_share_a_thread_that_expires_together(dsn):
     store = PostgresStore(dsn)
     assert store.ensure(Definition.create("builds", now=NOW))
     assert not store.ensure(Definition.create("builds", now=NOW))
-    question = store.publish("builds", "Why is CI red?", sender="alice", now=NOW)
+    question = store.publish("builds", "Why is CI red?", from_="alice", now=NOW)
     later = NOW + timedelta(days=29)
     answer = store.publish(
-        None, "Fixed", sender="bob", in_reply_to=question.event_id, now=later
+        None, "Fixed", from_="bob", in_reply_to=question.event_id, now=later
     )
     assert answer.data.payload["to"] == ["alice"]
     kept = store.thread(answer.event_id, now=NOW + timedelta(days=40))
     assert kept.events == [question, answer]
+    [thread] = store.channel("builds", now=later).threads
+    assert (thread.message, thread.latest_replies) == (question, [answer])

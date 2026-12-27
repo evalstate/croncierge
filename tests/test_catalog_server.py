@@ -189,7 +189,7 @@ async def test_dynamic_catalog_feed_can_be_paused_and_resumed(tmp_path, monkeypa
         with pytest.raises(ToolError):
             await client.call_tool(
                 "post",
-                {"sender": "ci", "channel": "release-watch", "message": "fake release"},
+                {"from": "ci", "channel": "release-watch", "message": "fake release"},
             )
 
 
@@ -291,7 +291,7 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
             await client.call_tool(
                 "post",
                 {
-                    "sender": "ci",
+                    "from": "ci",
                     "channel": UV,
                     "message": "Impersonation attempt",
                     "context": update.model_dump(mode="json"),

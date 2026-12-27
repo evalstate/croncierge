@@ -37,7 +37,7 @@ from .messages import EventId, Recipients, Text
 from .models import Context, Topic
 from .runtime import commit
 from .sqlite import SQLiteStore
-from .storage import History, Store, StoredEvent
+from .storage import ChannelPage, History, Store, StoredEvent
 from .webhooks import AllowedWebhooks
 
 # Older embedders install only the schedule tools on a separate server.
@@ -58,7 +58,8 @@ the agent should respond to.
   e.g. {"agent":"reviewer"}. That covers every message addressed to you and every reply
   in threads you are part of. Add "feeds":["builds"] to also hear about new threads
   there. post starts a thread in a channel, and reply answers a message in its thread.
-  Send the same name as sender. Reply only when it helps, since a reply wakes others.
+  Send the same name as from. read_channel shows the threads in a channel, whether or not
+  you subscribe. Reply only when it helps, since a reply wakes others.
 """
 
 _FEED_INSTRUCTIONS = """A feed sends events when a clock fires, a client publishes a
@@ -79,8 +80,9 @@ Limit = Annotated[int, Field(ge=1, le=100)]
 Sender = Annotated[
     Topic,
     Field(
+        alias="from",
         description="Your own name, so receivers know who wrote and can reply. "
-        "Use the same one every time and make it distinct, e.g. ci-fixer."
+        "Use the same one every time and make it distinct, e.g. ci-fixer.",
     ),
 ]
 MessageContext = Annotated[
@@ -400,6 +402,7 @@ class Croncierge(FastMCP):
             self.list_feeds,
             self.get_feed,
             self.list_events,
+            self.read_channel,
             self.read_thread,
         ):
             self.tool(method, annotations={"readOnlyHint": True})
@@ -680,7 +683,7 @@ class Croncierge(FastMCP):
         ],
         context: MessageContext = None,
         *,
-        sender: Sender,
+        from_: Sender,
         to: Annotated[
             Recipients | None,
             Field(
@@ -695,9 +698,7 @@ class Croncierge(FastMCP):
         read the message. Each call sends a new one."""
         definition = Definition.create(channel, now=datetime.now(UTC))
         created = await commit(None, self._broker.store.ensure, definition)
-        event = await self._feed(channel).publish(
-            message, context, sender=sender, to=to
-        )
+        event = await self._feed(channel).publish(message, context, from_=from_, to=to)
         return Receipt(**event.model_dump(), channel_created=created)
 
     async def reply(
@@ -708,7 +709,7 @@ class Croncierge(FastMCP):
         message: Annotated[Text, Field(description="Your answer.")],
         context: MessageContext = None,
         *,
-        sender: Sender,
+        from_: Sender,
         to: Annotated[
             Recipients | None,
             Field(
@@ -727,11 +728,40 @@ class Croncierge(FastMCP):
             None,
             message,
             context=context,
-            sender=sender,
+            from_=from_,
             to=to,
             in_reply_to=message_id,
             now=datetime.now(UTC),
             can_publish=broker.can_publish,
+        )
+
+    async def read_channel(
+        self,
+        channel: Topic,
+        limit: Limit = 20,
+        replies: Annotated[
+            int,
+            Field(ge=0, le=20, description="Latest replies to include per thread."),
+        ] = 3,
+        before: Annotated[
+            str | None, Field(description="older from a previous page, to go back.")
+        ] = None,
+        since: Annotated[
+            str | None,
+            Field(description="newest from a previous page, for only what changed."),
+        ] = None,
+    ) -> ChannelPage:
+        """Look at a channel, with replies grouped under the message that started each
+        thread. The most recently active thread comes first. Works without a
+        subscription. Read one thread in full with read_thread."""
+        return await asyncio.to_thread(
+            self._broker.store.channel,
+            channel,
+            now=datetime.now(UTC),
+            limit=limit,
+            replies=replies,
+            before=before,
+            since=since,
         )
 
     async def read_thread(

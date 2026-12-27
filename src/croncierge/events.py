@@ -82,7 +82,7 @@ class FeedEvent(BaseModel):
         gets messages addressed to it, and skips its own and those for others."""
         message = self.type == MESSAGE_EVENT
         if agent is not None and message:
-            if self.payload.get("sender") == agent:
+            if self.payload.get("from") == agent:
                 return None
             to = self.payload.get("to")
             if isinstance(to, list):
