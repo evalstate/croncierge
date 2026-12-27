@@ -251,3 +251,24 @@ feed_types = [FeedType("observation", Options, lambda config: Observation(config
         history = await restarted.list_events("readings")
         assert [e.event_id for e in history.events] == [event.event_id, new.event_id]
         assert worker.position(worker.get("readings")) == "2"
+
+
+def test_feeds_stop_after_a_count_or_at_a_time(dsn):
+    store = PostgresStore(dsn)
+    config = {"package": "fastmcp"}
+    once = Definition.create(
+        "once", type="pypi", config=config, stop_after_events=1, now=NOW
+    )
+    month = Definition.create(
+        "month", type="npm", config=config, until="in 30d", now=NOW
+    )
+    store.create(once)
+    store.create(month)
+    event = FeedEvent(feed="once", type="released", payload={"version": "1"})
+    items = {"1": event, "2": event}
+    assert store.record(once, items, previous=None, position="2", now=NOW)
+    assert store.get("once").completed_at == NOW
+    assert len(store.history("once", now=NOW).events) == 1
+    end = NOW + timedelta(days=30)
+    assert store.tick(end)[0] == 1
+    assert store.get("month").completed_at == end

@@ -194,6 +194,8 @@ class Broker:
         count, deadline = await asyncio.to_thread(self.store.tick, now)
         if count:
             self.notify()
+            # A feed can have reached its end time.
+            self.sources_changed.set()
         return deadline
 
     @asynccontextmanager
@@ -423,8 +425,10 @@ class Broker:
     ) -> bool:
         # Custom stores written before feeds could finish keep working.
         extra: dict[str, Any] = {"done": True} if done else {}
+        # Any batch can be the last one from a feed that stops after a count.
+        recorded = self._polled if feed.stop_after_events else self.published
         return await commit(
-            self.published if items else None,
+            recorded if items else None,
             self.store.record,
             feed,
             items,

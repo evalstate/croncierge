@@ -80,6 +80,34 @@ Everyone following a feed shares its check interval. To keep a separate schedule
 
 On a default server, [Dagster](/dagster#when-checks-run) checks both packages as soon as it can. It then checks FastMCP at ten-minute marks on the UTC clock and waits three days between checks of Dagster.
 
+## Stop a feed automatically
+
+A feed runs until you pause or delete it. If you only need it for a while, say when it should end.
+
+<Prompt description="The next FastMCP release">
+Watch FastMCP on PyPI in Croncierge and tell me about the next release, then stop. Give up after 30 days.
+</Prompt>
+
+Your agent can set either of these when it creates the feed. The first one met turns the feed off.
+
+| Setting | The feed ends |
+| --- | --- |
+| `stop_after_events` | After it has sent this many events. Use `1` to hear about something once. |
+| `until` | At a time, given as a delay such as `in 30d` or an ISO time with a UTC offset. |
+
+```json create_pypi_feed
+{
+  "name": "next-fastmcp",
+  "package": "fastmcp",
+  "stop_after_events": 1,
+  "until": "in 30d"
+}
+```
+
+The feed’s status becomes `completed`, and the feed disappears when its last event expires. A feed that reaches its end time sends no extra event. Everyone following a feed shares its ending, so create one with a different interval if someone else needs the same source for longer.
+
+An [agent feed](/catalog/agent#turn-itself-off) can also stop on a condition you describe.
+
 ## Configure a feed
 
 If you’re building an MCP client, [subscribe before creating a feed](/subscriptions#catch-the-first-alert) that could alert on its first check.

@@ -13,7 +13,7 @@ from fastmcp.tools import Tool, ToolResult
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
-from .definitions import ConfigModels, Retention
+from .definitions import UNSTOPPABLE, ConfigModels, EventCount, Retention
 from .models import Topic
 
 _SHORT = {"topic", "clock", "aggregate"}
@@ -52,14 +52,32 @@ class _Options(BaseModel):
     )
 
 
-def _parameters(model: type[BaseModel]) -> tuple[dict[str, Any], bool]:
+class _StopOptions(_Options):
+    stop_after_events: EventCount | None = Field(
+        None,
+        description="Turn the feed off after this many events. Use 1 to hear about something once.",
+    )
+    until: str | None = Field(
+        None,
+        description="Turn the feed off at this time, as a delay such as 'in 30d' or an ISO time with a UTC offset.",
+    )
+
+
+_STOPS = _StopOptions.model_fields.keys() - _Options.model_fields.keys()
+
+
+def _parameters(
+    model: type[BaseModel], options_model: type[_Options]
+) -> tuple[dict[str, Any], bool]:
     settings = model.model_json_schema()
     fields = settings.get("properties")
-    if fields is None or _Options.model_fields.keys() & fields.keys():
+    if fields is None or options_model.model_fields.keys() & fields.keys():
         # Keep the entire settings object typed when its keys would collide.
-        nested = create_model("FeedRequest", __base__=_Options, config=(model, ...))
+        nested = create_model(
+            "FeedRequest", __base__=options_model, config=(model, ...)
+        )
         return nested.model_json_schema(), True
-    options = _Options.model_json_schema()
+    options = options_model.model_json_schema()
     settings["properties"] = {
         "name": options["properties"].pop("name"),
         **fields,
@@ -75,6 +93,7 @@ class _CreateFeed(Tool):
 
     create: Callable[..., Awaitable[Any]] = Field(exclude=True)
     kind: str = Field(exclude=True)
+    options: type[_Options] = Field(exclude=True)
     nested: bool = Field(exclude=True)
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
@@ -92,10 +111,10 @@ class _CreateFeed(Tool):
             config = params.pop("config", None)
             if not isinstance(config, dict):
                 raise ValueError("Supply feed settings in config.")
-            options = _Options.model_validate(params)
+            options = self.options.model_validate(params)
         else:
-            options = _Options.model_validate(
-                {k: params.pop(k) for k in _Options.model_fields if k in params}
+            options = self.options.model_validate(
+                {k: params.pop(k) for k in self.options.model_fields if k in params}
             )
             config = params
         result = await self.create(
@@ -113,7 +132,10 @@ class FeedProvider(LocalProvider):
         for kind, model in models.items():
             if kind == "catalog":
                 continue
-            parameters, nested = _parameters(model)
+            # Clocks and agents define their own endings in their settings.
+            stops = kind not in UNSTOPPABLE and not _STOPS & model.model_fields.keys()
+            options = _StopOptions if stops else _Options
+            parameters, nested = _parameters(model, options)
             name = creation_tool_name(kind)
             description = (model.__doc__ or "").strip()
             if not description or name.startswith("create__custom_"):
@@ -135,6 +157,7 @@ class FeedProvider(LocalProvider):
                     output_schema=receipt.output_schema,
                     return_type=receipt.return_type,
                     kind=kind,
+                    options=options,
                     create=create,
                     nested=nested,
                 )

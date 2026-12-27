@@ -116,6 +116,8 @@ async def test_nested_settings_do_not_shadow_shared_controls(tmp_path):
             "inbox",
             "retention",
             "preview",
+            "stop_after_events",
+            "until",
             "config",
         }
         assert set(tool.input_schema["required"]) == {"name", "config"}
