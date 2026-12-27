@@ -682,7 +682,9 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
 ):
     monkeypatch.chdir(tmp_path)
     command = next(
-        body for _, body in blocks(DOCS / "monitors/custom.mdx", "bash") if "--input-json" in body
+        body
+        for _, body in blocks(DOCS / "monitors/custom.mdx", "bash")
+        if "--input-json" in body
     )
     args = shlex.split(command)
     report = json.loads(args[args.index("--input-json") + 1])
@@ -691,7 +693,10 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
     async with serve(upstream.http_app()) as (base, _), asyncio.timeout(10):
         url = f"{base}/mcp"
         relay = example(
-            tmp_path, "monitors/custom.mdx", "reviews.py", **{"http://127.0.0.1:8765/mcp": url}
+            tmp_path,
+            "monitors/custom.mdx",
+            "reviews.py",
+            **{"http://127.0.0.1:8765/mcp": url},
         )["server"]
         async with (
             Client(url) as publisher,
