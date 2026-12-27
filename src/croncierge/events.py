@@ -31,7 +31,11 @@ class Published(BaseModel):
     """The sender chooses its own name. Nothing is verified. Croncierge sets thread to
     the event ID of the first message, and fills in to on a reply that leaves it out."""
 
-    sender: Topic | None = Field(default=None, exclude_if=lambda value: value is None)
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    from_: Topic | None = Field(
+        default=None, alias="from", exclude_if=lambda value: value is None
+    )
     to: Recipients | None = Field(default=None, exclude_if=lambda value: value is None)
     in_reply_to: EventId | None = Field(
         default=None, exclude_if=lambda value: value is None

@@ -36,7 +36,7 @@ if __name__ == "__main__":
 `server.add_feed(feed)` attaches a single instance and returns it. Once attached, a feed uses the server’s storage for publishing messages and reading history. The following calls work in an async context before the server starts accepting MCP connections.
 
 ```python
-await engineering.publish("The rollout has completed.", context={"region": "eu"}, sender="deployer")
+await engineering.publish("The rollout has completed.", context={"region": "eu"}, from_="deployer")
 inbox = await on_call.list_events()
 for event in inbox.events:
     print(event.data.source, event.data.type, event.data.payload)

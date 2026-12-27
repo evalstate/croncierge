@@ -51,7 +51,7 @@ async def test_published_envelope_matches_push_and_exact_case_poll(server, clien
                 publisher, "post", sender="ci", channel="Releases", message="Ignored"
             )
             payload = {
-                "sender": "ci",
+                "from": "ci",
                 "message": "  A release is ready.\n",
                 "context": {"package": "fastmcp", "versions": [4, None, True]},
             }
@@ -91,8 +91,8 @@ async def test_published_envelope_matches_push_and_exact_case_poll(server, clien
         {"message": "x" * 4097},
         {"context": ["not", "an", "object"]},
         {"context": {"blob": "é" * 8192}},
-        {"sender": "Claude Code"},
-        {"sender": None},
+        {"from": "Claude Code"},
+        {"from": None},
         {"to": "reviewer"},
         {"to": [""]},
         {"callback_url": "https://example.invalid"},
@@ -240,7 +240,7 @@ async def test_agents_sharing_a_channel_address_each_other_and_reply(client):
         "post",
         channel="builds",
         message="Fix main",
-        sender="caller",
+        **{"from": "caller"},
         to=["fixer"],
     )
     reply = await call(
@@ -252,7 +252,7 @@ async def test_agents_sharing_a_channel_address_each_other_and_reply(client):
     )
     assert "to" not in news["data"]["payload"]
     assert reply["data"]["payload"] == {
-        "sender": "fixer",
+        "from": "fixer",
         "to": ["caller"],
         "in_reply_to": request["event_id"],
         "thread": request["event_id"],
@@ -327,7 +327,7 @@ async def test_agent_filter_selects_messages_by_recipient(client, filters, expec
             "post",
             channel=feed,
             message=message,
-            sender=sender,
+            **{"from": sender},
             **recipients,
         )
         payload = receipt["data"]["payload"]

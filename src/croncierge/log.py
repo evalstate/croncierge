@@ -70,7 +70,7 @@ class BrokerLog(EventLog):
             data.feed,
             message.message,
             context=message.context,
-            sender=message.sender,
+            from_=message.from_,
             to=message.to,
             in_reply_to=message.in_reply_to,
             now=event.timestamp or datetime.now(UTC),

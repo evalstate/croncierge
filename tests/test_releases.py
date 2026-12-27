@@ -284,7 +284,7 @@ async def test_publishing_to_release_feed_does_not_forge_release(tmp_path, live_
         filters = {"types": ["pypi.release"]}
         cursor = (await poll_events_mcp(client, FEED_EVENT, filters)).cursor
         message = {
-            "sender": "ci",
+            "from": "ci",
             "message": "FastMCP 99.0.0",
             "context": {"version": "99.0.0"},
         }

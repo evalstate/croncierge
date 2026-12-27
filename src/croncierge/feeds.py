@@ -174,7 +174,7 @@ class FeedActions:
         message: str,
         context: Context | None = None,
         *,
-        sender: str | None = None,
+        from_: str | None = None,
         to: list[str] | None = None,
         in_reply_to: str | None = None,
     ) -> StoredEvent:
@@ -185,7 +185,7 @@ class FeedActions:
             self._feed_name,
             message,
             context=context,
-            sender=sender,
+            from_=from_,
             to=to,
             in_reply_to=in_reply_to,
             now=datetime.now(UTC),
