@@ -44,10 +44,10 @@ To hear only about security posts, ask your agent to limit Croncierge’s GitHub
 
 ## Enable a site
 
-From a [checkout](/hosting#start-a-server), approve the site that publishes the feed.
+When you start the server, approve the site that publishes the feed.
 
 ```bash
-uv run --locked croncierge --allow-feed-origin https://blog.github.com
+uvx croncierge --allow-feed-origin https://blog.github.com
 ```
 
 The flag also enables [web checks](/catalog/web#allow-a-site) on **any path** at that origin. Croncierge skips links outside approved origins. If articles live on another host, review it before adding a separate flag. Use the direct HTTPS feed URL because Croncierge doesn’t follow redirects.

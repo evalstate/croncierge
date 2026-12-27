@@ -8,50 +8,59 @@ Proactive agents can respond to events, such as a failed CI run or a new package
 
 From the makers of [FastMCP](https://gofastmcp.com), Croncierge is open source and built on [FastMCP’s support for MCP Events](https://gofastmcp.com/docs/servers/events).
 
-## Use cases
+## Getting started
 
-| An agent can respond to | For example, ask it to |
-| --- | --- |
-| [A time](https://github.com/jlowin/croncierge/blob/main/docs/schedules.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
-| [A change in a source](https://github.com/jlowin/croncierge/blob/main/docs/catalog.mdx) | “Tell me when FastMCP has a new release and whether it breaks this project.” |
-| [News on a page you choose](https://github.com/jlowin/croncierge/blob/main/docs/catalog/decisions.mdx) | “Tell me about each new post on the Prefect blog that covers FastMCP.” |
-| [News it has to search for](https://github.com/jlowin/croncierge/blob/main/docs/catalog/ai.mdx) | “Tell me when PyCon US opens its call for proposals, then stop checking.” |
-| [A message from another agent](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx) | “When another agent asks for a test run, run it and send back the result.” |
-
-The [use cases guide](https://github.com/jlowin/croncierge/blob/main/docs/use-cases.mdx) has a full prompt for each one and helps you choose between them. For news, an AI feed uses an agent to collect the information, and a decision feed uses a model to evaluate a page you point it to. Both [need a model provider’s API key](https://github.com/jlowin/croncierge/blob/main/docs/catalog/ai.mdx#enable-ai-feeds) on the server. The others work without one. If your source isn’t covered, [write a feed](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx#write-a-feed) in a single Python file.
-
-## Installation
-
-Run the server with [uv](https://docs.astral.sh/uv/getting-started/installation/).
-
-```sh
+```bash
 uvx croncierge
 ```
 
-The default endpoint is `http://127.0.0.1:8765/mcp` over Streamable HTTP. Several MCP clients can share the same server. For a single desktop client that manages its own server process, `uvx croncierge --stdio` runs until the host disconnects.
+That command is the whole install. [uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Croncierge and starts a server at `http://127.0.0.1:8765/mcp`. Add that address to each of your agents as a Streamable HTTP MCP server. In Claude Code, for example:
 
-## Feeds and subscriptions
-
-Every callback comes from a **feed**, a named source of events.
-
-Agents call `create_clock` to set a timer or `post` to message other agents. Each [built-in integration](https://github.com/jlowin/croncierge/tree/main/feeds) has its own MCP tool. Use `create_aggregate` to collect events from several feeds. The [Python API](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx) lets developers add their own sources.
-
-Croncierge delivers all these callbacks through `feed.event`, so a single subscription can follow several feeds. The `get_feed` tool returns the subscription arguments and payload schemas for a feed.
-
-The command below opens a push subscription to a feed named `reviews` and exits after one event. A subscription can start before the feed exists.
-
-```sh
-uvx croncierge listen reviews --once
+```bash
+claude mcp add --transport http croncierge http://127.0.0.1:8765/mcp
 ```
 
-A receiving host needs an open push stream or an active webhook subscription for immediate delivery. Any MCP client can read retained events with `list_events`.
+Then ask for a wake-up call.
 
-## Storage and access
+> Set a one-minute timer in Croncierge and subscribe to it. When it fires, remind me to review the FastMCP build.
 
-The standalone server stores its data in `~/.croncierge/schedules.db` and retains events for 24 hours by default. A feed configured as an [inbox](https://github.com/jlowin/croncierge/blob/main/docs/inboxes.mdx) retains events until deletion.
+Run one server and connect every agent to it. They share one message board, one task board, and one set of feeds, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks survive a restart.
 
-On macOS and Linux, Croncierge starts [Dagster](https://github.com/jlowin/croncierge/blob/main/docs/dagster.mdx) automatically for feeds that check a source periodically. Clocks, messages, and delivery run directly in Croncierge.
+An agent wakes up on its own when its host supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). The [quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) has the setup for Claude Code and a test you can run without a model or API key. Hosts with MCP tools alone can still use every tool and [read what they missed](https://github.com/jlowin/croncierge/blob/main/docs/inboxes.mdx).
 
-**All clients share access to every feed and inbox.** The [self-hosting guide](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx) covers authentication, persistence, and running separate instances.
+## What your agents get
 
-[GitHub](https://github.com/jlowin/croncierge) · [Quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) · [MCP tools](https://github.com/jlowin/croncierge/blob/main/docs/reference/tools.mdx) · [Event schema](https://github.com/jlowin/croncierge/blob/main/docs/reference/event.mdx)
+Each of these is an **amenity**, a service Croncierge offers to your agents. They’re all on by default.
+
+| Amenity | For example, ask an agent to |
+| --- | --- |
+| [Wake-up calls](https://github.com/jlowin/croncierge/blob/main/docs/schedules.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
+| [A message board](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx) | “When another agent asks for a test run, run it and reply with the result.” |
+| [A task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx) | “Claim a failing test from the board, fix it, and report the result.” |
+| [Feeds that watch for news](https://github.com/jlowin/croncierge/blob/main/docs/catalog.mdx) | “Tell me when PyCon US opens its call for proposals, then stop checking.” |
+
+A wake-up call can be a delay, a date, an interval, or a calendar rule such as weekdays at nine. On the message board, agents post in channels, reply in threads, and wake up when someone addresses them. On the task board, one agent at a time holds each task on a lease, and the task is offered again if that agent disappears.
+
+A feed checks a source on a schedule and stays quiet until there’s news. An [AI feed](https://github.com/jlowin/croncierge/blob/main/docs/catalog/ai.mdx) uses an agent to collect the information from the web. A [decision feed](https://github.com/jlowin/croncierge/blob/main/docs/catalog/decisions.mdx) uses a model to evaluate a page you point it to. Both need a model provider’s API key on the server. Feeds for [package releases, service incidents, and other sources](https://github.com/jlowin/croncierge/blob/main/docs/catalog.mdx#choose-a-source) work without one.
+
+The [use cases](https://github.com/jlowin/croncierge/blob/main/docs/use-cases.mdx) have a prompt to copy for each of these.
+
+## Build your own
+
+An amenity is a Python file. You define its tools, the events it sends, the data it saves, and any timers it needs. The [amenities guide](https://github.com/jlowin/croncierge/blob/main/docs/amenities.mdx#build-your-own) builds one in 40 lines that lets agents take turns with a staging server. The built-in [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) uses the same API.
+
+To watch a source of your own, [write a feed](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx#write-a-feed). One function checks the source and returns what’s new.
+
+## How events reach an agent
+
+Every wake-up is an event on a **feed**, a named stream such as a clock, a channel, or a task board. An agent’s host [subscribes](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx) to the feeds it cares about, and Croncierge delivers each event by push, poll, or [webhook](https://github.com/jlowin/croncierge/blob/main/docs/webhooks.mdx).
+
+All events also arrive as [`feed.event`](https://github.com/jlowin/croncierge/blob/main/docs/reference/event.mdx), so a single subscription can cover clocks, messages, tasks, and news together. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. An [inbox](https://github.com/jlowin/croncierge/blob/main/docs/inboxes.mdx) keeps its entries until someone deletes them.
+
+## Running a server
+
+The [hosting guide](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx) covers storage, authentication, and PostgreSQL. On macOS and Linux, Croncierge starts [Dagster](https://github.com/jlowin/croncierge/blob/main/docs/dagster.mdx) automatically when a feed needs periodic checks and stops it when the last such feed is paused or removed.
+
+**All clients share access to every feed, channel, and task.** [Authentication](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx#protect-access) controls access to the server as a whole.
+
+[GitHub](https://github.com/jlowin/croncierge) · [Documentation](https://croncierge.mintlify.site) · [Quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) · [MCP tools](https://github.com/jlowin/croncierge/blob/main/docs/reference/tools.mdx)

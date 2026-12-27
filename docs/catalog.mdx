@@ -59,10 +59,10 @@ A successful check means Croncierge can read the source. An empty history is nor
 If your app supports only MCP tools, it can still create the feed. You won’t get an automatic message. Ask for updates when you return, for example “Show me the FastMCP releases Croncierge recorded today.” Croncierge keeps events for 24 hours by default. An [inbox](/inboxes) keeps them until you delete them.
 
 <Accordion title="Check from a terminal">
-  From the [checkout](/hosting#start-a-server), call [`get_feed`](/reference/tools#get_feed) for just the feed you want. Use its name from the creation receipt. This example assumes the [server](/hosting#start-a-server) is running on port `8765` and the feed is named `fastmcp-releases`.
+  From a terminal, call [`get_feed`](/reference/tools#get_feed) for just the feed you want. Use its name from the creation receipt. This example assumes the [server](/hosting#start-a-server) is running on port `8765` and the feed is named `fastmcp-releases`.
 
   ```bash
-  uv run --locked fastmcp call \
+  uvx --from croncierge fastmcp call \
     http://127.0.0.1:8765/mcp \
     get_feed name=fastmcp-releases --json
   ```
@@ -172,10 +172,10 @@ If you’re building an MCP client, [subscribe before creating a feed](/subscrip
 </Accordion>
 
 <Accordion title="Choose sources at server startup">
-  From a [checkout](/hosting#start-a-server), run `uv run --locked croncierge feeds` to see example IDs and supported status pages. Pass `--feed` once per source to start each feed at its default interval.
+  Run `uvx croncierge feeds` to see example IDs and supported status pages. Pass `--feed` once per source to start each feed at its default interval.
 
   ```bash
-  uv run --locked croncierge \
+  uvx croncierge \
     --feed pypi/fastmcp \
     --feed github/astral-sh/uv \
     --feed npm/typescript \

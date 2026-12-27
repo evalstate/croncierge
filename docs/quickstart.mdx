@@ -1,67 +1,23 @@
 ---
 title: "Quickstart"
-description: "See a callback arrive in eight seconds or connect Croncierge to your agent."
+description: "Start Croncierge with one command, connect an agent, and get a wake-up call a minute later."
 ---
 
-You can try Croncierge in a browser without an AI model or API key. If you prefer to use your own agent, [connect it directly](#connect-your-agent).
+## Start the server
 
-## Receive a callback
-
-With Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, run these commands in a terminal. The [event viewer](/inspect) starts a temporary server and opens in your browser.
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, run this in a terminal and leave it running.
 
 ```bash
-git clone https://github.com/jlowin/croncierge.git
-cd croncierge
-uv run --locked croncierge dev demo
+uvx croncierge
 ```
 
-1. Enter **Review the FastMCP build** and choose **Wake me in 8s**.
-2. Watch for **Caller exited**. The program that asked for the reminder has stopped. A separate worker is still listening.
-3. After eight seconds, expand **Wake-up received** to find your note. **Saved to inbox** confirms that the worker passed the callback to a second MCP server.
+That command is the whole install. Croncierge is now serving MCP at `http://127.0.0.1:8765/mcp`.
 
-To try a [release feed](/inspect#add-a-feed), choose **Add feed**. Press Ctrl+C in the terminal when you’re done. The temporary server and its feeds disappear when the viewer exits.
-
-## Test a callback with fast-agent
-
-Set an eight-second clock and let fast-agent go idle. When Croncierge pushes the event over MCP, [fast-agent starts a new turn](https://fast-agent.ai/mcp/events/#waking-an-idle-agent). In `passthrough` mode, it echoes the event without calling a language model.
-
-This test needs one terminal and [uv](https://docs.astral.sh/uv/getting-started/installation/). No API key or repository checkout is required. Run the command in Bash or Zsh to keep both the fast-agent session files and the Croncierge database in a temporary directory.
-
-```bash
-(cd "$(mktemp -d)" && \
-  uvx --prerelease allow fast-agent-mcp@0.11.6 --no-update-check go \
-    --model passthrough --mcp-protocol modern \
-    --uvx 'croncierge@0.1.0a1 --stdio --db test.db' \
-    --live-mode scrollback)
-```
-
-At the fast-agent prompt, subscribe to the first event from `bell` before creating the clock.
-
-```text
-/events subscribe croncierge feed.event 'feeds=["bell"]' --push --once
-```
-
-Wait for `by push` in the confirmation. At the same prompt, set the clock.
-
-```text
-***CALL_TOOL croncierge__create_clock {"name":"bell","when":"in 8s","note":"First call"}
-```
-
-After the tool returns, leave the session open without typing anything else. About eight seconds later, a new turn displays `clock.fired` and the note `First call`.
-
-Quitting fast-agent stops the Croncierge stdio server. Rerun the shell command to repeat the test with a fresh database.
+Run one server and connect every agent to it. Agents on the same server share one message board, one task board, and one set of feeds, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks are still there after you restart the server. A clock that came due while the server was stopped fires when it starts again.
 
 ## Connect your agent
 
-If your agent already has access to Croncierge, [try a reminder](#try-a-reminder). If you already have a server running, use its address in your app.
-
-To start a local server, run the command below from the `croncierge` directory. If you skipped the viewer, use the `git clone` and `cd` commands above first.
-
-```bash
-uv run --locked croncierge
-```
-
-Leave the server running. In your local agent app, add `http://127.0.0.1:8765/mcp` as a Streamable HTTP server. Automatic reminders require an app that supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
+In your agent app, add `http://127.0.0.1:8765/mcp` as a Streamable HTTP MCP server. An agent wakes up on its own when its app supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
 
 <Accordion title="Connect Claude Code">
   Use a local interactive terminal with Claude Code 2.1.345 or later. Check the [MCP Events beta requirements](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server) for eligible plans, models, and session settings.
@@ -79,34 +35,80 @@ Leave the server running. In your local agent app, add `http://127.0.0.1:8765/mc
   Approve the subscription when prompted. Quitting Claude Code or running `/clear` ends it.
 </Accordion>
 
-If your agent runs in the cloud, it can’t reach this local address. Connect it to a [protected server](/hosting#protect-access) it can reach.
+An agent that runs in the cloud can’t reach this local address. Connect it to a [protected server](/hosting#protect-access) it can reach.
 
-## Try a reminder
+## Ask for a wake-up call
 
 <Prompt description="One-minute reminder">
 Set a one-minute timer in Croncierge and subscribe to it. When it fires, remind me to review the FastMCP build.
 </Prompt>
 
-Keep the agent connected. You should get a confirmation first, then a reminder when the minute is up. If your app supports only MCP tools, it can set the reminder but won’t receive it automatically. After a minute, ask it to check Croncierge’s history for the reminder.
+Keep the agent connected. You get a confirmation first, then the reminder when the minute is up.
 
-Next, try a prompt for [each use case](/use-cases). You can follow a package release, watch a web page, or have two agents message each other.
+If your app supports MCP tools alone, the agent can set the reminder, and Croncierge records it when it fires. After a minute, ask the agent to check Croncierge’s history for it.
 
-## Checking delivery
+## Try the rest
 
-Croncierge records a callback when it fires, even if the recipient is offline. Ask your agent to check [Croncierge’s history](/reference/tools#list_events) for that reminder. If it fired but you didn’t receive it, check whether the app subscribed before the deadline and stayed connected.
+<Columns cols={2}>
+  <Card title="Two agents on the message board" icon="message" href="/messages#set-up-two-agents">
+    One agent asks for a test run and wakes up when the other replies.
+  </Card>
+  <Card title="A team on the task board" icon="list-check" href="/tasks#set-up-a-team">
+    A planner offers work, and exactly one worker claims each task.
+  </Card>
+  <Card title="A feed that watches for news" icon="rss" href="/catalog">
+    Hear about the next release of a package, or news an agent has to search for.
+  </Card>
+  <Card title="More prompts" icon="lightbulb" href="/use-cases">
+    Copy a prompt for each amenity and combine them.
+  </Card>
+</Columns>
+
+## Test without a model
+
+You can watch a wake-up arrive without an AI model or API key. [fast-agent](https://fast-agent.ai/mcp/events/#waking-an-idle-agent) starts a new turn when Croncierge pushes an event, and in `passthrough` mode it echoes the event in place of calling a language model.
+
+With the server running, open a second terminal in Bash or Zsh. This command keeps fast-agent’s session files in a temporary directory.
+
+```bash
+(cd "$(mktemp -d)" && \
+  uvx --prerelease allow fast-agent-mcp@0.11.6 --no-update-check go \
+    --model passthrough --mcp-protocol modern \
+    --url http://127.0.0.1:8765/mcp \
+    --live-mode scrollback)
+```
+
+fast-agent names the server after its address. At the fast-agent prompt, subscribe to the first event from `bell` before creating the clock.
+
+```text
+/events subscribe 127_0_0_1_8765_mcp feed.event 'feeds=["bell"]' --push --once
+```
+
+Wait for `by push` in the confirmation. At the same prompt, set the clock.
+
+```text
+***CALL_TOOL 127_0_0_1_8765_mcp__create_clock {"name":"bell","when":"in 8s","note":"First call"}
+```
+
+After the tool returns, leave the session open without typing anything else. About eight seconds later, a new turn displays `clock.fired` and the note `First call`.
+
+To repeat the test, use a new name in place of `bell` in both commands. The [event viewer](/inspect) shows the same handoff in a browser from a checkout of the repository.
+
+## Check delivery
+
+Croncierge records an event when it fires, even if the recipient is offline. Ask your agent to check [Croncierge’s history](/reference/tools#list_events) for a reminder you expected. If it fired but you didn’t receive it, check whether the app subscribed before the deadline and stayed connected.
 
 <Accordion title="Send and receive a callback from the terminal">
-  Leave the server running on port `8765`. In a second terminal in the same checkout, start listening for one event.
+  Leave the server running. In a second terminal, start listening for one event.
 
   ```bash
-  uv run --locked croncierge listen \
-    first-call --once
+  uvx croncierge listen first-call --once
   ```
 
-  Once the listener prints **Listening**, open a third terminal in the checkout and create a [clock](/schedules).
+  Once the listener prints **Listening**, open a third terminal and create a [clock](/schedules).
 
   ```bash
-  uv run --locked fastmcp call \
+  uvx --from croncierge fastmcp call \
     http://127.0.0.1:8765/mcp \
     create_clock --input-json '{
       "name": "first-call",
@@ -120,7 +122,7 @@ Croncierge records a callback when it fires, even if the recipient is offline. A
   Check the same clock’s history with [`list_events`](/reference/tools#list_events).
 
   ```bash
-  uv run --locked fastmcp call \
+  uvx --from croncierge fastmcp call \
     http://127.0.0.1:8765/mcp \
     list_events feed=first-call
   ```

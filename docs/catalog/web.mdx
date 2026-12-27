@@ -106,10 +106,10 @@ JSON and Statuspage checks require an uncompressed HTTP 200 response. The limit 
 
 ## Allow a site
 
-Web checks are off by default. From a [checkout](/hosting#start-a-server), start Croncierge with one `--allow-feed-origin` flag per public HTTPS origin.
+Web checks are off by default. Start Croncierge with one `--allow-feed-origin` flag per public HTTPS origin.
 
 ```bash
-uv run --locked croncierge \
+uvx croncierge \
   --allow-feed-origin https://www.githubstatus.com \
   --allow-feed-origin https://status.twilio.com
 ```

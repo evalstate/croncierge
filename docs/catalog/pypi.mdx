@@ -38,7 +38,7 @@ You can combine a check interval with a filter. For example, “Have Croncierge 
   {"feeds": ["fastmcp-releases"]}
   ```
 
-  For major and minor releases only, add `"kinds": ["major", "minor"]` to the subscription. From a terminal in the checkout, you can listen for all stable releases with `uv run --locked croncierge listen fastmcp-releases`.
+  For major and minor releases only, add `"kinds": ["major", "minor"]` to the subscription. From a terminal, you can listen for all stable releases with `uvx croncierge listen fastmcp-releases`.
 
   Croncierge reads the [PyPI Simple API](https://docs.pypi.org/api/index-api/). It considers wheels and `.tar.gz` source archives, skips yanked files, and excludes prereleases, development releases, post-releases, and local versions. A patch on an older maintenance branch still qualifies. PyPI caching can delay detection.
 

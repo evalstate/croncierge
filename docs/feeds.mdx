@@ -95,17 +95,17 @@ feeds = [WheelFeed("local-wheels", every=5)]
 Start the server with your file. This installs a single feed named `local-wheels` and starts [embedded Dagster](/dagster). Clients can subscribe by name. To let them create their own wheel feeds, [offer a configurable type](#offer-a-configurable-type).
 
 ```bash
-uv run --locked croncierge --feed-module ./wheels.py --db wheels.db --port 8766
+uvx croncierge --feed-module ./wheels.py --db wheels.db --port 8766
 ```
 
 In a second terminal, check that Croncierge has recorded the initial set of wheels.
 
 ```bash
-uv run --locked fastmcp call http://127.0.0.1:8766/mcp get_feed name=local-wheels --json
+uvx --from croncierge fastmcp call http://127.0.0.1:8766/mcp get_feed name=local-wheels --json
 ```
 
 1. Wait for `check.status` to be `ok`. The [`get_feed`](/reference/tools#get_feed) result also includes the JSON schema for `wheel.built` under `events`.
-2. Start a listener with `uv run --locked croncierge listen local-wheels --url http://127.0.0.1:8766/mcp`.
+2. Start a listener with `uvx croncierge listen local-wheels --url http://127.0.0.1:8766/mcp`.
 3. Once it prints **Listening**, run `uv build --wheel` in another terminal in the same checkout. The next check sends `wheel.built` with the filename in `data.payload.file`.
 
 When a feed declares one event type, return the Pydantic payload directly. If it declares several, wrap each payload with its name, for example `NamedEvent("wheel.built", WheelBuilt(file=name))`. Croncierge validates the payload and adds the [`feed.event` envelope](/reference/event).
@@ -154,7 +154,7 @@ feed_types = [FeedType("wheels", Settings, build_wheels, cadence_field="seconds"
 Restart with a fresh database so you can try creating a feed from scratch.
 
 ```bash
-uv run --locked croncierge --feed-module ./wheels.py --db checks.db --port 8766
+uvx croncierge --feed-module ./wheels.py --db checks.db --port 8766
 ```
 
 Croncierge adds `create_wheels_feed` to the client’s [MCP tool list](/reference/tools#discover-tools). The model’s docstring describes the tool. Its `seconds` field gives clients the default and allowed range. Checks begin when a client calls the tool.
@@ -234,10 +234,10 @@ Leave the producer off the running server so there is only one checker. The exte
 
 An `MCPFeed` subscribes to another MCP server. Its `transform` method can filter events and select which fields to forward. The implementation below turns build reports into a feed of changes ready for review. It emits `review.ready` only for branches that pass CI.
 
-Start a separate Croncierge server on port 8765 with `uv run --locked croncierge` and create the upstream feed once.
+Start a separate Croncierge server on port 8765 with `uvx croncierge` and create the upstream feed once.
 
 ```bash
-uv run --locked fastmcp call http://127.0.0.1:8765/mcp create_channel name=builds
+uvx --from croncierge fastmcp call http://127.0.0.1:8765/mcp create_channel name=builds
 ```
 
 Save this second server as `reviews.py`.
@@ -281,10 +281,10 @@ if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8767)
 ```
 
-Run `uv run --locked python reviews.py`. Subscribe on port 8767 to `feed.event` with `{"feeds":["passed-builds"]}`. Once both subscriptions are ready, post to the upstream server on port 8765.
+Run `uv run --with croncierge python reviews.py`. Subscribe on port 8767 to `feed.event` with `{"feeds":["passed-builds"]}`. Once both subscriptions are ready, post to the upstream server on port 8765.
 
 ```bash
-uv run --locked fastmcp call http://127.0.0.1:8765/mcp post \
+uvx --from croncierge fastmcp call http://127.0.0.1:8765/mcp post \
   --input-json '{"channel":"builds","from":"ci","message":"Linux CI","context":{"branch":"fix/repeated-hour","status":"passed","duration":94}}' --json
 ```
 
