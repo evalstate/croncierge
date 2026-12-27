@@ -17,7 +17,7 @@ from ._http import _retry_delay
 from ._polls import marker
 from .definitions import Definition, FeedType
 from .events import producer_event
-from .feeds import Feed
+from .feeds import Feed, failure
 from .postgres import PostgresStore
 from .sqlite import SQLiteStore, SQLStore
 from .weather import rain
@@ -105,6 +105,8 @@ async def check(
     items = {}
     position = cursor
     retry_after = 0.0
+    reason = None
+    done = False
     try:
         if environment and not feed.public_source and feed.type != rain.name:
             feed_types, feeds = declarations(os.getenv("CRONCIERGE_FEEDS_MODULE"))
@@ -112,8 +114,12 @@ async def check(
                 from .web_feeds import web_feed_types
 
                 feed_types = (*feed_types, *web_feed_types(origins=origins.split(",")))
+            if feed.type == "agent" and (model := os.getenv("CRONCIERGE_AGENT_MODEL")):
+                from .agents import web_agent_feed_type
+
+                feed_types = (*feed_types, web_agent_feed_type(model))
         source = resolve(feed, feed_types, feeds)
-        async with asyncio.timeout(40):
+        async with asyncio.timeout(source.timeout):
             batch = await source.read(cursor)
         if batch is not None:
             items = {
@@ -121,8 +127,10 @@ async def check(
                 for key, data in batch.events.items()
             }
             position = batch.cursor
+            done = batch.done
     except Exception as error:  # noqa: BLE001 - upstream diagnostics can contain secrets
-        logger.warning("Feed %s failed (%s).", feed.name, type(error).__name__)
+        reason = failure(error)
+        logger.warning("Feed %s failed (%s).", feed.name, reason)
         delay = (
             _retry_delay(error.response, 0)
             if isinstance(error, httpx2.HTTPStatusError)
@@ -136,7 +144,9 @@ async def check(
         position=position,
         now=datetime.now(UTC),
         poll_retry_after=retry_after,
+        poll_error=reason,
+        done=done,
     )
-    if saved and items and isinstance(store, SQLiteStore):
+    if saved and (items or done) and isinstance(store, SQLiteStore):
         marker(store).touch(mode=0o600)
     return saved and not retry_after

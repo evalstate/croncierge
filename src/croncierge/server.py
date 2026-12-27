@@ -155,7 +155,7 @@ def _details(
     if broker.polls and not preview and isinstance(producer, Feed) and producer.polling:
         check = broker.polls.poll_status(feed) or check
         runtime = broker.embedded or broker.deployment
-        if runtime and not feed.paused:
+        if runtime and not feed.paused and not feed.completed_at:
             registration = Registration.of(feed, producer.every)
             registered = broker.registrations.get(feed.id) == registration
             check = (check or FeedCheck()).model_copy(
@@ -261,6 +261,7 @@ class Croncierge(FastMCP):
         | DagsterDeployment = "embedded",
         feed_module: str | Path | None = None,
         feed_origins: Sequence[str] = (),
+        agent_model: str | None = None,
         dagster_env: dict[str, str] | None = None,
     ) -> None:
         if webhooks is not None and auth is None:
@@ -283,6 +284,15 @@ class Croncierge(FastMCP):
                 dagster_env = {
                     **(dagster_env or {}),
                     "CRONCIERGE_FEED_ORIGINS": ",".join(feed_origins),
+                }
+        if agent_model:
+            from .agents import web_agent_feed_type
+
+            feed_types = (*feed_types, web_agent_feed_type(agent_model))
+            if scheduler == "embedded":
+                dagster_env = {
+                    **(dagster_env or {}),
+                    "CRONCIERGE_AGENT_MODEL": agent_model,
                 }
         if feed_module:
             feed_module = str(feed_module)

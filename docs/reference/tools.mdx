@@ -163,13 +163,14 @@ These tools appear when the operator enables their sources. The guides show the 
 | [`create_uptime_feed`](/catalog/web#check-an-http-status) | Endpoint `url`, optional `expect` |
 | [`create_json_feed`](/catalog/web#compare-a-json-field) | `url`, field `path`, and target value `equals` |
 | [`create_statuspage_feed`](/catalog/web#add-a-statuspage-site) | Statuspage origin in `url` |
-| [`create_ai_feed`](/catalog/decisions#follow-an-answer) | Approved page `url` and a yes-or-no `question` |
+| [`create_agent_feed`](/catalog/agent) | A `task` in plain English, optional `stop_after_events`, `stop_when`, and `until` |
+| [`create_decision_feed`](/catalog/decisions#follow-an-answer) | Approved page `url` and a yes-or-no `question` |
 | [`create_prompt_feed`](/catalog/decisions#ask-about-approved-pages) | A `question` about pages selected by the operator |
 | [`create_stock_feed`](/catalog/stocks) | `symbol` and one of `above`, `below`, or `percent` |
 | [`create_price_feed`](/catalog/prices) | `product`, optional `currency`, and either `above` or `below` |
 | [`create_x_feed`](/catalog/x) | `username` without `@` |
 
-Each accepts `every`. The default is five minutes except for X posts (15 minutes) and prompts (one hour). Each prompt check uses a model and can incur charges.
+Each accepts `every`. The default is five minutes except for X posts (15 minutes) and agents and prompts (one hour). Each agent or prompt check uses a model and can incur charges.
 
 A [custom feed type](/feeds#offer-a-configurable-type) adds its own tool. For example, registering `wheels` adds `create_wheels_feed`.
 
@@ -181,7 +182,7 @@ Inspect a single feed, including the [payload schemas](/reference/event) and the
 {"name": "review"}
 ```
 
-For an active polling feed, `check.status` is `pending` until the first result, `ok` after success, or `retrying` after failure. `check.last_success_at` is null until a check succeeds. A successful check can produce zero events.
+For an active polling feed, `check.status` is `pending` until the first result, `ok` after success, or `retrying` after failure. `check.error` gives a short reason for the last failure. `check.last_success_at` is null until a check succeeds. A successful check can produce zero events.
 
 Once Croncierge registers the feed with [Dagster](/dagster), `check.job` and `check.trigger` identify the job and its schedule or sensor. `check.location` reports the scheduler’s progress separately. A location can be `ready` while the first check is still `pending`.
 

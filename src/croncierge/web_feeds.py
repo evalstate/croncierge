@@ -135,8 +135,8 @@ class StatuspageConfig(_WebConfig):
         return value
 
 
-class AIConfig(_WebConfig):
-    """Ask a yes/no question of page text. Emit ai.matched on the first yes and ai.cleared when the answer changes to no."""
+class DecisionConfig(_WebConfig):
+    """Ask a yes/no question of page text. Emit decision.matched on the first yes and decision.cleared when the answer changes to no."""
 
     question: str = Field(
         min_length=1,
@@ -296,7 +296,7 @@ class _Statuspage(PublicFeed):
 
 @dataclass(frozen=True)
 class _WebFeed(PublicFeed):
-    config: UptimeConfig | JSONConfig | AIConfig = field(kw_only=True)
+    config: UptimeConfig | JSONConfig | DecisionConfig = field(kw_only=True)
     ai: Any = field(kw_only=True, repr=False)
 
     async def poll(self, cursor: str | None) -> Batch | None:
@@ -377,7 +377,7 @@ def web_feed_types(
     def build(
         config: UptimeConfig
         | JSONConfig
-        | AIConfig
+        | DecisionConfig
         | StatuspageConfig
         | ArticlesConfig,
     ) -> Feed:
@@ -402,7 +402,7 @@ def web_feed_types(
             name = "uptime"
             events = {"uptime.up": UptimeChange, "uptime.down": UptimeChange}
         else:
-            name = "json" if isinstance(config, JSONConfig) else "ai"
+            name = "json" if isinstance(config, JSONConfig) else "decision"
             events = {
                 name + ".matched": ConditionChange,
                 name + ".cleared": ConditionChange,
@@ -412,7 +412,7 @@ def web_feed_types(
             every=interval_seconds(config.every),
             events=events,
             config=config,
-            ai=ai if name == "ai" else None,
+            ai=ai if name == "decision" else None,
         )
 
     types: list[FeedType[Any]] = [
@@ -423,5 +423,5 @@ def web_feed_types(
     ]
     if ai is not None:
         _check_binding(ai)
-        types.append(FeedType("ai", AIConfig, build, cadence_field="every"))
+        types.append(FeedType("decision", DecisionConfig, build, cadence_field="every"))
     return tuple(types)

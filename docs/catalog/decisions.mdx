@@ -1,7 +1,9 @@
 ---
-title: "AI page monitoring"
+title: "Decision feed"
 description: "Ask a question about approved pages and get an alert as soon as the answer is yes."
 ---
+
+A decision feed watches a page you choose. It asks a decision model a yes-or-no question about the text, which costs less than running an agent. If you don’t know which page to watch, use an [agent feed](/catalog/agent).
 
 To follow incident updates, use a [service incident feed](/catalog/incidents). For a specific field, try a [JSON check](/catalog/web#compare-a-json-field). Both work without a model.
 
@@ -10,7 +12,7 @@ If the answer depends on how you interpret the text, your operator can enable ei
 ## Follow an answer
 
 <Prompt description="Publishing packages on npm">
-Use Croncierge’s AI feed to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.
+Use Croncierge’s decision feed to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.
 </Prompt>
 
 Croncierge reads the page you specify. It asks a decision model about the text on the first check and again when the text changes.
@@ -24,9 +26,9 @@ If the model finds an active incident on the first check, you’ll get an alert 
   {"feeds": ["npm-publishing"]}
   ```
 
-  Call [`create_ai_feed`](/reference/tools#more-feed-tools) with a question the page can answer on its own.
+  Call [`create_decision_feed`](/reference/tools#more-feed-tools) with a question the page can answer on its own.
 
-  ```json create_ai_feed
+  ```json create_decision_feed
   {
     "name": "npm-publishing",
     "url": "https://status.npmjs.org/",
@@ -35,7 +37,7 @@ If the model finds an active incident on the first check, you’ll get an alert 
   }
   ```
 
-  The first “yes” sends `ai.matched`. Further “yes” answers stay quiet until a “no” sends `ai.cleared`. Each callback contains the page URL and `payload.matched`, a boolean.
+  The first “yes” sends `decision.matched`. Further “yes” answers stay quiet until a “no” sends `decision.cleared`. Each callback contains the page URL and `payload.matched`, a boolean.
 
   Croncierge skips inference when the extracted text, question, model name, and threshold are unchanged since the last decision, even if that decision was uncertain. A failed model call retries on a later check.
 </Accordion>
@@ -105,7 +107,7 @@ External inference requires `allow_external=True` and can send the question and 
     --feed-env TYPESAFE_API_KEY
   ```
 
-  Look for `create_ai_feed` and try the [npm publishing check](#follow-an-answer). The module also enables [web checks](/catalog/web) and [article feeds](/catalog/articles) for the same origin.
+  Look for `create_decision_feed` and try the [npm publishing check](#follow-an-answer). The module also enables [web checks](/catalog/web) and [article feeds](/catalog/articles) for the same origin.
 </Accordion>
 
 <Accordion title="Approved pages with a multi-turn prompt">
@@ -133,7 +135,7 @@ External inference requires `allow_external=True` and can send the question and 
     --feed-env OPENAI_API_KEY
   ```
 
-  Look for `create_prompt_feed` and try the [provenance check](#ask-about-approved-pages). Each check calls `ai.prompt` with one read-only tool. It allows up to three model turns and two page reads. Set a timeout of at most 30 seconds per check and an output limit of at most 4,096 tokens per model request. Use provider spending controls to cap total costs.
+  Look for `create_prompt_feed` and try the [provenance check](#ask-about-approved-pages). Each check calls `decision.prompt` with one read-only tool. It allows up to three model turns and two page reads. Set a timeout of at most 30 seconds per check and an output limit of at most 4,096 tokens per model request. Use provider spending controls to cap total costs.
 </Accordion>
 
 ## Choose the page

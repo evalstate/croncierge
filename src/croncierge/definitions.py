@@ -190,6 +190,10 @@ PUBLIC_TYPES: dict[
 }
 
 
+def _names(fields: str | tuple[str, ...] | None) -> set[str]:
+    return {fields} if isinstance(fields, str) else set(fields or ())
+
+
 @dataclass(frozen=True)
 class FeedType(Generic[Settings]):
     """An operator-supplied, synchronous factory for a configured producer.
@@ -203,14 +207,11 @@ class FeedType(Generic[Settings]):
     build: Callable[[Settings], Producer]
     publishable: bool = False
     # Opt in only when changing this setting cannot change upstream identity.
-    cadence_field: str | None = None
+    cadence_field: str | tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         TypeAdapter(Topic).validate_python(self.name)
-        if (
-            self.cadence_field is not None
-            and self.cadence_field not in self.config_model.model_fields
-        ):
+        if _names(self.cadence_field) - self.config_model.model_fields.keys():
             raise ValueError(
                 "cadence_field must name a field in the feed's configuration."
             )
@@ -242,7 +243,7 @@ class Definition(BaseModel):
     name: Topic
     type: Topic
     config: dict[str, JsonValue]
-    cadence_field: str | None = Field(
+    cadence_field: str | tuple[str, ...] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     publishable: bool = Field(default_factory=lambda data: data.get("type") == "topic")
@@ -263,7 +264,7 @@ class Definition(BaseModel):
                 raise ValueError("A clock needs a deadline or a completion time.")
             if self.clock and self.paused != self.clock.paused:
                 raise ValueError("Inconsistent clock state.")
-        elif self.clock or self.completed_at:
+        elif self.clock:
             raise ValueError("Only clock feeds have a deadline.")
         if self.type == "aggregate" and self.name in self.sources:
             raise ValueError("A feed cannot collect itself.")
@@ -296,7 +297,8 @@ class Definition(BaseModel):
         if public := self.public_source:
             return {"source": public[0].key}
         if self.cadence_field is not None:
-            return {k: v for k, v in self.config.items() if k != self.cadence_field}
+            ignored = _names(self.cadence_field)
+            return {k: v for k, v in self.config.items() if k not in ignored}
         return self.config
 
     @property
@@ -332,7 +334,7 @@ class Definition(BaseModel):
         config: dict[str, Any] | None = None,
         inbox: bool = False,
         publishable: bool | None = None,
-        cadence_field: str | None = None,
+        cadence_field: str | tuple[str, ...] | None = None,
         retention: str | None = None,
         now: datetime,
         models: ConfigModels = BUILTINS,
@@ -367,7 +369,7 @@ class Definition(BaseModel):
         if all(v is None for v in (config, paused, snooze_until, retention)):
             raise ValueError("Supply config, paused, snooze_until or retention.")
         if self.completed_at:
-            raise ValueError("This clock has completed. Create a new feed.")
+            raise ValueError("This feed has completed. Create a new feed.")
         if self.type == "installed" and config is not None:
             raise ValueError("The server operator configures this feed.")
         if snooze_until is not None and self.clock is None:

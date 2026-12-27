@@ -212,6 +212,9 @@ _SCHEMA = """
             revision INTEGER, cadence DOUBLE PRECISION NOT NULL, checked DOUBLE PRECISION, success DOUBLE PRECISION,
             retry_after DOUBLE PRECISION NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS feed_failures (
+            id TEXT PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE, reason TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS declared_clocks (
             name TEXT PRIMARY KEY REFERENCES feeds(name) ON DELETE CASCADE
         );
@@ -550,7 +553,8 @@ class SQLStore(ABC):
     def poll_status(self, feed: Definition) -> FeedCheck | None:
         with self._transaction() as db:
             row = db.execute(
-                "SELECT checked,success,body FROM feed_polls JOIN feeds USING(id) WHERE id=?",
+                """SELECT checked,success,body,reason FROM feed_polls JOIN feeds USING(id)
+                   LEFT JOIN feed_failures USING(id) WHERE id=?""",
                 (feed.id,),
             ).fetchone()
         if row is None or row[0] is None:
@@ -561,8 +565,10 @@ class SQLStore(ABC):
             != feed.checkpoint_config
         ):
             return None
+        ok = row[0] == row[1]
         return FeedCheck(
-            status="ok" if row[0] == row[1] else "retrying",
+            status="ok" if ok else "retrying",
+            error=None if ok else row[3],
             last_success_at=datetime.fromtimestamp(row[1], UTC) if row[1] else None,
         )
 
@@ -583,6 +589,8 @@ class SQLStore(ABC):
         now: datetime,
         forwarded: bool = False,
         poll_retry_after: float | None = None,
+        poll_error: str | None = None,
+        done: bool = False,
     ) -> bool:
         """Compare the source state after I/O so a stale poll cannot publish."""
         with self._transaction(write=True) as db:
@@ -614,6 +622,12 @@ class SQLStore(ABC):
                     ),
                 ).rowcount:
                     return False
+                db.execute("DELETE FROM feed_failures WHERE id=?", (definition.id,))
+                if poll_error:
+                    db.execute(
+                        "INSERT INTO feed_failures(id,reason) VALUES(?,?)",
+                        (definition.id, poll_error),
+                    )
             # Different sources may reuse the same upstream item ID after a
             # configuration change. Pause/resume must preserve the namespace.
             namespace = json.dumps(definition.checkpoint_config, sort_keys=True)
@@ -628,6 +642,14 @@ class SQLStore(ABC):
             db.execute(
                 "UPDATE feeds SET position=? WHERE id=?", (position, definition.id)
             )
+            if done:
+                _save(db, definition.model_copy(update={"completed_at": now}))
+                if definition.type == "installed":
+                    # Reattaching the same declaration must not start it again.
+                    db.execute(
+                        "INSERT INTO declared_clocks(name) VALUES(?) ON CONFLICT DO NOTHING",
+                        (definition.name,),
+                    )
         return True
 
     def history(

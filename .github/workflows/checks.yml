@@ -52,8 +52,8 @@ jobs:
           enable-cache: true
       - name: Exercise the released SDK with offline model and page fixtures
         run: >-
-          uv run --locked --python 3.12 --with dagster-ai==0.1.0
-          pytest -q tests/test_prompts.py
+          uv run --locked --python 3.12 --extra ai
+          pytest -q tests/test_agents.py tests/test_prompts.py
           tests/test_web_feeds.py::test_dagster_ai_decisions_with_offline_adapter
 
   dagster:

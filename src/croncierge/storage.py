@@ -84,8 +84,10 @@ class Store(Protocol):
         position: str | None,
         now: datetime,
         forwarded: bool = False,
+        done: bool = False,
     ) -> bool:
-        """Append a batch and advance its upstream checkpoint together. False if stale."""
+        """Append a batch and advance its upstream checkpoint together. False if stale.
+        With done, also mark the feed completed at now."""
         ...
 
     def head(self) -> str: ...

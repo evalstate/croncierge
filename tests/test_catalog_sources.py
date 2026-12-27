@@ -423,7 +423,11 @@ async def test_catalog_check_reports_retry_and_recovers_without_emitting_baselin
         retrying = (await host.call_tool("get_feed", {"name": "uv"})).structured_content
         assert retrying is not None
         assert retrying["status"] == "active"
-        assert retrying["check"] == {"status": "retrying", "last_success_at": None}
+        assert retrying["check"] == {
+            "status": "retrying",
+            "last_success_at": None,
+            "error": "ReadError",
+        }
         assert private_error not in str(retrying)
 
         retry_allowed.set()
