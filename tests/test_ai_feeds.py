@@ -210,17 +210,13 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
             ):
                 break
             await asyncio.sleep(0.01)
-        # Changing how it ends keeps the agent's memory.
-        if worker:
-            position = server._broker.store.position(server._broker.store.get("cfp"))
-            await client.call_tool(
-                "update_feed", {"name": "cfp", "config": {"stop_at": "in 30d"}}
-            )
-            assert position == server._broker.store.position(
-                server._broker.store.get("cfp")
-            )
     store = SQLiteStore(path)
     if worker:
+        # Changing how it ends keeps the agent's memory. The server is closed, so
+        # its own check can't take the reply meant for the worker.
+        position = store.position(store.get("cfp"))
+        await server.update_feed("cfp", config={"stop_at": "in 30d"})
+        assert position == store.position(store.get("cfp"))
         feed = store.get("cfp")
         store.schedule_polls([(feed, 3600)])
         replies.append(report("Open"))
