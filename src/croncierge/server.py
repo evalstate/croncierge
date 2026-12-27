@@ -312,7 +312,7 @@ class Croncierge(FastMCP):
                     **(dagster_env or {}),
                     "CRONCIERGE_FEEDS_MODULE": feed_module,
                 }
-        # The ai extra opts in. A feed module can supply its own agent type.
+        # Dagster AI needs Python below 3.14. A feed module can supply its own agent.
         if catalog and installed_ai() and "agent" not in {t.name for t in feed_types}:
             feed_types = (*feed_types, agent_feed_type())
         self._broker = Broker(

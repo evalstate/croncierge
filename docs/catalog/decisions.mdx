@@ -114,11 +114,11 @@ You’ll get the first “yes” and a link to the cited page, even if the incid
 
 ## Enable decision feeds
 
-Install the `ai` extra on Python 3.11 to 3.13, set the API key of your decision model’s provider, and [approve the site](/catalog/web#allow-a-site).
+Use Python 3.11 to 3.13, set the API key of your decision model’s provider, and [approve the site](/catalog/web#allow-a-site).
 
 ```bash
 export TYPESAFE_API_KEY=...
-uv run --locked --python 3.12 --extra ai \
+uv run --locked --python 3.12 \
   croncierge --allow-feed-origin https://status.npmjs.org
 ```
 
@@ -158,7 +158,6 @@ External inference requires `allow_external=True` and can send the question and 
 
   ```bash
   uv run --no-project --python 3.12 --with-editable . \
-    --with "dagster-ai==0.1.0" \
     croncierge --db prompts.db --feed-module ./prompt_server.py \
     --feed-env OPENAI_API_KEY
   ```

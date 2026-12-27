@@ -28,7 +28,7 @@ Say what counts as worth reporting. The agent sees only the task and its `contex
   {"feeds": ["pycon-cfp"]}
   ```
 
-  Then call [`create_agent_feed`](/reference/tools#more-feed-tools).
+  Then call [`create_agent_feed`](/reference/tools#create_agent_feed).
 
   ```json create_agent_feed
   {
@@ -80,14 +80,14 @@ You can change the model of a running feed with [`update_feed`](/reference/tools
 
 ## Enable agent feeds
 
-Install the `ai` extra on Python 3.11 to 3.13 and set the API key of each provider you want to use.
+Set the API key of each provider you want to use. Agent feeds need Python 3.11 to 3.13 because Dagster AI doesn’t support 3.14 yet.
 
 ```bash
 export ANTHROPIC_API_KEY=...
-uv run --locked --python 3.12 --extra ai croncierge
+uv run --locked --python 3.12 croncierge
 ```
 
-Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--feed-env`. If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), install the `ai` extra and set the keys on the workers. To turn agent feeds off, leave out the extra or pass `--no-catalog`.
+Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--feed-env`. If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), use Python 3.11 to 3.13 and set the keys on the workers. To turn agent feeds off, pass `--no-catalog`.
 
 Any client of the server can create agent feeds on your account with any model your keys allow, and a feed keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes, and searches are billed by your provider. Set a spending limit there.
 

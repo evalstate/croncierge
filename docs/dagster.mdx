@@ -113,6 +113,6 @@ The [component tests](https://github.com/jlowin/croncierge/blob/main/tests/test_
 
 ## Connect data sources
 
-For a [custom Python feed](/feeds#write-a-feed), install the same trusted module and dependencies wherever checks run. Supply `--feed-module` on the broker and set `CRONCIERGE_FEEDS_MODULE` to the same import name on external workers. Configure credentials and access to any files there too. For [web checks](/catalog/web#check-approved-websites-with-dagster), match the broker’s approved origins. For [agent feeds](/catalog/agent#enable-agent-feeds), install the `ai` extra and set each provider’s key.
+For a [custom Python feed](/feeds#write-a-feed), install the same trusted module and dependencies wherever checks run. Supply `--feed-module` on the broker and set `CRONCIERGE_FEEDS_MODULE` to the same import name on external workers. Configure credentials and access to any files there too. For [web checks](/catalog/web#check-approved-websites-with-dagster), match the broker’s approved origins. For [agent feeds](/catalog/agent#enable-agent-feeds), use Python 3.11 to 3.13 and set each provider’s key.
 
 With embedded Dagster, Croncierge passes the module and approved origins to workers for you. Use `--feed-env` once per additional variable a worker needs, as in the [stock alert example](/catalog/stocks#connect-a-market-data-source).
