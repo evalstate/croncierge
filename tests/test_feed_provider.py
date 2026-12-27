@@ -49,7 +49,7 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
             "create_incident_feed",
             "create_weather_feed",
             "create_earthquake_feed",
-            *(["create_agent_feed"] if installed() else []),
+            *(["create_ai_feed"] if installed() else []),
         }
         assert {
             "create_feed",

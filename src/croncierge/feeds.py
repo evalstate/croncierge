@@ -14,7 +14,14 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fastmcp import Client
 from fastmcp_events import EventOccurrence
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+)
 
 from .messages import Message
 from .models import Context, Topic
@@ -33,6 +40,10 @@ class FeedError(ValueError):
 
 def failure(error: BaseException) -> str:
     """Upstream diagnostics can contain secrets. Only show a FeedError's message."""
+    if isinstance(error, ValidationError):
+        # Pydantic wraps the errors that a settings model raises.
+        causes = [item.get("ctx", {}).get("error") for item in error.errors()]
+        error = next((e for e in causes if isinstance(e, FeedError)), error)
     return str(error)[:500] if isinstance(error, FeedError) else type(error).__name__
 
 
