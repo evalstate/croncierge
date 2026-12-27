@@ -76,7 +76,9 @@ You’ll get the first “yes” and a link to the cited page, even if the incid
 
 ## Enable decisions in Python
 
-These previews require access to Dagster AI. Set `DAGSTER_AI_DIR` to the absolute path of a checkout at revision `e53b9d8`. The commands below run from the [Croncierge checkout](/hosting#start-a-server) in a separate Python 3.12 environment because that revision pins Dagster 1.13.33. Tests used [an offline decision adapter](https://github.com/jlowin/croncierge/blob/main/tests/test_web_feeds.py) and [a local model fixture](https://github.com/jlowin/croncierge/blob/main/tests/test_prompts.py). A public package release and live inference providers remain unverified.
+Run these examples from the root of a current [Croncierge checkout](https://github.com/jlowin/croncierge). The commands use [uv](https://docs.astral.sh/uv/getting-started/installation/) to load the local source with Python 3.12 and [Dagster AI 0.1.0](https://pypi.org/project/dagster-ai/0.1.0/). Croncierge `0.1.0a1` on PyPI uses an older prompt API and can’t run the multi-turn example with this version of Dagster AI.
+
+The tests use [an offline decision adapter](https://github.com/jlowin/croncierge/blob/main/tests/test_web_feeds.py) and [a local model fixture](https://github.com/jlowin/croncierge/blob/main/tests/test_prompts.py). They don’t verify live inference providers.
 
 Each example exports `feed_types` from a trusted Python file. When a client creates a feed, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--feed-env`. For [external workers](/dagster#connect-data-sources), install the module and configure the key there too.
 
@@ -97,7 +99,8 @@ External inference requires `allow_external=True` and can send the question and 
   Start Croncierge with Dagster AI’s `typesafe` extra.
 
   ```bash
-  uv run --no-project --python 3.12 --with-editable . --with "${DAGSTER_AI_DIR}[typesafe]" \
+  uv run --no-project --python 3.12 --with-editable . \
+    --with "dagster-ai[typesafe]==0.1.0" \
     croncierge --db decisions.db --feed-module ./decisions.py \
     --feed-env TYPESAFE_API_KEY
   ```
@@ -124,7 +127,8 @@ External inference requires `allow_external=True` and can send the question and 
   ```
 
   ```bash
-  uv run --no-project --python 3.12 --with-editable . --with "$DAGSTER_AI_DIR" \
+  uv run --no-project --python 3.12 --with-editable . \
+    --with "dagster-ai==0.1.0" \
     croncierge --db prompts.db --feed-module ./prompt_server.py \
     --feed-env OPENAI_API_KEY
   ```
