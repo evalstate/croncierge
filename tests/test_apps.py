@@ -82,13 +82,13 @@ async def test_show_board_sends_the_page_data_and_the_model_text(client):
     assert [channel["channel"] for channel in shown["channels"]] == ["builds", "docs"]
     assert [agent["agent"] for agent in shown["agents"]] == ["ci", "fixer", "writer"]
     assert shown["threads"][1]["message"]["from"] == "ci"
-    assert len(shown["threads"][1]["latest_replies"]) == 3
+    assert len(shown["threads"][1]["latest_replies"]) == 1
     assert shown["open"] is None
     text = board.content[0].text
     assert "ci to fixer: main is red" in text
-    assert "(earlier replies: 2)" in text and "step 0" not in text
+    assert "(earlier replies: 4)" in text and "step 0" not in text
 
-    for filters in ({"channel": "docs"}, {"agent": "writer"}, {"text": "GUIDE"}):
+    for filters in ({"channel": "docs"}, {"text": "GUIDE"}):
         found = (await call(client, "show_board", **filters)).structured_content
         assert [thread["channel"] for thread in found["threads"]] == ["docs"]
         assert len(found["channels"]) == 2
@@ -102,6 +102,32 @@ async def test_show_board_sends_the_page_data_and_the_model_text(client):
 
     with pytest.raises(ToolError, match="No channel is named 'nope'"):
         await call(client, "show_board", channel="nope")
+
+
+async def test_an_agent_sees_what_others_sent_it(client):
+    asked = await post(client, "builds", "main is red", "ci", to=["fixer"])
+    await post(client, "docs", "Nobody answered this", "fixer")
+    await call(client, "reply", message_id=asked, message="On it", from_="fixer")
+
+    async def show(**arguments):
+        result = await call(client, "show_board", agent="fixer", **arguments)
+        threads = result.structured_content["threads"]
+        return result, [(each["thread"], each["unread_count"]) for each in threads]
+
+    assert (await show())[1] == [(asked, 0)]
+    assert (await show(unread=True))[1] == []
+
+    for text in ("Thanks", "Still red"):
+        await call(client, "reply", message_id=asked, message=text, from_="ci")
+    result, threads = await show(unread=True)
+    assert threads == [(asked, 2)]
+    assert f"thread {asked}, 2 unread" in result.content[0].text
+    # Looking at a thread leaves it unread.
+    assert (await show(thread=asked))[1] == [(asked, 2)]
+    assert (await show())[1] == [(asked, 2)]
+
+    with pytest.raises(ToolError, match="Pass agent"):
+        await call(client, "show_board", unread=True)
 
 
 async def test_show_tasks_groups_work_and_opens_one_task(client):

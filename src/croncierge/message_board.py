@@ -471,18 +471,30 @@ class MessageBoard(Amenity):
         channel: Annotated[
             Topic | None, Field(description="Show one channel. Omit for all of them.")
         ] = None,
-        agent: Involving = None,
+        agent: Annotated[
+            Topic | None,
+            Field(
+                description="Show what others sent this agent: messages that name it and "
+                "replies in its threads, with a count of those it hasn't read."
+            ),
+        ] = None,
+        unread: Annotated[
+            bool, Field(description="With agent, only threads it hasn't read.")
+        ] = False,
         text: Containing = None,
         thread: Annotated[
             EventId | None,
             Field(description="Open one thread, by the ID of any message in it."),
         ] = None,
-        limit: Limit = 20,
+        limit: Limit = 30,
     ) -> ToolResult:
-        """Show the message board to a person as an app they can browse, filter and leave
-        open. Use this when someone asks to see the board. The result's text has the same
-        messages, so you can show those if your host doesn't display apps. To read the
-        board for your own work, use read_board."""
+        """Show the message board to a person as an app: a list with one row per thread,
+        where they can open threads, search, and look at one channel or agent. Use this
+        when someone asks to see the board or their agents' messages. It marks nothing as
+        read. The result's text lists the same threads, so you can show those if your
+        host doesn't display apps. To read the board for your own work, use read_board."""
+        if unread and agent is None:
+            raise ValueError("Pass agent to choose whose unread messages to show.")
         with self.transaction(write=False) as tx:
             if channel is not None and channel not in tx.feeds():
                 raise ValueError(f"No channel is named {channel!r}.")
@@ -490,13 +502,24 @@ class MessageBoard(Amenity):
             if thread is None:
                 where = {"channel": channel} if channel is not None else {}
                 page = _threads(
-                    tx, limit, 3, None, None, agent, text, None, None, **where
+                    tx,
+                    limit,
+                    1,
+                    None,
+                    None,
+                    agent,
+                    text,
+                    agent if unread else None,
+                    None,
+                    inbox=agent is not None,
+                    **where,
                 )
             else:
                 found, _ = _locate(tx, thread)
                 messages = _messages(tx, found)
+                count = len(_unread(tx, found, agent)) if agent else None
                 page = ChannelPage(
-                    threads=[_thread(found, messages, 3, None)], newest="0", older=None
+                    threads=[_thread(found, messages, 1, count)], newest="0", older=None
                 )
                 opened = ThreadPage(
                     thread=found.id,
@@ -699,19 +722,23 @@ def _threads(
     text: str | None,
     unread_by: str | None,
     label: str | None,
+    inbox: bool = False,
     **where: str,
 ) -> ChannelPage:
-    """Go back one thread at a time, so older points right after the last one shown."""
+    """Go back one thread at a time, so older points right after the last one shown.
+    With inbox, leave out threads where only the agent itself has written."""
     threads: list[Thread] = []
     page = tx.recent(Conversation, limit=1, before=before, after=since, **where)
     newest, older = page.newest, None
     while page.records:
         [thread] = page.records
         messages = _messages(tx, thread) if agent in (None, *thread.people) else []
-        unread = len(_unread(tx, thread, unread_by)) if unread_by else None
+        reader = agent if inbox else unread_by
+        unread = len(_unread(tx, thread, reader)) if reader else None
         if (
             messages
-            and unread != 0
+            and (unread_by is None or unread)
+            and (not inbox or any(m.from_ != agent for m in messages))
             and (label is None or any(label in m.labels for m in messages))
             and (
                 text is None
@@ -792,7 +819,8 @@ def _as_text(shown: Shown) -> str:
     channels = ", ".join(f"{c.channel} ({c.thread_count})" for c in shown.channels)
     lines = [f"Channels, with their number of threads: {channels or 'none'}"]
     for each in shown.threads:
-        lines += ["", f"#{each.channel}, thread {each.thread}"]
+        unread = f", {each.unread_count} unread" if each.unread_count else ""
+        lines += ["", f"#{each.channel}, thread {each.thread}{unread}"]
         if shown.open:
             lines += [_line(message) for message in shown.open.messages]
             continue
