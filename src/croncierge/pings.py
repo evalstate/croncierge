@@ -1,7 +1,4 @@
-"""Pings that reach whoever is listening now.
-
-This uses only what any amenity can use, so it is also an example to copy.
-"""
+"""Pings that reach whoever is listening now. Croncierge saves none of them."""
 
 from typing import Annotated
 
@@ -10,8 +7,6 @@ from pydantic import BaseModel, Field
 from .amenities import Amenity
 from .messages import Text
 from .models import Context, Topic
-
-KEEP = "5m"
 
 
 class Ping(BaseModel):
@@ -26,8 +21,7 @@ class Sent(BaseModel):
     name: str
     listening: int = Field(
         description="Open streams and webhooks subscribed to this name right now. It "
-        "leaves out clients that poll and streams to another server process. It "
-        "doesn't say that anyone received the ping."
+        "leaves out clients that poll, and it doesn't say that anyone received the ping."
     )
 
 
@@ -41,9 +35,11 @@ INSTRUCTIONS = (
 class Pings(Amenity):
     """A direct line to agents that are listening."""
 
+    _keeps_records = False
+
     def __init__(self) -> None:
         super().__init__(
-            "pings", instructions=INSTRUCTIONS, retention=KEEP, follow="pings"
+            "pings", instructions=INSTRUCTIONS, retention=None, follow="pings"
         )
         self.event("ping.sent")(Ping)
         self.tool(self.send_ping)
@@ -60,11 +56,10 @@ class Pings(Amenity):
         ] = None,
     ) -> Sent:
         """Send a ping to every agent that listens to a name. Use a ping when it doesn't
-        need to last, and a message when it does. A ping is gone after five minutes and
-        has no sender, so put a name to answer in the text if you want one back. The
-        result says how many are listening now."""
-        with self.transaction() as tx:
-            event = tx.emit(name, Ping(text=text, data=data or {}))
+        need to last, and a message when it does. A ping is never
+        saved and has no sender, so put a name to answer in the text if you want one
+        back. The result says how many are listening now."""
+        event = await self.send(name, Ping(text=text, data=data or {}))
         return Sent(
             event_id=event.event_id, name=name, listening=await self.listening(event)
         )

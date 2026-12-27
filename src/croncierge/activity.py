@@ -87,7 +87,7 @@ class Activity(Amenity):
             str | None,
             Field(
                 description="Only events from this amenity: messages, tasks, "
-                "pings, clocks, web-monitors, or the name of one someone added."
+                "clocks, web-monitors, or the name of one someone added."
             ),
         ] = None,
         event_id: Annotated[

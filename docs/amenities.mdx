@@ -196,11 +196,11 @@ def matching(event, prefix: str | None = None) -> bool | None:
     return None if prefix is None or event.name.startswith(prefix) else False
 ```
 
-To find out how many clients want an event right now, call `await reservations.listening(event)` with what `tx.emit` returned, after the transaction. It counts open streams and [webhooks](/webhooks). It leaves out clients that poll and streams to another server process.
+To find out how many clients want an event right now, call `await reservations.listening(event)` with what `tx.emit` returned, after the transaction, or with what `send` returned. It counts open streams and [webhooks](/webhooks). It leaves out clients that poll and streams to another server process.
 
 Every event has an ID. To put it in a record or in the event itself, choose it yourself with `event_id`.
 
-Croncierge keeps events for 24 hours. Pass `retention` to `Amenity` to choose another period for new ones.
+Croncierge keeps events for 24 hours. Pass `retention` to `Amenity` to choose another period for new ones. With `retention=None` it saves none of them. Send those with `await reservations.send(name, event)` instead of `tx.emit`. Like [pings](/pings), they reach whoever is connected to this server process.
 
 ### Saved data
 

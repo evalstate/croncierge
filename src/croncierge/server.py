@@ -81,15 +81,13 @@ Offset = Annotated[int, Field(ge=0)]
 AmenityName = Annotated[
     str,
     Field(
-        description="The amenity to look in: messages, tasks, pings, clocks, web-monitors, "
-        "or one the server added."
+        description="The amenity to look in: messages, tasks, clocks, web-monitors, or "
+        "one the server added."
     ),
 ]
 Named = Annotated[
     Topic,
-    Field(
-        description="A channel, board, clock, monitor or other name in that amenity."
-    ),
+    Field(description="A channel, board, clock or monitor in that amenity."),
 ]
 # What each amenity calls the things in it.
 NOUNS = {"messages": "channel", "clocks": "clock", "web-monitors": "monitor"}
@@ -462,6 +460,9 @@ class Croncierge(FastMCP):
         if amenity == "web-monitors":
             # Someone may already watch this source under another name. This says so.
             await asyncio.to_thread(store.get, name)
+        found = self._broker.amenities.get(amenity)
+        if found and found.retention is None:
+            raise ValueError(f"Nothing in {amenity} is saved, so there is no history.")
         noun = NOUNS.get(amenity)
         where = f"No {noun} is" if noun else f"Nothing in {amenity} is"
         raise ValueError(f"{where} named {name!r}.")
