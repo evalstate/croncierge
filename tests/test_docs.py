@@ -25,21 +25,21 @@ from fastmcp_events import (
     poll_events_mcp,
     subscribe_events,
 )
-from support import next_push, serve, skip_ahead
+from support import build_server, next_push, serve, skip_ahead
 
 from croncierge import (
     AllowedWebhooks,
-    Feed,
-    available_feeds,
+    Monitor,
     catalog,
     create_server,
-    get_feed,
     npm,
+    public_monitor,
+    public_sources,
     releases,
     weather,
 )
 from croncierge._ai import installed
-from croncierge._http import PublicFeed
+from croncierge._http import PublicMonitor
 from croncierge.broker import Broker
 from croncierge.definitions import Definition
 from croncierge.events import producer_event
@@ -82,25 +82,40 @@ async def test_tool_reference_examples_work_through_mcp(tmp_path):
     async with Client(create_server(tmp_path / "demo.db")) as client:
         assert set(tools) == {tool.name for tool in await client.list_tools()}
         for name, args in tools.items():
-            if name.startswith("create_") and name.endswith("_feed"):
+            if name.startswith("create_") and name.endswith("_monitor"):
                 assert args["preview"] is True
                 preview = await client.call_tool(name, args)
                 assert preview.structured_content["preview"]
-        assert not (await client.call_tool("list_feeds", {})).data
+        assert not (await client.call_tool("list_monitors", {})).data
         created = await client.call_tool("create_clock", tools["create_clock"])
         assert created.structured_content["name"] == "review"
         assert len(created.structured_content["upcoming"]) == 1
-        listing = await client.call_tool("list_feeds", tools["list_feeds"])
+        listing = await client.call_tool("list_clocks", tools["list_clocks"])
         assert "review" in {
             item["name"] for item in listing.structured_content["result"]
         }
-        details = await client.call_tool("get_feed", tools["get_feed"])
+        details = await client.call_tool("get_clock", tools["get_clock"])
         assert "clock.fired" in details.structured_content["events"]
-        changed = await client.call_tool("update_feed", tools["update_feed"])
+        changed = await client.call_tool("update_clock", tools["update_clock"])
         assert changed.structured_content["status"] == "paused"
         await client.call_tool("create_channel", tools["create_channel"])
-        removed = await client.call_tool("delete_feed", tools["delete_feed"])
-        assert removed.structured_content["result"] is True
+        kept = await client.call_tool("update_channel", tools["update_channel"])
+        assert kept.structured_content["retention"] == "30d"
+        watch = tools["create_pypi_monitor"] | {"preview": False}
+        await client.call_tool("create_pypi_monitor", watch)
+        found = await client.call_tool("get_monitor", tools["get_monitor"])
+        assert "pypi.release" in found.structured_content["events"]
+        paused = await client.call_tool("update_monitor", tools["update_monitor"])
+        assert paused.structured_content["status"] == "paused"
+        await client.call_tool("create_task", tools["create_task"])
+        for tool in (
+            "delete_clock",
+            "delete_channel",
+            "delete_monitor",
+            "delete_board",
+        ):
+            removed = await client.call_tool(tool, tools[tool])
+            assert removed.structured_content["result"] is True, tool
 
 
 async def test_message_reference_examples_work_through_mcp(tmp_path):
@@ -195,14 +210,14 @@ def test_copyable_prompts_name_croncierge_in_their_body():
 def test_docs_list_the_fixed_incident_services():
     snippet = "snippets/catalog/incidents.mdx"
     documented = re.findall(r"`([^`\n]+)`", (DOCS / snippet).read_text())
-    readme = (ROOT / "feeds" / "README.md").read_text()
+    readme = (ROOT / "monitors" / "README.md").read_text()
     [status_line] = [
         line for line in readme.splitlines() if line.startswith("**Service incidents**")
     ]
     github_inventory = [
         f"status/{name}" for name in re.findall(r"`([^`]+)`", status_line)
     ]
-    expected = {info.id for info in available_feeds() if info.id.startswith("status/")}
+    expected = {info.id for info in public_sources() if info.id.startswith("status/")}
     assert Counter(documented) == Counter(expected)
     assert Counter(github_inventory) == Counter(expected)
     assert snippet in (DOCS / "catalog.mdx").read_text()
@@ -211,12 +226,12 @@ def test_docs_list_the_fixed_incident_services():
 
 async def test_earthquake_example_matches_the_public_threshold_schema(tmp_path):
     examples = dict(arguments("catalog/earthquakes.mdx"))
-    request = examples["create_earthquake_feed"]
+    request = examples["create_earthquake_monitor"]
     minimum = request["min_magnitude"]
     assert minimum <= examples["data"]["payload"]["details"]["magnitude"]
     async with Client(create_server(tmp_path / "earthquake-schema.db")) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
-    schema = tools["create_earthquake_feed"].input_schema
+    schema = tools["create_earthquake_monitor"].input_schema
     threshold = schema["properties"]["min_magnitude"]
     assert threshold["type"] == "number"
     assert threshold["minimum"] == 0
@@ -259,7 +274,9 @@ async def test_docs_catalog_family_examples_work_through_mcp(
 
     def fast_producer(self, definition):
         source = producer(self, definition)
-        return replace(source, every=0.05) if isinstance(source, PublicFeed) else source
+        return (
+            replace(source, every=0.05) if isinstance(source, PublicMonitor) else source
+        )
 
     monkeypatch.setattr(catalog, "_client", stub_client)
     monkeypatch.setattr(npm, "_client", stub_client)
@@ -290,7 +307,7 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
     tmp_path, monkeypatch
 ):
     examples = dict(arguments("catalog/rain.mdx"))
-    request = examples["create_weather_feed"]
+    request = examples["create_weather_monitor"]
     filters = examples["web-monitors"]
     zone = ZoneInfo("America/Los_Angeles")
     observed_at = datetime(2026, 12, 25, 22, tzinfo=UTC)
@@ -352,7 +369,7 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
 
     def fast_producer(self, definition):
         source = producer(self, definition)
-        assert isinstance(source, Feed)
+        assert isinstance(source, Monitor)
         return replace(source, every=0.05)
 
     monkeypatch.setattr(Broker, "producer", fast_producer)
@@ -369,7 +386,7 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
             client, "web-monitors", filters, stack, tasks
         )
         receipt = (
-            await client.call_tool("create_weather_feed", request)
+            await client.call_tool("create_weather_monitor", request)
         ).structured_content
         assert receipt["name"] == "seattle-rain"
         assert {"name": receipt["name"], **receipt["config"]} == request
@@ -397,7 +414,7 @@ async def test_documented_catalog_event_matches_a_parsed_github_release(
     documented = EventOccurrence.model_validate(
         dict(arguments("reference/event.mdx"))["github.release"]
     )
-    source = get_feed("github/astral-sh/uv")
+    source = public_monitor("github/astral-sh/uv")
     sample = catalog_snapshots["github_uv_reference"]
     responses = iter((sample["baseline"], sample["updated"]))
 
@@ -482,7 +499,9 @@ async def test_messages_guide_request_and_reply(private_endpoint):
         assert report.data["payload"]["thread"] == job.event_id
 
     async with client() as returning:
-        history = await returning.call_tool("list_events", {"feed": "testing"})
+        history = await returning.call_tool(
+            "list_events", {"amenity": "messages", "name": "testing"}
+        )
         assert history.structured_content["events"] == [
             {
                 k: v
@@ -527,7 +546,9 @@ async def test_subscriptions_guide_push_worker(tmp_path, private_endpoint, capsy
 
 async def first_retained_event(client, feed):
     while True:
-        result = await client.call_tool("list_events", {"feed": feed})
+        result = await client.call_tool(
+            "list_events", {"amenity": "clocks", "name": feed}
+        )
         if result.structured_content["events"]:
             [record] = result.structured_content["events"]
             return record
@@ -621,9 +642,9 @@ async def test_wheels_guide_emits_a_new_build_after_its_baseline(tmp_path, monke
     dist = tmp_path / "dist"
     dist.mkdir()
     (dist / "existing-1.0-py3-none-any.whl").write_bytes(b"existing")
-    [feed] = example(tmp_path, "feeds.mdx", "wheels.py")["feeds"]
-    server = create_server(
-        tmp_path / "wheels.db", feeds=[replace(feed, every=0.05)], scheduler="local"
+    [feed] = example(tmp_path, "feeds.mdx", "wheels.py")["monitors"]
+    server = build_server(
+        tmp_path / "wheels.db", items=[replace(feed, every=0.05)], scheduler="local"
     )
     book = SQLiteStore(tmp_path / "wheels.db")
 
@@ -716,20 +737,20 @@ async def test_configurable_wheels_type_from_guide(tmp_path, monkeypatch):
     [source] = [
         body
         for _, body in blocks(DOCS / "feeds.mdx", "python")
-        if 'FeedType("wheels"' in body
+        if 'MonitorType("wheels"' in body
     ]
     script = tmp_path / "configurable_wheels.py"
     script.write_text(source, encoding="utf-8")
-    feed_types = runpy.run_path(str(script), init_globals=scope)["feed_types"]
-    server = create_server(
-        tmp_path / "checks.db", feed_types=feed_types, scheduler="local"
+    monitor_types = runpy.run_path(str(script), init_globals=scope)["monitor_types"]
+    server = build_server(
+        tmp_path / "checks.db", types=monitor_types, scheduler="local"
     )
     async with Client(server) as client:
         tools = {t.name: t for t in await client.list_tools()}
-        schema = tools["create_wheels_feed"].input_schema
+        schema = tools["create_wheels_monitor"].input_schema
         assert "seconds" in schema["properties"]
-        request = dict(arguments("feeds.mdx"))["create_wheels_feed"]
-        result = await client.call_tool("create_wheels_feed", request)
+        request = dict(arguments("feeds.mdx"))["create_wheels_monitor"]
+        result = await client.call_tool("create_wheels_monitor", request)
         details = result.structured_content
         assert details["config"] == {"seconds": 30}
         assert (

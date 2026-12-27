@@ -4,7 +4,7 @@ sidebarTitle: "Wake-up calls"
 description: "Choose between a delay, a local time, a fixed interval, and a calendar rule."
 ---
 
-A **clock** is a feed that sends a callback at a time you choose, once or on a recurring schedule. Each [`clock.fired` event](/reference/event#clock-firing) includes the scheduled time and any note or context the caller saved with the clock.
+A **clock** sends a callback at a time you choose, once or on a recurring schedule. Each [`clock.fired` event](/reference/event#clock-firing) includes the scheduled time and any note or context the caller saved with the clock.
 
 <Prompt description="Check a CI run later">
 Use Croncierge to wake yourself in 20 minutes. When you wake up, check whether CI passed on this branch and fix anything that failed.
@@ -12,7 +12,7 @@ Use Croncierge to wake yourself in 20 minutes. When you wake up, check whether C
 
 For recurring callbacks, choose an interval for **elapsed time** and cron for **local time**. An interval of 24 hours keeps callbacks evenly spaced. A daily cron schedule for 09:00 keeps them at nine in the chosen time zone, even when daylight saving time begins or ends.
 
-Create a clock with [`create_clock`](/reference/tools#create_clock). Set `preview` to `true` to see up to three deadlines without saving anything. For a short delay, [subscribe](/subscriptions) to the feed name first.
+Create a clock with [`create_clock`](/reference/tools#create_clock). Set `preview` to `true` to see up to three deadlines without saving anything. For a short delay, [subscribe](/subscriptions) to the clock’s name first.
 
 ## One-time alarms
 
@@ -47,7 +47,7 @@ For a check every five minutes for the next hour, pass `when="every 5m"` and `st
 
 An interval follows a steady cadence. Without `start`, `every 10m` first fires ten minutes from creation. With a future `start`, the first callback is **at** that instant. A past start anchors the cadence to the first aligned time still in the future.
 
-To check a build at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the feed is marked `completed`. A clock created with `create_clock` disappears when its last retained event expires.
+To check a build at 09:00, 09:10, and 09:20, use an inclusive end time. Once the final callback fires, the clock is marked `completed`. A clock created with `create_clock` disappears when its last retained event expires.
 
 ```json create_clock
 {
@@ -81,7 +81,7 @@ Croncierge uses [CronSim](https://github.com/cuu508/cronsim) for calendar math. 
 
 ## Change a schedule
 
-Pass the clock’s name to [`update_feed`](/reference/tools#update_feed). Find existing clocks with [`list_feeds`](/reference/tools#list_feeds) and `{"type":"clock"}`.
+Pass the clock’s name to [`update_clock`](/reference/tools#update_clock). Find existing clocks with [`list_clocks`](/reference/tools#list_clocks).
 
 | Goal | Fields to send alongside `name` |
 | --- | --- |
@@ -94,6 +94,6 @@ Snoozing a 09:10 callback until 09:17 on a ten-minute schedule gives you a callb
 
 A completed clock has no remaining deadline to edit. To ask again in ten minutes, create a new clock with a fresh name and `when="in 10m"`.
 
-A [clock declared in Python](/feeds) stays completed even after its events expire. Restarting a server with the same declaration and database cannot rearm it. Delete the feed to let a subsequent declaration schedule it again.
+A [clock declared in Python](/feeds) stays completed even after its events expire. Restarting a server with the same declaration and database cannot rearm it. Delete the clock to let a subsequent declaration schedule it again.
 
-Use [`delete_feed`](/reference/tools#delete_feed) to cancel all future firings and delete that clock’s history. Any event already in transit may still arrive. Copies in other feeds remain.
+Use [`delete_clock`](/reference/tools#delete_clock) to cancel all future firings and delete that clock’s history. Any event already in transit may still arrive.

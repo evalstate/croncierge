@@ -5,8 +5,9 @@ from datetime import UTC, datetime
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
+from support import build_server
 
-from croncierge import Croncierge, Event, get_feed
+from croncierge import Croncierge, Event, public_monitor
 from croncierge.definitions import Definition
 
 NOW = datetime(2026, 12, 25, tzinfo=UTC)
@@ -20,49 +21,38 @@ async def test_public_forms_and_preview_are_offline(tmp_path, monkeypatch):
     server = Croncierge(tmp_path / "feeds.db")
     async with Client(server) as host:
         tools = {tool.name: tool.input_schema for tool in await host.list_tools()}
-        configs = {
-            form.type: form.config_schema for form in await server.list_feed_types()
-        }
-        assert "enum" not in configs["catalog"]["properties"]["source"]
         for family, field, value, default in [
             ("pypi", "package", "New_Package.Name", "5m"),
             ("github", "repository", "PrefectHQ/fastmcp", "20m"),
         ]:
-            tool = f"create_{family}_feed"
+            tool = f"create_{family}_monitor"
             form = tools[tool]
             assert set(form["required"]) == {"name", field}
             assert form["properties"][field]["examples"]
             assert form["properties"]["every"]["default"] == default
-            [entry] = await server.list_catalog(f"{family}/{value}")
             result = await host.call_tool(
                 tool, {"name": "preview", field: value, "preview": True}
             )
             if family == "github":
                 assert result.data.config[field] == "prefecthq/fastmcp"
-            assert entry.source == f"{family}/{result.data.config[field]}"
             assert result.data.config["every"] == default
-        assert not (await host.call_tool("list_feeds", {})).data
+        assert not (await host.call_tool("list_monitors", {})).data
 
 
 async def test_named_instances_and_legacy_aliases(tmp_path):
     server = Croncierge(tmp_path / "feeds.db")
-    await server.create_feed(
+    await server.create_monitor(
         "quick", type="pypi", config={"package": "FastMCP", "every": "10m"}
     )
-    await server.create_feed(
+    await server.create_monitor(
         "slow", type="catalog", config={"source": "fastmcp", "every": "3d"}
     )
-    rows = await server.list_catalog("pypi/fastmcp")
-    assert {row.feed: row.every_seconds for row in rows} == {
-        "quick": 600,
-        "slow": 259200,
-    }
-    assert [row.feed for row in await server.list_catalog("slow")] == ["slow"]
+    assert [each.name for each in await server.list_monitors()] == ["quick", "slow"]
     with pytest.raises(ValueError, match="slow"):
-        await server.update_feed("quick", config={"every": "72h"})
-    assert (await server.get_feed("quick")).config["every"] == "10m"
+        await server.update_monitor("quick", config={"every": "72h"})
+    assert (await server.get_monitor("quick")).config["every"] == "10m"
     with pytest.raises(ValueError, match="quick"):
-        await server.create_feed(
+        await server.create_monitor(
             "copy", type="catalog", config={"source": "pypi/fastmcp", "every": "10m"}
         )
 
@@ -80,31 +70,32 @@ async def test_named_instances_and_legacy_aliases(tmp_path):
 )
 async def test_polling_interval_survives_restart(tmp_path, kind, config, seconds):
     path = tmp_path / "feeds.db"
-    await Croncierge(path).create_feed("watch", type=kind, config=config)
+    await Croncierge(path).create_monitor("watch", type=kind, config=config)
     server = Croncierge(path)
-    [entry] = await server.list_catalog("watch")
-    assert entry.every_seconds == seconds
     broker = server._broker
     producer = broker.producer(broker.store.get("watch"))
     assert producer is not None and getattr(producer, "every", None) == seconds
-    assert producer.source_id == entry.source
 
 
 async def test_edit_interval_preserves_position_and_event_namespace(tmp_path):
     server = Croncierge(tmp_path / "feeds.db")
     store = server._broker.store
-    await server.create_feed("project", type="pypi", config={"package": "Demo...Name"})
+    await server.create_monitor(
+        "project", type="pypi", config={"package": "Demo...Name"}
+    )
     original = store.get("project")
     assert original.config["package"] == "demo-name"
     event = Event(name="project", type="pypi.release", payload={"version": "1.0.0"})
     assert store.record(original, {"1": event}, previous=None, position="one", now=NOW)
-    await server.update_feed("project", config={"package": "DEMO_name", "every": "1m"})
+    await server.update_monitor(
+        "project", config={"package": "DEMO_name", "every": "1m"}
+    )
     edited = store.get("project")
     assert store.position(edited) == "one"
     assert not store.record(original, {}, previous="one", position="stale", now=NOW)
     assert store.record(edited, {"1": event}, previous="one", position="two", now=NOW)
     assert len(store.history("project", now=NOW).events) == 1
-    await server.update_feed("project", config={"package": "other"})
+    await server.update_monitor("project", config={"package": "other"})
     changed = store.get("project")
     assert store.position(changed) is None
     assert store.record(changed, {"1": event}, previous=None, position="new", now=NOW)
@@ -134,7 +125,7 @@ def test_invalid_source_cannot_be_requested_by_alias_or_directly(source):
     family, _, target = source.partition("/")
     field = "package" if family == "pypi" else "repository"
     with pytest.raises(ValueError):
-        get_feed(source)
+        public_monitor(source)
     with pytest.raises(ValueError):
         Definition.create("bad", type=family, config={field: target}, now=NOW)
     with pytest.raises(ValueError):
@@ -153,30 +144,30 @@ def test_invalid_intervals(every):
 
 async def test_disabled_catalog_blocks_saved_and_new_sources(tmp_path):
     path = tmp_path / "feeds.db"
-    await Croncierge(path).create_feed(
+    await Croncierge(path).create_monitor(
         "project", type="pypi", config={"package": "dagster"}
     )
-    server = Croncierge(path, catalog=False)
+    server = build_server(path, off=["web-monitors"])
     async with Client(server) as host:
         tools = {tool.name for tool in await host.list_tools()}
         assert {
-            "create_pypi_feed",
-            "create_github_feed",
-            "create_catalog_feed",
+            "create_pypi_monitor",
+            "create_github_monitor",
+            "create_catalog_monitor",
         }.isdisjoint(tools)
-        assert (await server.get_feed("project")).status == "unavailable"
+        assert (await server.get_monitor("project")).status == "unavailable"
         with pytest.raises(ToolError):
             await host.call_tool(
-                "create_github_feed",
+                "create_github_monitor",
                 {"name": "other", "repository": "a/b"},
             )
 
 
 async def test_exact_source_does_not_return_prefix_matches(tmp_path):
     server = Croncierge(tmp_path / "feeds.db")
-    await server.create_feed("httpx2", type="pypi", config={"package": "httpx2"})
-    [row] = await server.list_catalog("pypi/httpx")
-    assert row.source == "pypi/httpx" and row.feed is None
+    await server.create_monitor("httpx2", type="pypi", config={"package": "httpx2"})
+    with pytest.raises(ValueError, match="is named 'pypi/httpx'"):
+        await server.get_monitor("pypi/httpx")
 
 
 def test_pypi_numeric_releases_and_legacy_cursor_upgrade():

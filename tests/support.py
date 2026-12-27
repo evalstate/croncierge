@@ -10,6 +10,9 @@ import trustme
 import uvicorn
 from fastmcp_events import subscribe_events
 
+from croncierge import Channel, Clock, Clocks, Croncierge, Messages, WebMonitors
+from croncierge._builtin import AMENITIES
+
 # What a server advertises with every built-in amenity on.
 EVENT_NAMES = [
     "clocks",
@@ -17,6 +20,33 @@ EVENT_NAMES = [
     "tasks",
     "web-monitors",
 ]
+
+
+def build_server(
+    database=None,
+    *,
+    items=(),
+    types=(),
+    module=None,
+    sites=None,
+    off=(),
+    also=(),
+    **options,
+):
+    """A server that starts with these channels, clocks and monitors. It has every
+    built-in amenity except those in off, and any others in also."""
+    made = {
+        "messages": lambda: Messages([i for i in items if isinstance(i, Channel)]),
+        "clocks": lambda: Clocks([i for i in items if isinstance(i, Clock)]),
+        "web-monitors": lambda: WebMonitors(
+            [i for i in items if not isinstance(i, (Channel, Clock))],
+            types=types,
+            module=module,
+            sites=sites,
+        ),
+    }
+    amenities = [made.get(n, build)() for n, build in AMENITIES.items() if n not in off]
+    return Croncierge(database, amenities=[*amenities, *also], **options)
 
 
 def skip_ahead(monkeypatch, delay):

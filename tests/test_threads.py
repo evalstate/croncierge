@@ -8,12 +8,13 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, list_events, poll_events_mcp
 from mcp.shared.exceptions import MCPError
+from support import build_server
 from test_postgres import dsn  # noqa: F401
 
 from croncierge import (
+    Channel,
     Clocks,
     Croncierge,
-    Feed,
     PostgresStore,
     SQLiteStore,
     Tasks,
@@ -26,7 +27,9 @@ NOW = datetime(2026, 12, 22, 16, 2, tzinfo=UTC)
 
 @pytest.fixture
 async def client(tmp_path):
-    server = Croncierge(tmp_path / "broker.db", catalog=False, scheduler="local")
+    server = build_server(
+        tmp_path / "broker.db", off=["web-monitors"], scheduler="local"
+    )
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         yield client
 
@@ -71,7 +74,7 @@ async def test_first_post_creates_a_channel_that_keeps_messages_for_a_month(clie
     again = await call(client, "post", channel="builds", message="Green", from_="ci")
     assert first["channel_created"] is True
     assert "channel_created" not in again
-    channel = await call(client, "get_feed", name="builds")
+    channel = await call(client, "update_channel", name="builds", paused=False)
     assert (channel["type"], channel["retention"]) == ("channel", "30d")
 
 
@@ -231,7 +234,7 @@ async def test_read_channel_covers_only_channels(client):
     await call(client, "create_clock", name="digest", when="in 1h")
     empty = await call(client, "read_channel", channel="builds")
     assert empty["threads"] == []
-    with pytest.raises(ToolError, match="list_events"):
+    with pytest.raises(ToolError, match="No channel is named"):
         await call(client, "read_channel", channel="digest")
     with pytest.raises(ToolError, match="cursor"):
         await call(client, "read_channel", channel="builds", since="elsewhere:1")
@@ -241,7 +244,9 @@ async def test_replies_stay_readable_after_their_message_is_deleted(client):
     first = await call(client, "post", channel="builds", message="First", from_="a")
     thread = first["event_id"]
     await call(client, "reply", message_id=thread, message="One", from_="b")
-    await call(client, "delete_event", feed="builds", event_id=thread)
+    await call(
+        client, "delete_event", amenity="messages", name="builds", event_id=thread
+    )
     [left] = (await call(client, "read_channel", channel="builds"))["threads"]
     assert (left["thread"], left["message"], left["reply_count"]) == (thread, None, 1)
 
@@ -346,7 +351,7 @@ async def test_reply_explains_why_an_event_has_no_thread(client):
     original = await call(client, "post", channel="builds", message="Hi", from_="ci")
     with pytest.raises(ToolError, match="not found"):
         await call(client, "reply", message_id="missing", message="Re", from_="bob")
-    await call(client, "update_feed", name="builds", paused=True)
+    await call(client, "update_channel", name="builds", paused=True)
     with pytest.raises(ToolError, match="paused"):
         await call(
             client, "reply", message_id=original["event_id"], message="Re", from_="bob"
@@ -375,7 +380,7 @@ def store(request, tmp_path, monkeypatch):
 
 
 def open_board(store):
-    server = Croncierge(store=store, catalog=False, scheduler="local")
+    server = build_server(store=store, off=["web-monitors"], scheduler="local")
     board = server._broker.board
     assert board is not None
     return board
@@ -484,18 +489,16 @@ def test_messages_saved_without_the_board_can_be_answered(store):
 
 
 async def test_turning_messages_off_removes_its_subscription(tmp_path):
-    channel = Feed("builds")
-    server = Croncierge(
-        tmp_path / "broker.db",
-        feeds=[channel],
-        scheduler="local",
-        amenities=[Clocks(), Tasks()],
-    )
+    channel = Channel("builds")
+    path = tmp_path / "broker.db"
+    build_server(path, items=[channel])
+    server = Croncierge(path, scheduler="local", amenities=[Clocks(), Tasks()])
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         tools = {tool.name for tool in await client.list_tools()}
         assert not tools & {"post", "reply", "read_board"}
         assert "read_board" not in (server.instructions or "")
         assert "messages" not in {event.name for event in await list_events(client)}
+        channel = await server.get_channel("builds")
         event = await channel.publish("Green")
         assert (await channel.list_events()).events == [event]
         with pytest.raises(ValueError, match="messages amenity"):
@@ -563,7 +566,9 @@ async def test_the_sender_can_edit_a_message(client):
     assert [t["message"]["message"] for t in page["threads"]] == ["Later", "The plan"]
     assert "edited_at" not in page["threads"][0]["message"]
     assert await heard(opened) == {}
-    await call(client, "delete_event", feed="a", event_id=sent["event_id"])
+    await call(
+        client, "delete_event", amenity="messages", name="a", event_id=sent["event_id"]
+    )
     with pytest.raises(ToolError, match="not found"):
         await call(client, "edit_message", **edit, from_="ann")
 

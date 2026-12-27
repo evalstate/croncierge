@@ -1,4 +1,4 @@
-"""Bind a feed's own model to the operator's Dagster AI settings."""
+"""Bind a monitor's own model to the operator's Dagster AI settings."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pydantic import BaseModel, create_model
 
 Config = TypeVar("Config", bound=BaseModel)
 
-# The CLI passes these to embedded workers. Name any other key with --feed-env.
+# The CLI passes these to embedded workers. Name any other key with --monitor-env.
 PROVIDER_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TYPESAFE_API_KEY")
 
 

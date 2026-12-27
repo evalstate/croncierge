@@ -92,7 +92,7 @@ class Worker:
         repeating = kind == "ping"
         name = self.names[kind]
         if name in self.completed:
-            await self.client.call_tool("delete_feed", {"name": name})
+            await self.client.call_tool("delete_clock", {"name": name})
             self.completed.remove(name)
         config = {
             "when": f"every {self.ping_seconds}s" if repeating else f"in {seconds}s",
@@ -110,7 +110,7 @@ class Worker:
         if item.name != name or item.config != ClockConfig.model_validate(config):
             raise RuntimeError("The scheduler returned an unexpected receipt.")
         if item.next_at is None or item.next_at <= datetime.now(UTC):
-            await self.client.call_tool("delete_feed", {"name": name})
+            await self.client.call_tool("delete_clock", {"name": name})
             raise RuntimeError(
                 "The deadline passed before caller exit. Try a longer delay."
             )
@@ -124,14 +124,14 @@ class Worker:
             raise Conflict("This schedule is no longer active.")
         params: dict = {"name": item.name}
         if action == "cancel":
-            result = await self.client.call_tool("delete_feed", params)
+            result = await self.client.call_tool("delete_clock", params)
             if not result.data:
                 raise Conflict("The server already claimed or removed this schedule.")
             del self.active[kind]
             self.report(
                 "cancelled",
                 kind=kind,
-                tool="delete_feed",
+                tool="delete_clock",
                 request=params,
                 schedule_id=schedule_id,
                 result=result.data,
@@ -145,28 +145,28 @@ class Worker:
             params["paused"] = action == "pause"
         else:
             raise ValueError("Unknown schedule action.")
-        receipt = await self._call("update_feed", params)
+        receipt = await self._call("update_clock", params)
         self.active[kind] = Clock.model_validate(receipt)
         self.report(
             "updated",
             kind=kind,
             action=action,
-            tool="update_feed",
+            tool="update_clock",
             request=params,
             receipt=receipt,
         )
 
     async def inspect(self):
-        """Fetch only the feeds this viewer created."""
+        """Fetch only the clocks this viewer created."""
         schedules = [
-            await self._call("get_feed", {"name": clock.name})
+            await self._call("get_clock", {"name": clock.name})
             for clock in self.active.values()
         ]
         snapshot = {
             "request": {"names": list(self.names.values())},
             "schedules": schedules,
         }
-        self.report("inspected", tool="get_feed", **snapshot)
+        self.report("inspected", tool="get_clock", **snapshot)
         return snapshot
 
     async def _deliver(self, event, received: datetime):
@@ -209,13 +209,13 @@ class Worker:
         # The next deadline comes from the server, never a browser countdown.
         if kind == "ping":
             params = {"name": item.name}
-            detail = await self._call("get_feed", params)
+            detail = await self._call("get_clock", params)
             if detail["status"] == "completed":
                 del self.active[kind]
                 self.completed.add(item.name)
             else:
                 self.active[kind] = Clock.model_validate(detail)
-            self.report("next", tool="get_feed", request=params, receipt=detail)
+            self.report("next", tool="get_clock", request=params, receipt=detail)
         else:
             del self.active[kind]
             self.completed.add(item.name)
@@ -240,9 +240,11 @@ class Worker:
             for name in names:
                 try:
                     async with asyncio.timeout(3):
-                        await self.client.call_tool("delete_feed", {"name": name})
+                        await self.client.call_tool("delete_clock", {"name": name})
                 except Exception:
-                    logger.exception("Could not remove demo feed %s on shutdown.", name)
+                    logger.exception(
+                        "Could not remove demo clock %s on shutdown.", name
+                    )
             self.active.clear()
             self.completed.clear()
 

@@ -9,7 +9,7 @@ from uuid import uuid4
 import dagster as dg
 
 from croncierge import _components
-from croncierge.dagster import FeedLibrary
+from croncierge.dagster import MonitorLibrary
 
 
 def test_versioned_feed_library(tmp_path, monkeypatch):
@@ -30,7 +30,7 @@ def test_versioned_feed_library(tmp_path, monkeypatch):
         [{"name": "releases", "id": uuid4().hex, "revision": 0, "every": 600.0}]
     )
     monkeypatch.setattr(_components, "snapshot", lambda: manifest)
-    key = FeedLibrary().defs_state_config.key
+    key = MonitorLibrary().defs_state_config.key
 
     def assert_empty(defs):
         assert [j.name for j in defs.jobs] == ["croncierge_refresh"]

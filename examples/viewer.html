@@ -60,7 +60,7 @@
             <button id="inspect" disabled>
               View schedules <span class="chevron" aria-hidden="true"></span>
             </button>
-            <button id="addFeed" hidden disabled>Add feed <span aria-hidden="true">+</span></button>
+            <button id="addMonitor" hidden disabled>Add monitor <span aria-hidden="true">+</span></button>
           </div>
           <div id="watches"></div>
           <p id="notice" role="alert"></p>
@@ -82,21 +82,21 @@
         </section>
       </article>
 
-      <dialog id="feedDialog" aria-labelledby="feedTitle">
+      <dialog id="monitorDialog" aria-labelledby="monitorTitle">
         <div class="line">
-          <h2 id="feedTitle">Add feed</h2>
-          <button id="closeFeed" aria-label="Close feed form">×</button>
+          <h2 id="monitorTitle">Add monitor</h2>
+          <button id="closeMonitor" aria-label="Close monitor form">×</button>
         </div>
-        <form id="feedForm">
-          <label>Feed type<select id="feedType"></select></label>
-          <label>Feed name<input id="feedName" placeholder="my-watch" required maxlength="96" autocomplete="off" /></label>
-          <div id="feedTargets"></div>
+        <form id="monitorForm">
+          <label>Monitor type<select id="monitorType"></select></label>
+          <label>Monitor name<input id="monitorName" placeholder="my-watch" required maxlength="96" autocomplete="off" /></label>
+          <div id="monitorTargets"></div>
           <p id="targetHint"></p>
-          <label>Check every<input id="feedEvery" aria-describedby="intervalHint" /></label>
+          <label>Check every<input id="monitorEvery" aria-describedby="intervalHint" /></label>
           <p id="intervalHint"></p>
-          <p id="feedScope"></p>
-          <p id="feedError" role="alert"></p>
-          <button class="primary" type="submit">Create feed</button>
+          <p id="monitorScope"></p>
+          <p id="monitorError" role="alert"></p>
+          <button class="primary" type="submit">Create monitor</button>
         </form>
       </dialog>
 
@@ -111,7 +111,7 @@
           <dd id="scheduler"></dd>
           <dt>Inbox</dt>
           <dd id="inbox"></dd>
-          <dt>Feeds</dt>
+          <dt>Monitors</dt>
           <dd id="topic"></dd>
         </dl>
         <button id="refresh">Refresh</button>

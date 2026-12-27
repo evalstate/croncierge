@@ -1,4 +1,4 @@
-"""Feed settings, producer checkpoints and one ordered event log for SQLite and PostgreSQL."""
+"""Saved settings, producer checkpoints and one ordered event log for SQLite and PostgreSQL."""
 
 from __future__ import annotations
 
@@ -20,9 +20,9 @@ from pydantic import TypeAdapter
 
 from .definitions import ClockConfig, Definition
 from .events import CLOCK_FIRED, ClockFired, Event, Published
-from .feeds import _FORWARDED, FeedCheck, NamedEvent
 from .messages import MESSAGE_EVENT
 from .models import Context, Schedule, Topic
+from .monitors import _FORWARDED, Check, NamedEvent
 from .storage import (
     History,
     StoredEvent,
@@ -44,17 +44,22 @@ def _parse(name: str, identity: str, body: str) -> Definition:
     try:
         feed = Definition.model_validate_json(body)
     except ValueError:
-        raise ValueError(f"Cannot read stored feed {name}.") from None
+        raise ValueError(f"Cannot read what is saved as {name}.") from None
     if feed.name != name or feed.id != identity:
-        raise ValueError(f"Stored feed identity does not match {name}.")
+        raise ValueError(f"The saved identity does not match {name}.")
     return feed
 
 
 def _refusal(feed: Definition) -> str:
-    """Tell a sender why the feed refused a message and what to do next."""
+    """Tell a sender why a message was refused and what to do next."""
     if feed.completed_at:
-        return f"Feed {feed.name!r} has completed and no longer accepts messages."
-    return f"Feed {feed.name!r} is paused. Resume it with update_feed and paused=false."
+        return f"{feed.name!r} has completed and no longer accepts messages."
+    if feed.type == "channel":
+        return (
+            f"The channel {feed.name!r} is paused. "
+            "Resume it with update_channel and paused=false."
+        )
+    return f"{feed.name!r} is paused."
 
 
 def _wrong_type(feed: Definition) -> str:
@@ -89,7 +94,7 @@ def _choose(name: str, feeds: list[Definition]) -> Definition:
     if len(feeds) > 1:
         kinds = ", ".join(sorted(f.type for f in feeds))
         raise ValueError(
-            f"Several feeds are named {name!r}. Pass type to choose one: {kinds}."
+            f"Several things are named {name!r}: {kinds}. Name the amenity too."
         )
     return feeds[0]
 
@@ -118,17 +123,15 @@ def _lookup(
         ).fetchone()
         if alias:
             raise ValueError(
-                f"Source {name!r} is configured as {alias[0]!r}. Use that feed name."
+                f"Source {name!r} is configured as {alias[0]!r}. Use that name."
             )
-        raise ValueError(
-            f"Feed {name!r} not found. Call list_feeds for existing names."
-        )
+        raise ValueError(f"Nothing is named {name!r}.")
     if expected_id is None:
         return _choose(name, feeds)
     for feed in feeds:
         if feed.id == expected_id:
             return feed
-    raise ValueError(f"Feed {name!r} has been replaced. Get the new feed first.")
+    raise ValueError(f"{name!r} has been replaced. Get the new one first.")
 
 
 def _key(db: Transaction, feed: Definition) -> str:
@@ -168,8 +171,8 @@ def _save(
         ).fetchone()
         if existing and (new or existing[1] != feed.id):
             raise ValueError(
-                f"Catalog source {catalog.partition(':')[0]!r} already has a feed named "
-                f"{existing[0]!r}. Call get_feed for its subscription."
+                f"A monitor already watches {catalog.partition(':')[0]!r}. It is named "
+                f"{existing[0]!r}. Call get_monitor for its subscription."
             )
     if new:
         group = group or _group(feed.type)
@@ -181,9 +184,7 @@ def _save(
             "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
             (*fields, key, feed.name, group),
         ).rowcount:
-            raise ValueError(
-                f"Feed {feed.name!r} already exists. Call get_feed or choose a different name."
-            )
+            raise ValueError(f"{feed.name!r} already exists. Choose a different name.")
     else:
         db.execute(
             "UPDATE feeds SET id=?,body=?,state=?,deadline=?,ttl=?,catalog=? WHERE id=?",
@@ -272,7 +273,7 @@ def _page(
     if after is not None:
         identity, _, value = after.rpartition(":")
         if identity != feed.id or not _valid_number(value):
-            raise ValueError("Use a history cursor returned for this feed.")
+            raise ValueError("Use a cursor that list_events returned for this name.")
         start = int(value)
     rows = db.execute(
         f"""SELECT seq,body FROM entries WHERE feed=? AND seq>?
@@ -411,9 +412,7 @@ class SQLStore(ABC):
                         feed.type == "installed"
                         and previous.checkpoint_config != feed.checkpoint_config
                     ):
-                        raise ValueError(
-                            f"Feed {feed.name} conflicts with a saved feed."
-                        )
+                        raise ValueError(f"{feed.name} conflicts with something saved.")
                     # Preserve current settings, progress, deadlines and any pause
                     # across restarts.
                     config = (
@@ -481,12 +480,10 @@ class SQLStore(ABC):
             updated.id,
             updated.type,
         ):
-            raise ValueError("Feed identity and type are fixed.")
+            raise ValueError("Identity and type are fixed.")
         with self._transaction(write=True) as db:
             if _lookup(db, previous.name, previous.id) != previous:
-                raise ValueError(
-                    "This feed changed concurrently. Read it again and retry."
-                )
+                raise ValueError("This changed concurrently. Read it again and retry.")
             _save(db, updated)
             if previous.checkpoint_config != updated.checkpoint_config:
                 db.execute("UPDATE feeds SET position=NULL WHERE id=?", (updated.id,))
@@ -693,7 +690,7 @@ class SQLStore(ABC):
             ).fetchone()
         return max(row[0] + every, row[1]) if row and row[0] else 0.0
 
-    def poll_status(self, feed: Definition) -> FeedCheck | None:
+    def poll_status(self, feed: Definition) -> Check | None:
         with self._transaction() as db:
             row = db.execute(
                 """SELECT checked,success,body,reason FROM feed_polls JOIN feeds USING(id)
@@ -709,7 +706,7 @@ class SQLStore(ABC):
         ):
             return None
         ok = row[0] == row[1]
-        return FeedCheck(
+        return Check(
             status="ok" if ok else "retrying",
             error=None if ok else row[3],
             last_success_at=datetime.fromtimestamp(row[1], UTC) if row[1] else None,
@@ -787,7 +784,7 @@ class SQLStore(ABC):
                     limit = max(limit, sent + 1)
             for key, data in items.items():
                 if data.name != definition.name or not key:
-                    raise ValueError("An upstream feed can only emit its own events.")
+                    raise ValueError("A monitor can only emit its own events.")
                 digest = sha256(f"{namespace}\0{key}".encode()).hexdigest()
                 event = StoredEvent(
                     event_id=f"{definition.id}:{digest}", timestamp=now, data=data

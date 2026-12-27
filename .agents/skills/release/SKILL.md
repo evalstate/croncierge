@@ -48,7 +48,7 @@ the direct link to that item with one line on what approving it does.
    ```
 
    A manual run is a rehearsal. It builds both distributions and tests the installed CLI,
-   stdio server and offline feeds, and never uploads. Check that the pinned FastMCP version
+   stdio server and offline monitors, and never uploads. Check that the pinned FastMCP version
    is the one you mean to ship.
 
    Open the README's links and the docs site signed out. A failure stops the release.

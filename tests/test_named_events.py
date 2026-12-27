@@ -15,10 +15,10 @@ from fastmcp_events import (
 from mcp.shared.exceptions import MCPError
 from pydantic import BaseModel
 
-from croncierge import NamedEvent, WebMonitors, get_feed
+from croncierge import NamedEvent, WebMonitors, public_monitor
 from croncierge.definitions import Definition
 from croncierge.events import AmenityEvents, event_schema, producer_event
-from croncierge.feeds import Batch, FeedUpdate, feed
+from croncierge.monitors import Batch, SourceUpdate, monitor
 from croncierge.releases import Release
 
 NOW = datetime(2026, 12, 22, tzinfo=UTC)
@@ -166,7 +166,7 @@ def test_payload_discovery_uses_definition_event_type(
     definition = Definition.create(
         "updates", type=definition_type, config=config, now=NOW
     )
-    source = get_feed(config["source"]) if definition_type == "catalog" else None
+    source = public_monitor(config["source"]) if definition_type == "catalog" else None
     schemas = event_schema(definition, source)
     assert set(schemas) == {payload_type}
     assert schemas[payload_type]["type"] == "object"
@@ -183,7 +183,7 @@ class CustomPayload(BaseModel):
 
 
 def build_custom(settings: CustomSettings):
-    @feed(
+    @monitor(
         "example-producer",
         every=settings.interval,
         events={"example.changed": CustomPayload},
@@ -241,8 +241,8 @@ async def test_event_discovery_describes_subscription_argument_bounds(connection
         (
             "pypi/pydantic",
             "pydantic",
-            FeedUpdate(
-                feed="pypi/pydantic",
+            SourceUpdate(
+                source="pypi/pydantic",
                 kind="major",
                 title="pydantic 1.0.0",
                 url="https://pypi.org/project/pydantic/1.0.0/",
@@ -258,7 +258,7 @@ def test_catalog_release_producers_normalize_to_same_typed_payload(
     definition = Definition.create(
         "releases", type="catalog", config={"source": catalog_source}, now=NOW
     )
-    source = get_feed(catalog_source)
+    source = public_monitor(catalog_source)
     event = producer_event(definition, source, item)
     assert event.name == "releases"
     assert event.type == "pypi.release"
@@ -275,8 +275,8 @@ def test_catalog_producer_rejects_payload_from_a_different_model():
     definition = Definition.create(
         "releases", type="catalog", config={"source": "fastmcp"}, now=NOW
     )
-    source = get_feed("fastmcp")
-    with pytest.raises(ValueError, match="Invalid event in feed"):
+    source = public_monitor("fastmcp")
+    with pytest.raises(ValueError, match="Invalid event in monitor"):
         producer_event(definition, source, CustomPayload(count=1, label="x"))
 
 
@@ -285,7 +285,7 @@ class Issue(BaseModel):
 
 
 def build_repository(settings: CustomSettings):
-    @feed(
+    @monitor(
         "repository-producer",
         every=settings.interval,
         events={"github.release": Release, "github.issue": Issue},
@@ -367,7 +367,7 @@ async def test_poll_and_push_filter_named_types_from_the_same_producer(connectio
 async def test_same_payload_model_can_be_explicitly_named_twice():
     payload = Issue(number=42)
 
-    @feed(
+    @monitor(
         "issues-producer",
         every=5,
         events={"issue.opened": Issue, "issue.closed": Issue},
@@ -399,7 +399,7 @@ async def test_same_payload_model_can_be_explicitly_named_twice():
     ids=["wrong-payload", "undeclared-name", "ambiguous-bare-payload"],
 )
 async def test_bad_item_prevents_read_returning_any_of_its_batch(invalid):
-    @feed(
+    @monitor(
         "issues-producer",
         every=5,
         events={"issue.opened": Issue, "issue.closed": Issue},

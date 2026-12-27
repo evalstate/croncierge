@@ -473,7 +473,7 @@ def _build(tasks: Amenity, default: int | None) -> None:
                 *tx.recent(TaskRecord, limit=50, finished=True, **fields).records,
             ]
             shown = Shown(
-                boards=tx.feeds(),
+                boards=tx.names(),
                 tasks=[
                     view(tx, each)
                     for each in found
@@ -498,6 +498,14 @@ def _build(tasks: Amenity, default: int | None) -> None:
     def lease_ended(tx: Transaction, task_id: str) -> None:
         if task := tx.get(TaskRecord, task_id):
             offer(tx, task, "lease_ended")
+
+    @tasks.tool(annotations={"destructiveHint": True, "idempotentHint": True})
+    def delete_board(
+        board: Annotated[str, Field(description="Its name, as list_tasks shows it.")],
+    ) -> bool:
+        """Delete a board with all of its tasks. False if there is none with this name.
+        Tasks elsewhere that waited for one of these are blocked until someone decides."""
+        return tasks.delete(board)
 
     @tasks.on_delete
     def board_deleted(tx: Transaction, board: str) -> None:

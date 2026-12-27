@@ -14,7 +14,7 @@ Each callback has the name of its [subscription](/subscriptions#choose-a-filter)
 | `data.type` | What happened, matched by the `types` filter. |
 | `data.payload` | Object described by the producer’s schema. |
 
-Call [`get_feed`](/reference/tools#get_feed) and look up `events[data.type]` to find the JSON schema for the payload. Discovery describes current producers. Save schemas alongside your records if they must remain available after a source is deleted.
+Call [`get_monitor`](/reference/tools#get_monitor) or [`get_clock`](/reference/tools#get_clock) and look up `events[data.type]` to find the JSON schema for the payload. Discovery describes current producers. Save schemas alongside your records if they must remain available after a source is deleted.
 
 ## Clock firing
 
@@ -75,7 +75,7 @@ The [task board](/tasks) sends four event types. All of them have the `task_id`,
 
 ## GitHub release
 
-The [GitHub releases feed](/catalog/github) observed [uv 0.14.0](https://github.com/astral-sh/uv/releases/tag/0.14.0) at 23:01 UTC. GitHub’s `occurred_at` was just over a minute earlier. If you name the feed `uv`, `data.name` becomes `uv` and `payload.feed` still identifies the upstream source.
+The [GitHub releases monitor](/catalog/github) observed [uv 0.14.0](https://github.com/astral-sh/uv/releases/tag/0.14.0) at 23:01 UTC. GitHub’s `occurred_at` was just over a minute earlier. If you name the monitor `uv`, `data.name` becomes `uv` and `payload.source` still identifies the upstream source.
 
 ```json github.release
 {
@@ -86,7 +86,7 @@ The [GitHub releases feed](/catalog/github) observed [uv 0.14.0](https://github.
     "name": "github/astral-sh/uv",
     "type": "github.release",
     "payload": {
-      "feed": "github/astral-sh/uv",
+      "source": "github/astral-sh/uv",
       "kind": "release",
       "title": "astral-sh/uv 0.14.0",
       "url": "https://github.com/astral-sh/uv/releases/tag/0.14.0",

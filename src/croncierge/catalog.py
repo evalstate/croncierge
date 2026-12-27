@@ -1,4 +1,4 @@
-"""Operator-selected feeds. Listing the catalog never contacts an upstream."""
+"""Public sources a monitor can watch. Listing them never contacts an upstream."""
 
 import asyncio
 import re
@@ -9,10 +9,10 @@ from packaging.utils import canonicalize_name
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter
 
 from . import _snapshots
-from ._http import PublicFeed, snapshot
+from ._http import PublicMonitor, snapshot
 from ._http import client as _client
-from .feeds import Batch, Feed, FeedUpdate, MCPFeed, NamedEvent
 from .models import Topic
+from .monitors import Batch, MCPMonitor, Monitor, NamedEvent, SourceUpdate
 from .npm import NpmRelease, NpmReleases, package_name
 from .releases import (
     FastMCPReleases,
@@ -103,8 +103,8 @@ _GITHUB = TypeAdapter(Repository)
 _EVERY = TypeAdapter(Interval)
 
 
-class FeedInfo(BaseModel):
-    """An available source and the subscription for its default feed name."""
+class SourceInfo(BaseModel):
+    """An available source and the subscription for its default name."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -118,7 +118,7 @@ class FeedInfo(BaseModel):
 
 @dataclass(frozen=True)
 class Source:
-    """Upstream identity is independent of the local feed name and cadence."""
+    """Upstream identity is independent of the local name and cadence."""
 
     id: str
     description: str
@@ -132,7 +132,7 @@ class Source:
 
     def producer(
         self, *, name: str | None = None, seconds: float | None = None
-    ) -> Feed:
+    ) -> Monitor:
         every = self.default_seconds if seconds is None else seconds
         if self.id == "fastmcp":
             return replace(fastmcp_releases, every=every)
@@ -140,8 +140,8 @@ class Source:
             return NpmReleases(
                 name or self.id, every=every, model=NpmRelease, package=self.id[4:]
             )
-        return _CatalogFeed(
-            name or self.id, every=every, model=FeedUpdate, target=self.id
+        return _CatalogMonitor(
+            name or self.id, every=every, model=SourceUpdate, target=self.id
         )
 
 
@@ -193,11 +193,11 @@ def resolve_source(name: str) -> Source:
             ("earthquake",),
         )
     raise ValueError(
-        "Unknown feed. Use pypi/<package>, npm/<package>, github/<owner>/<repo> or an ID from 'croncierge feeds'."
+        "Unknown source. Use pypi/<package>, npm/<package>, github/<owner>/<repo> or an ID from 'croncierge sources'."
     )
 
 
-def available_feeds() -> tuple[FeedInfo, ...]:
+def public_sources() -> tuple[SourceInfo, ...]:
     """List fixed sources and examples. Any valid public project can be configured."""
     names = (
         "fastmcp",
@@ -208,7 +208,7 @@ def available_feeds() -> tuple[FeedInfo, ...]:
         "earthquakes/4.5",
     )
     return tuple(
-        FeedInfo(
+        SourceInfo(
             id=source.id,
             description=source.description,
             every_seconds=source.default_seconds,
@@ -220,12 +220,12 @@ def available_feeds() -> tuple[FeedInfo, ...]:
     )
 
 
-def get_feed(name: str, *, every: str | None = None) -> Feed:
-    """Build a public source for Python or --feed. No I/O until the first read."""
+def public_monitor(name: str, *, every: str | None = None) -> Monitor:
+    """Build a public source for Python or --monitor. No I/O until the first read."""
     source = resolve_source(name)
     if source.id.startswith("npm/@"):
         raise ValueError(
-            "Use create_npm_feed with a local name for a scoped npm package."
+            "Use create_npm_monitor with a local name for a scoped npm package."
         )
     if len(source.id) > 96:
         raise ValueError(
@@ -238,7 +238,7 @@ def get_feed(name: str, *, every: str | None = None) -> Feed:
 
 
 @dataclass(frozen=True)
-class _CatalogFeed(PublicFeed):
+class _CatalogMonitor(PublicMonitor):
     target: str = field(kw_only=True)
 
     @property
@@ -255,12 +255,12 @@ class _CatalogFeed(PublicFeed):
             "status": "status.incident",
             "earthquakes": "usgs.earthquake",
         }
-        return {kinds[family]: FeedUpdate}
+        return {kinds[family]: SourceUpdate}
 
     def named_event(self, item: BaseModel | NamedEvent) -> NamedEvent:
-        if self.target.startswith("pypi/") and isinstance(item, FeedUpdate):
-            if item.feed != self.target:
-                raise ValueError(f"Invalid source for feed {self.name}.")
+        if self.target.startswith("pypi/") and isinstance(item, SourceUpdate):
+            if item.source != self.target:
+                raise ValueError(f"Invalid source for monitor {self.name}.")
             item = PackageRelease.model_validate(
                 {
                     **item.details,
@@ -281,8 +281,8 @@ class _CatalogFeed(PublicFeed):
                 return Batch(
                     batch.cursor,
                     {
-                        key: FeedUpdate(
-                            feed=self.target,
+                        key: SourceUpdate(
+                            source=self.target,
                             kind=release.kind,
                             title=f"{source} {release.version}",
                             occurred_at=release.published_at,
@@ -328,12 +328,12 @@ class _CatalogFeed(PublicFeed):
         )
 
 
-def catalog_id(source: Feed | MCPFeed) -> str | None:
+def catalog_id(source: Monitor | MCPMonitor) -> str | None:
     """Identify built-ins by implementation, never by a user-provided name alone."""
     if isinstance(source, FastMCPReleases):
         return "fastmcp"
     if isinstance(source, NpmReleases):
         return f"npm/{source.package}"
-    if isinstance(source, _CatalogFeed):
+    if isinstance(source, _CatalogMonitor):
         return source.target
     return None

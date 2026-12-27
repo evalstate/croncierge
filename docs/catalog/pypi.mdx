@@ -6,25 +6,25 @@ description: "Find out when a new version of a Python package is ready to instal
 ## Subscribe to a package
 
 <Prompt description="FastMCP on PyPI">
-Subscribe to Croncierge’s PyPI feed for FastMCP. Send me the version number and a link for each new release.
+Subscribe to Croncierge’s PyPI monitor for FastMCP. Send me the version number and a link for each new release.
 </Prompt>
 
 Send this to an agent [connected to Croncierge](/quickstart#connect-your-own-agent). For another Python package, use the name you’d give to `pip install`.
 
 Croncierge checks PyPI every five minutes by default. The first check records existing versions quietly. After that, each new stable version, including a patch, produces one notification even if the project uploads several files.
 
-You can [check the feed](/catalog#check-a-feed) before the next release. Ask your agent when Croncierge last checked FastMCP on PyPI successfully.
+You can [check the monitor](/catalog#check-a-monitor) before the next release. Ask your agent when Croncierge last checked FastMCP on PyPI successfully.
 
 ## Release details
 
-For example, [FastMCP 4.2.0](https://pypi.org/project/fastmcp/4.2.0/) appeared on PyPI about two minutes after the [GitHub release](/catalog/github#release-details). A new feed won’t send that past release.
+For example, [FastMCP 4.2.0](https://pypi.org/project/fastmcp/4.2.0/) appeared on PyPI about two minutes after the [GitHub release](/catalog/github#release-details). A new monitor won’t send that past release.
 
 You can combine a check interval with a filter. For example, “Have Croncierge check FastMCP on PyPI every ten minutes. Subscribe to major and minor releases only.”
 
 <Accordion title="MCP request and subscription">
-  This [`create_pypi_feed`](/reference/tools#create_pypi_feed) example checks FastMCP every ten minutes. Use the public PyPI package name in `package`.
+  This [`create_pypi_monitor`](/reference/tools#create_pypi_monitor) example checks FastMCP every ten minutes. Use the public PyPI package name in `package`.
 
-  ```json create_pypi_feed
+  ```json create_pypi_monitor
   {
     "name": "fastmcp-releases",
     "package": "fastmcp",
@@ -32,7 +32,7 @@ You can combine a check interval with a filter. For example, “Have Croncierge 
   }
   ```
 
-  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this feed, use its name and skip creation.
+  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this monitor, use its name and skip creation.
 
   ```json web-monitors
   {"monitors": ["fastmcp-releases"]}

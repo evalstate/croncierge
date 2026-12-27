@@ -10,6 +10,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 from mcp.shared.exceptions import MCPError
 from mcp_types import Implementation
+from support import build_server
 
 from croncierge import Amenity, Croncierge
 from croncierge.activity import _kind
@@ -26,7 +27,9 @@ def connect(server, name):
 
 @pytest.fixture
 async def server(tmp_path):
-    return Croncierge(tmp_path / "activity.db", catalog=False, scheduler="local")
+    return build_server(
+        tmp_path / "activity.db", off=["web-monitors"], scheduler="local"
+    )
 
 
 async def show(client, **arguments):
@@ -118,8 +121,8 @@ async def test_it_pages_through_every_feed(server):
         assert older["older"] is None
         newest = latest["events"][0]["position"]
         assert summaries(await show(client, after=newest)) == []
-        assert summaries(await show(client, feed="feed-1")) == ["step 3", "step 1"]
-        assert [feed["name"] for feed in latest["feeds"]] == ["feed-0", "feed-1"]
+        assert summaries(await show(client, name="feed-1")) == ["step 3", "step 1"]
+        assert [feed["name"] for feed in latest["names"]] == ["feed-0", "feed-1"]
 
 
 async def test_each_feed_names_the_amenity_it_belongs_to(tmp_path):
@@ -130,10 +133,10 @@ async def test_each_feed_names_the_amenity_it_belongs_to(tmp_path):
         for name, arguments in {
             "create_clock": {"name": "standup", "when": "every 1h"},
             "create_task": {"board": "tests", "title": "Time it", "from": "ci"},
-            "create_pypi_feed": {"name": "releases", "package": "httpx"},
+            "create_pypi_monitor": {"name": "releases", "package": "httpx"},
         }.items():
             await client.call_tool(name, arguments)
-        feeds = (await show(client))["feeds"]
+        feeds = (await show(client))["names"]
         assert {f["kind"] for f in feeds} == {"channel", "clock", "tasks", "pypi"}
         groups = {f["name"]: f["group"] for f in feeds}
         assert groups == {
@@ -145,11 +148,11 @@ async def test_each_feed_names_the_amenity_it_belongs_to(tmp_path):
 
         async def feeds(**arguments):
             shown = await show(client, **arguments)
-            return {event["feed"] for event in shown["events"]}
+            return {event["name"] for event in shown["events"]}
 
         assert await feeds(amenity="messages") == {"builds"}
         assert await feeds(amenity="tasks") == {"tests"}
-        assert await feeds(amenity="tasks", feed="builds") == set()
+        assert await feeds(amenity="tasks", name="builds") == set()
         assert await feeds(amenity="reservations") == set()
 
 
@@ -160,14 +163,14 @@ async def test_feeds_that_share_a_name_stay_apart(server):
         await client.call_tool("create_task", task)
 
         async def seen(**arguments):
-            events = (await show(client, feed="builds", **arguments))["events"]
+            events = (await show(client, name="builds", **arguments))["events"]
             return [(event["group"], event["summary"]) for event in events]
 
         message, work = ("messages", "main is red"), ("tasks", "Fix main: created")
         assert await seen() == [work, message]
         assert await seen(amenity="messages") == [message]
         assert await seen(amenity="tasks") == [work]
-        feeds = (await show(client))["feeds"]
+        feeds = (await show(client))["names"]
         assert {(feed["group"], feed["name"]) for feed in feeds} == {
             ("messages", "builds"),
             ("tasks", "builds"),

@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 from fastmcp import Client
+from support import build_server
 
-from croncierge import Feed, FeedError, SQLiteStore, cli, create_server
+from croncierge import Monitor, MonitorError, SQLiteStore, cli, create_server
 from croncierge._ai import PROVIDER_KEYS
 from croncierge._producers import check
 from croncierge.agent_monitors import AgentMonitorConfig, agent_monitor_type
@@ -199,14 +200,14 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
     bind, _, replies = local
     kind = bind()
     path = tmp_path / "agents.db"
-    server = create_server(path, feed_types=[kind], scheduler="local")
+    server = build_server(path, types=[kind], scheduler="local")
     replies.append(report("Open") if not worker else report())
     async with asyncio.timeout(10), Client(server) as client:
         await client.call_tool(
             "create_agent_monitor", {"name": "cfp", "task": TASK, "stop_n": 1}
         )
         while True:
-            detail = await server.get_feed("cfp")
+            detail = await server.get_monitor("cfp")
             if detail.status == "completed" or (
                 detail.check and detail.check.status == "ok"
             ):
@@ -217,12 +218,12 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
         # Changing how it ends keeps the agent's memory. The server is closed, so
         # its own check can't take the reply meant for the worker.
         position = store.position(store.get("cfp"))
-        await server.update_feed("cfp", config={"stop_at": "in 30d"})
+        await server.update_monitor("cfp", config={"stop_at": "in 30d"})
         assert position == store.position(store.get("cfp"))
         feed = store.get("cfp")
         store.schedule_polls([(feed, 3600)])
         replies.append(report("Open"))
-        assert await check(store, feed, store.position(feed), feed_types=[kind])
+        assert await check(store, feed, store.position(feed), monitor_types=[kind])
         assert store.registered_polls() == []
     feed = store.get("cfp")
     assert feed.completed_at and not store.due_polls(9e9, limit=5)
@@ -255,7 +256,7 @@ async def test_each_feed_uses_its_own_model_and_settings(local, monkeypatch):
     await feed.read(None)
     assert turns[-1][1]["background"] == {"home": "Ballard"}
     assert "Ballard" not in turns[-1][0]
-    with pytest.raises(FeedError):
+    with pytest.raises(MonitorError):
         await feed.read(None)
     replies.extend(["radar", report("Storm")])
     assert len((await kind.build(agent(task=TASK)).read(None)).events) == 1
@@ -290,7 +291,7 @@ async def test_agent_failures_are_explained_without_provider_details(
     bind, _, replies = local
     replies.append(reply)
     feed = bind(**settings).build(agent(task=TASK, **config))
-    with pytest.raises(FeedError, match=message) as error:
+    with pytest.raises(MonitorError, match=message) as error:
         await feed.read(None)
     assert "sk-secret" not in str(error.value)
 
@@ -299,7 +300,7 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
     bind, _, replies = local
     kind = bind()
     path = tmp_path / "agents.db"
-    server = create_server(path, feed_types=[kind], scheduler="local")
+    server = build_server(path, types=[kind], scheduler="local")
     replies.append(report("Storm watch"))
     async with asyncio.timeout(10), Client(server) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
@@ -309,7 +310,9 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
                 "create_agent_monitor", {"name": "fast", "task": TASK, "every": "1m"}
             )
         await client.call_tool("create_agent_monitor", {"name": "storms", "task": TASK})
-        while not (events := (await server.list_events("storms")).events):
+        while not (
+            events := (await server.list_events("web-monitors", "storms")).events
+        ):
             await asyncio.sleep(0.01)
         assert events[0].data.type == "monitor.reported"
         assert events[0].data.payload["title"] == "Storm watch"
@@ -319,7 +322,7 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
     [feed] = store.list_feeds()
     store.schedule_polls([(feed, 3600)])
     replies.append(report(problem="Search is down."))
-    assert not await check(store, feed, store.position(feed), feed_types=[kind])
+    assert not await check(store, feed, store.position(feed), monitor_types=[kind])
     status = store.poll_status(feed)
     assert (
         status
@@ -327,7 +330,7 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
         and "Search is down" in (status.error or "")
     )
     replies.append(report("Flood"))
-    assert await check(store, feed, store.position(feed), feed_types=[kind])
+    assert await check(store, feed, store.position(feed), monitor_types=[kind])
     status = store.poll_status(feed)
     assert status and status.status == "ok" and status.error is None
     history = store.history("storms", now=datetime.now(UTC) + timedelta(seconds=1))
@@ -350,7 +353,7 @@ def test_operator_policy(local):
     # Without a client, any provider the server has a key for works.
     kind = agent_monitor_type()
     source = kind.build(agent(task=TASK, model="openai:gpt-4o"))
-    assert isinstance(source, Feed) and source.timeout > 40
+    assert isinstance(source, Monitor) and source.timeout > 40
     with pytest.raises(ValueError, match="provider:model"):
         kind.build(agent(task=TASK, model="gpt"))
 
@@ -361,9 +364,7 @@ async def test_agent_guide_example(tmp_path, local):
     [body] = re.findall(
         r"```json create_agent_monitor\n(.*?)```", page.read_text(), re.DOTALL
     )
-    server = create_server(
-        tmp_path / "guide.db", feed_types=[bind()], scheduler="local"
-    )
+    server = build_server(tmp_path / "guide.db", types=[bind()], scheduler="local")
     async with Client(server) as client:
         result = await client.call_tool(
             "create_agent_monitor", json.loads(body) | {"preview": True}
@@ -392,10 +393,10 @@ async def test_saved_question_explains_the_replacement(tmp_path, local):
     config = {"url": "https://example.com/", "question": "Is it open?", "every": "5m"}
     SQLiteStore(path).create(Definition(name="old", type="ai", config=config))
     async with Client(create_server(path, scheduler="local")) as client:
-        result = await client.call_tool("get_feed", {"name": "old"})
+        result = await client.call_tool("get_monitor", {"name": "old"})
         assert result.structured_content["status"] == "unavailable"
         assert "create_decision_monitor" in result.structured_content["error"]
-        assert await client.call_tool("delete_feed", {"name": "old"})
+        assert await client.call_tool("delete_monitor", {"name": "old"})
 
 
 @pytest.mark.parametrize("extra", [False, True])

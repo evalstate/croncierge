@@ -5,7 +5,7 @@ description: "How clients select events, receive them over MCP, and resume deliv
 
 A **subscription** tells Croncierge which events to deliver to a client. Each client chooses what to follow, regardless of who created it. For example, an agent can follow several packages in one subscription and ask for major releases only.
 
-When a client stops listening, the feed keeps running. The client can [read retained events](/reference/tools#list_events) later or [resume delivery](#reconnect) from its last saved position.
+When a client stops listening, its clocks and monitors keep running. The client can [read retained events](/reference/tools#list_events) later or [resume delivery](#reconnect) from its last saved position.
 
 ## Choose a filter
 
@@ -35,19 +35,19 @@ Each [amenity](/amenities) has one subscription, with the same name. Clients ope
 
 Values in one list are alternatives. Names match exactly, including case.
 
-The tools that create a clock, a monitor or a task reply with the exact subscription to make. Creating something doesn’t subscribe you to it. For anything that already exists, [`get_feed`](/reference/tools#get_feed) returns the subscription and a schema for each type of payload.
+The tools that create a clock, a monitor or a task reply with the exact subscription to make. Creating something doesn’t subscribe you to it. For one that already exists, [`get_clock`](/reference/tools#get_clock) or [`get_monitor`](/reference/tools#get_monitor) returns the subscription and a schema for each type of payload.
 
 ### Shared names
 
 A channel, a clock, a task board and a monitor can all be called `builds`. Each subscription covers one amenity, so `clocks` with `{"clocks":["builds"]}` receives only the clock.
 
-Tools that take a feed’s name, such as [`get_feed`](/reference/tools#get_feed), ask for its `type` when several feeds share it. Use the type that `list_feeds` shows, such as `channel`, `clock` or `tasks`.
+Tools work the same way. [`get_clock`](/reference/tools#get_clock) finds only the clock, and [`list_events`](/reference/tools#list_events) takes the `amenity` along with the name.
 
 ## Catch the first alert
 
-A short timer can fire while a client connects. A [rain forecast](/catalog/rain) can already meet your threshold on the first check. To catch either one, subscribe to the name **before** [creating the feed](/reference/tools#creating-feeds). Wait until the host confirms the subscription is active.
+A short timer can fire while a client connects. A [rain forecast](/catalog/rain) can already meet your threshold on the first check. To catch either one, subscribe to the name **before** [creating it](/reference/tools#create-something). Wait until the host confirms the subscription is active.
 
-If your host needs the feed to exist first, create it, wait for the subscription to open, then read [`list_events`](/reference/tools#list_events) while you keep listening. For example, use `{"feed":"seattle-rain"}` to pick up any forecast recorded before you connected.
+If your host needs it to exist first, create it, wait for the subscription to open, then read [`list_events`](/reference/tools#list_events) while you keep listening. For example, use `{"amenity":"web-monitors","name":"seattle-rain"}` to pick up any forecast recorded before you connected.
 
 History and live delivery can overlap. Match the `event_id` in history to the [`eventId`](/reference/event#duplicates-and-gaps) in the callback and handle each ID once. Apply your subscription filters to history too.
 
@@ -59,7 +59,7 @@ Leave the [server](/hosting) running. From another terminal, open a push subscri
 uvx croncierge listen messages reviews builds --agent me
 ```
 
-The command prints **Listening** once the server has opened the stream. Since a subscription can start before a feed exists, an incorrect name can produce a valid stream that receives no events. Press Ctrl+C to disconnect.
+The command prints **Listening** once the server has opened the stream. Since a subscription can start before the name exists, an incorrect name can produce a valid stream that receives no events. Press Ctrl+C to disconnect.
 
 | To receive | Command |
 | --- | --- |
@@ -73,7 +73,7 @@ Redirect standard output to capture one JSON event per line. The readiness messa
 
 ## Listen from an agent
 
-An agent host opens the subscription through MCP Events. The quickstart shows how to [test push delivery with fast-agent](/quickstart#try-it-in-a-terminal) or [connect Claude Code](/quickstart#connect-your-own-agent). Hosts that only support MCP tools can still create feeds and read history.
+An agent host opens the subscription through MCP Events. The quickstart shows how to [test push delivery with fast-agent](/quickstart#try-it-in-a-terminal) or [connect Claude Code](/quickstart#connect-your-own-agent). Hosts that only support MCP tools can still create clocks and monitors and read history.
 
 The host controls which tools an agent can call and supplies its own credentials. Event content comes from external sources and other clients, so the host should treat it as untrusted input.
 
@@ -126,8 +126,8 @@ A disconnected laptop cannot start itself from a push event. For a callback next
 
 A fresh subscription starts at the current position. To resume, keep the opaque `cursor` with the server, event name and filters. Pass it back to [`subscribe_events`](https://gofastmcp.com/docs/servers/events) when reconnecting. Save progress after processing the events and use [`eventId`](/reference/event#duplicates-and-gaps) to recognize a retry.
 
-Replay survives server restarts within each feed’s retention period. If `stream.truncated` is true, the server could not supply the entire range. Inspect retained history with `list_events`. Its page cursor is separate from the subscription cursor.
+Replay survives server restarts within the retention period. If `stream.truncated` is true, the server could not supply the entire range. Inspect retained history with `list_events`. Its page cursor is separate from the subscription cursor.
 
 <Note>
-  All clients of the open-source server share access to its feeds. A filter selects which events to receive. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
+  All clients of the open-source server share access to everything on it. A filter selects which events to receive. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
 </Note>

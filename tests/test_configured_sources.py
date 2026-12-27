@@ -5,8 +5,9 @@ from datetime import UTC, datetime
 import httpx2
 import pytest
 from fastmcp import Client
+from support import build_server
 
-from croncierge import Croncierge, Feed, available_feeds, catalog, get_feed
+from croncierge import Croncierge, Monitor, catalog, public_monitor, public_sources
 from croncierge.definitions import Definition
 
 NOW = datetime(2026, 12, 25, tzinfo=UTC)
@@ -20,11 +21,11 @@ async def test_public_forms_are_offline_and_operator_controlled(tmp_path, monkey
     server = Croncierge(tmp_path / "forms.db")
     async with Client(server) as client:
         tools = {tool.name: tool.input_schema for tool in await client.list_tools()}
-        services = tools["create_incident_feed"]["properties"]["service"]["enum"]
+        services = tools["create_incident_monitor"]["properties"]["service"]["enum"]
         assert {"status/" + service for service in services} == {
-            item.id for item in available_feeds() if item.id.startswith("status/")
+            item.id for item in public_sources() if item.id.startswith("status/")
         }
-        magnitude = tools["create_earthquake_feed"]["properties"]["min_magnitude"]
+        magnitude = tools["create_earthquake_monitor"]["properties"]["min_magnitude"]
         assert (
             magnitude["minimum"],
             magnitude["maximum"],
@@ -32,21 +33,18 @@ async def test_public_forms_are_offline_and_operator_controlled(tmp_path, monkey
             magnitude["default"],
         ) == (0, 10, 0.1, 4.5)
         for tool, config in [
-            ("create_incident_feed", {"service": "github"}),
-            ("create_earthquake_feed", {}),
+            ("create_incident_monitor", {"service": "github"}),
+            ("create_earthquake_monitor", {}),
         ]:
             result = await client.call_tool(
                 tool, {"name": "example", **config, "preview": True}
             )
             assert result.data.config["every"] == "2m"
-        assert not await server.list_feeds()
-    disabled = Croncierge(tmp_path / "disabled.db", catalog=False)
-    assert {"incidents", "earthquake"}.isdisjoint(
-        item.type for item in await disabled.list_feed_types()
-    )
+        assert not await server.list_monitors()
+    disabled = build_server(tmp_path / "disabled.db", off=["web-monitors"])
     for kind, config in [("earthquake", {}), ("incidents", {"service": "github"})]:
-        with pytest.raises(ValueError, match="Unknown feed type"):
-            await disabled.create_feed("blocked", type=kind, config=config)
+        with pytest.raises(ValueError, match="Unknown type"):
+            await disabled.create_monitor("blocked", type=kind, config=config)
 
 
 @pytest.mark.parametrize(
@@ -72,7 +70,7 @@ def test_invalid_magnitude(value):
 )
 def test_invalid_catalog_source(source):
     with pytest.raises(ValueError):
-        get_feed(source)
+        public_monitor(source)
 
 
 @pytest.mark.parametrize(
@@ -87,21 +85,19 @@ async def test_legacy_duplicate_and_cursor_semantics(
 ):
     path = tmp_path / "db"
     server = Croncierge(path)
-    await server.create_feed("watch", type=kind, config=target)
+    await server.create_monitor("watch", type=kind, config=target)
     store = server._broker.store
     assert store.record(store.get("watch"), {}, previous=None, position="one", now=NOW)
     with pytest.raises(ValueError, match="watch"):
-        await server.create_feed("old", type="catalog", config={"source": legacy})
-    await server.update_feed("watch", config={"every": "3d"})
-    await server.create_feed("old", type="catalog", config={"source": legacy})
+        await server.create_monitor("old", type="catalog", config={"source": legacy})
+    await server.update_monitor("watch", config={"every": "3d"})
+    await server.create_monitor("old", type="catalog", config={"source": legacy})
     server = Croncierge(path)
     store = server._broker.store
     assert store.position(store.get("watch")) == "one"
-    assert {entry.every_seconds for entry in await server.list_catalog(legacy)} == {
-        120,
-        259200,
-    }
-    await server.update_feed("watch", config=new_target)
+    saved = (server._broker.producer(feed) for feed in store.list_feeds())
+    assert {getattr(producer, "every", None) for producer in saved} == {120, 259200}
+    await server.update_monitor("watch", config=new_target)
     assert store.position(store.get("watch")) is None
 
 
@@ -143,11 +139,11 @@ async def test_threshold_baseline_null_magnitudes_and_revisions(
         lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(send)),
     )
     server = Croncierge(tmp_path / "quakes.db", scheduler="local")
-    await server.create_feed(
+    await server.create_monitor(
         "quakes", type="earthquake", config={"min_magnitude": threshold, "every": "1m"}
     )
     source = server._broker.producer(server._broker.store.get("quakes"))
-    assert isinstance(source, Feed) and source.every == 60
+    assert isinstance(source, Monitor) and source.every == 60
     assert source.source_id == f"earthquakes/{threshold:.1f}"
     baseline = await source.read(None)
     assert baseline and not baseline.events
@@ -168,14 +164,14 @@ async def test_status_service_is_fixed_and_scoped(tmp_path, monkeypatch):
         lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(send)),
     )
     server = Croncierge(tmp_path / "status.db", scheduler="local")
-    with pytest.raises(ValueError, match="incident feed schema"):
-        await server.create_feed(
+    with pytest.raises(ValueError, match="schema of create_incident_monitor"):
+        await server.create_monitor(
             "watch", type="incidents", config={"service": "https://example.org"}
         )
-    await server.create_feed(
+    await server.create_monitor(
         "watch", type="incidents", config={"service": "github", "every": "10m"}
     )
     source = server._broker.producer(server._broker.store.get("watch"))
-    assert isinstance(source, Feed) and source.every == 600
+    assert isinstance(source, Monitor) and source.every == 600
     baseline = await source.read(None)
     assert baseline and not baseline.events

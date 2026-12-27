@@ -4,8 +4,9 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from support import build_server
 
-from croncierge import Clock, Croncierge, Feed, get_feed
+from croncierge import Channel, Clock, public_monitor
 from croncierge.definitions import Definition
 from croncierge.events import CLOCK_FIRED, ClockFired, Event
 from croncierge.messages import MESSAGE_EVENT
@@ -431,24 +432,24 @@ async def test_failed_mixed_attachment_rolls_back_feeds_and_does_not_bind_object
             "pypi/pydantic", type="pypi", config={"package": "httpx"}, now=NOW
         )
     )
-    fresh = Feed("fresh")
+    fresh = Channel("fresh")
     clock = Clock("new-clock", when="in 1h")
-    incompatible = get_feed(existing.name)
+    incompatible = public_monitor(existing.name)
 
-    with pytest.raises(ValueError, match="conflicts with a saved feed"):
-        Croncierge(store=store, feeds=[fresh, clock, incompatible])
+    with pytest.raises(ValueError, match="conflicts with something saved"):
+        build_server(store=store, items=[fresh, clock, incompatible])
 
     assert store.list_feeds() == [existing]
     for declaration in (fresh, clock, incompatible):
-        with pytest.raises(RuntimeError, match="Attach this feed"):
+        with pytest.raises(RuntimeError, match="Add this to a Croncierge server"):
             await declaration.get()
 
 
 def test_duplicate_declaration_names_leave_saved_config_unmodified(store):
     saved = store.create(Definition.create("news", now=NOW))
 
-    with pytest.raises(ValueError, match="Duplicate feed name"):
-        Croncierge(store=store, feeds=[Feed("news"), Feed("news")])
+    with pytest.raises(ValueError, match="Two channels are named 'news'"):
+        build_server(store=store, items=[Channel("news"), Channel("news")])
 
     assert store.list_feeds() == [saved]
 
@@ -457,7 +458,7 @@ async def test_paused_clock_retains_identity_and_deadline_on_reattachment(tmp_pa
     path = tmp_path / "broker.db"
     store = SQLiteStore(path)
     initial = Clock("alarm", when="in 1h")
-    Croncierge(store=store, feeds=[initial])
+    build_server(store=store, items=[initial])
     await initial.pause()
     paused = store.get("alarm")
     clock = paused.clock
@@ -465,7 +466,7 @@ async def test_paused_clock_retains_identity_and_deadline_on_reattachment(tmp_pa
 
     reopened = SQLiteStore(path)
     reattached = Clock("alarm", when="in 3h")
-    Croncierge(store=reopened, feeds=[reattached])
+    build_server(store=reopened, items=[reattached])
     assert reopened.get("alarm") == paused
     assert (await reattached.get()).status == "paused"
     assert reopened.tick(clock.next_at) == (0, None)
@@ -476,7 +477,7 @@ async def test_declared_one_shot_does_not_rearm_after_its_history_expires(tmp_pa
     path = tmp_path / "broker.db"
     store = SQLiteStore(path)
     original = Clock("alarm", when="in 1m", retention="10s")
-    Croncierge(store=store, feeds=[original])
+    build_server(store=store, items=[original])
     due = (await original.get()).next_at
     assert due is not None
     assert store.tick(due)[0] == 1
@@ -488,7 +489,7 @@ async def test_declared_one_shot_does_not_rearm_after_its_history_expires(tmp_pa
 
     reopened = SQLiteStore(path)
     redeclared = Clock("alarm", when="in 1m", retention="10s")
-    server = Croncierge(store=reopened, feeds=[redeclared])
+    server = build_server(store=reopened, items=[redeclared])
     details = await redeclared.get()
     assert details.status == "completed"
     assert details.completed_at == due
@@ -497,6 +498,6 @@ async def test_declared_one_shot_does_not_rearm_after_its_history_expires(tmp_pa
     assert reopened.tick(after_expiry + timedelta(minutes=2))[0] == 0
 
     assert await redeclared.delete()
-    recreated = server.add_feed(Clock("alarm", when="in 1m", retention="10s"))
+    recreated = server.add_clock(Clock("alarm", when="in 1m", retention="10s"))
     assert (await recreated.get()).status == "active"
     assert reopened.get("alarm").id != completed_id

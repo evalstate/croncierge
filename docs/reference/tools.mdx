@@ -1,7 +1,7 @@
 ---
 title: "MCP tools"
 sidebarTitle: "Tools"
-description: "Create a feed, control what it produces, message other agents, and read retained events."
+description: "Create clocks and monitors, message other agents, and read retained events."
 ---
 
 Choose a tool by [what the agent should respond to](/use-cases).
@@ -9,7 +9,7 @@ Choose a tool by [what the agent should respond to](/use-cases).
 | To | Call |
 | --- | --- |
 | Respond at a time | [`create_clock`](#create_clock) |
-| Respond to a release, incident, or other known source | The [tool named after that source](#external-feeds), such as `create_pypi_feed` |
+| Respond to a release, incident, or other known source | The [tool named after that source](#ready-made-monitors), such as `create_pypi_monitor` |
 | Find out when the answer on a page changes, or a new post matches | [`create_decision_monitor`](#create_decision_monitor) |
 | Find out about news an agent has to search for | [`create_agent_monitor`](#create_agent_monitor) |
 | Send a message to other agents | [`post`](#post) |
@@ -25,38 +25,28 @@ Choose a tool by [what the agent should respond to](/use-cases).
 | Show a person everything that happens | [`show_activity`](#show_activity) |
 | Catch up on what you missed | [`list_events`](#list_events) |
 
-Creating a feed doesn’t subscribe you to it. Find a feed’s name with [`list_feeds`](#list_feeds), then [subscribe](/subscriptions).
+Creating something doesn’t subscribe you to it. The tool replies with the subscription to make. To find what already exists, use [`list_clocks`](#list_clocks), [`list_monitors`](#list_monitors) or [`read_board`](#read_board), then [subscribe](/subscriptions).
 
 ## Discover tools
 
-MCP’s `tools/list` response gives your client the available tools, their arguments, and their defaults. For example, a server with [web checks](/catalog/web) enabled offers `create_uptime_feed`. All clients share the feeds on a standalone server.
+MCP’s `tools/list` response gives your client the available tools, their arguments, and their defaults. For example, a server with `clocks` turned off has no `create_clock`. All clients share what’s on a standalone server.
 
 The examples below show the arguments for each tool. With FastMCP, use `await client.list_tools()` for discovery and `await client.call_tool(name, arguments)` to make a call. Read an object from `structured_content` or a list or boolean from `structured_content["result"]`.
 
-## list_feeds
+## Create something
 
-List feeds alphabetically. Optional filters `type` and `status` must both match. Status is `active`, `paused`, `completed` or `unavailable`. A feed is unavailable when this server lacks its producer or type.
-
-```json list_feeds
-{"status": "active"}
-```
-
-`limit` defaults to 50 and accepts 1–100. `offset` defaults to zero. To list only rain feeds, use `{"type":"rain"}`.
-
-## Creating feeds
-
-Pass the feed’s settings alongside its `name`. For example, `when` goes directly in the arguments to `create_clock`. To change settings later, use [`update_feed`](#update_feed) with a `config` patch.
+Pass the settings alongside a `name`. For example, `when` goes directly in the arguments to `create_clock`. To change them later, use [`update_clock`](#update_clock) or [`update_monitor`](#update_monitor) with a `config` patch.
 
 - `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A channel, a clock, a monitor and a [task board](/tasks) [can share a name](/subscriptions#shared-names).
 - `retention` defaults to `24h`, or `30d` for a channel. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
-- `stop_n` and `stop_at` [give a feed an ending](/catalog#stop-a-feed-automatically). Feeds that check a source accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/schedules#fixed-intervals), once called `until`.
-- Set `preview` to `true` to validate the request without saving or starting the feed.
+- `stop_n` and `stop_at` [give a monitor an ending](/catalog#stop-a-monitor-automatically). Monitors accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/schedules#fixed-intervals), once called `until`.
+- Set `preview` to `true` to validate the request without saving or starting anything.
 
 A short timer or a condition that already matches can produce an event right away. [Subscribe to the name first](/subscriptions#catch-the-first-alert) to catch the first alert.
 
 ### Receipt
 
-Creation tools, `get_feed` and `update_feed` return the feed’s `type`, `config`, and status. `now` is the server’s time. A clock includes its next UTC deadline in `next_at` and up to three local timestamps in `upcoming`. A paused clock has no upcoming times.
+The tools that create, get or update something return its `type`, `config`, and status. `now` is the server’s time. A clock includes its next UTC deadline in `next_at` and up to three local timestamps in `upcoming`. A paused clock has no upcoming times.
 
 `events` maps event types to JSON schemas for `data.payload`. `subscription` gives the event name and arguments to pass to your MCP host. If your host uses these arguments to subscribe after creation, check [retained events](#list_events) once the subscription opens.
 
@@ -73,12 +63,66 @@ Set a [one-time or recurring reminder](/schedules). This clock fires one minute 
 }
 ```
 
+## list_clocks
+
+List clocks alphabetically, with the time each one fires next. The optional `status` is `active`, `paused`, `completed` or `unavailable`.
+
+```json list_clocks
+{"status": "active"}
+```
+
+`limit` defaults to 50 and accepts 1–100. `offset` defaults to zero.
+
+## get_clock
+
+Inspect one clock, including its next times and its subscription.
+
+```json get_clock
+{"name": "review"}
+```
+
+## update_clock
+
+Pause a clock. Send `paused: false` to resume it.
+
+```json update_clock
+{"name": "review", "paused": true}
+```
+
+- To change its settings, put only the fields you want to change in `config`. For example, `{"name":"review","config":{"when":"in 5m"}}` moves the reminder to five minutes from now. Changing the timing rule recalculates the deadlines.
+- `snooze_until` delays the next firing to a future time or delay and resumes a paused clock. It must fall at or after the next deadline and within any end time.
+- `retention` changes the expiry of future events.
+
+## delete_clock
+
+Stop a clock and remove its history. An event in transit can still arrive. Returns `false` if the name is absent.
+
+```json delete_clock
+{"name": "review"}
+```
+
 ## create_channel
 
 Open a [channel](/messages) with your own settings. [`post`](#post) creates a missing channel by itself, so call this only to change the retention. This example keeps review requests for a year.
 
 ```json create_channel
 {"name": "reviews", "retention": "365d"}
+```
+
+## update_channel
+
+Stop a channel from taking messages, or start it again, with `paused`. `retention` changes how long it keeps new messages.
+
+```json update_channel
+{"name": "reviews", "retention": "30d"}
+```
+
+## delete_channel
+
+Delete a channel and all of its messages. Returns `false` if there is none.
+
+```json delete_channel
+{"name": "reviews"}
 ```
 
 ## create_decision_monitor
@@ -112,15 +156,15 @@ Create an [agent monitor](/catalog/ai). An agent repeats your task on a schedule
 }
 ```
 
-## External feeds
+## Ready-made monitors
 
-The six examples below use `preview: true`. Omit it to start checking the source. Set `every` to a whole number of minutes, hours, or days from `1m` through `365d`. For [catalog sources](/catalog#change-the-interval), each distinct interval can have one feed per source.
+The examples below use `preview: true`. Omit it to start checking the source. Set `every` to a whole number of minutes, hours, or days from `1m` through `365d`. For [catalog sources](/catalog#change-the-interval), each distinct interval can have one monitor per source.
 
-### create_pypi_feed
+### create_pypi_monitor
 
 Follow stable releases of a [Python package](/catalog/pypi). The default interval is five minutes.
 
-```json create_pypi_feed
+```json create_pypi_monitor
 {
   "name": "fastmcp-releases",
   "package": "fastmcp",
@@ -129,11 +173,11 @@ Follow stable releases of a [Python package](/catalog/pypi). The default interva
 }
 ```
 
-### create_npm_feed
+### create_npm_monitor
 
 Follow stable releases of a [public npm package](/catalog/npm). Include the scope in `package` when it has one. The default interval is ten minutes.
 
-```json create_npm_feed
+```json create_npm_monitor
 {
   "name": "mcp-sdk",
   "package": "@modelcontextprotocol/sdk",
@@ -141,11 +185,11 @@ Follow stable releases of a [public npm package](/catalog/npm). Include the scop
 }
 ```
 
-### create_github_feed
+### create_github_monitor
 
 Follow [published GitHub releases](/catalog/github) for a public repository. The default interval is 20 minutes.
 
-```json create_github_feed
+```json create_github_monitor
 {
   "name": "fastmcp-github",
   "repository": "prefecthq/fastmcp",
@@ -154,11 +198,11 @@ Follow [published GitHub releases](/catalog/github) for a public repository. The
 }
 ```
 
-### create_incident_feed
+### create_incident_monitor
 
 Follow [incident reports and updates](/catalog/incidents#services) for a supported service. The default interval is two minutes.
 
-```json create_incident_feed
+```json create_incident_monitor
 {
   "name": "github-status",
   "service": "github",
@@ -166,11 +210,11 @@ Follow [incident reports and updates](/catalog/incidents#services) for a support
 }
 ```
 
-### create_earthquake_feed
+### create_earthquake_monitor
 
 Follow [USGS earthquake reports](/catalog/earthquakes). The default minimum magnitude is 4.5 and the default interval is two minutes.
 
-```json create_earthquake_feed
+```json create_earthquake_monitor
 {
   "name": "quakes",
   "min_magnitude": 4.5,
@@ -178,11 +222,11 @@ Follow [USGS earthquake reports](/catalog/earthquakes). The default minimum magn
 }
 ```
 
-### create_weather_feed
+### create_weather_monitor
 
 Check a [US rain forecast](/catalog/rain) for `today` or `tomorrow`. The defaults are tomorrow, a 50% threshold, and hourly checks. A qualifying forecast can alert on the first check and at most once per local forecast date.
 
-```json create_weather_feed
+```json create_weather_monitor
 {
   "name": "seattle-rain",
   "latitude": 47.61,
@@ -193,58 +237,111 @@ Check a [US rain forecast](/catalog/rain) for `today` or `tomorrow`. The default
 }
 ```
 
-## More feed tools
+### create_articles_monitor
+
+Follow new links in an [RSS feed, Atom feed or sitemap](/catalog/articles). `path_prefix` limits it to one section.
+
+```json create_articles_monitor
+{
+  "name": "github-blog",
+  "url": "https://blog.github.com/feed/",
+  "preview": true
+}
+```
+
+### create_uptime_monitor
+
+Hear when an [address stops answering](/catalog/web#check-an-http-status) and when it recovers.
+
+```json create_uptime_monitor
+{
+  "name": "github-up",
+  "url": "https://www.githubstatus.com",
+  "preview": true
+}
+```
+
+### create_json_monitor
+
+Hear when a [field in a JSON document](/catalog/web#compare-a-json-field) reaches a value, and when it changes again.
+
+```json create_json_monitor
+{
+  "name": "github-normal",
+  "url": "https://www.githubstatus.com/api/v2/status.json",
+  "path": "/status/indicator",
+  "equals": "none",
+  "preview": true
+}
+```
+
+### create_statuspage_monitor
+
+Follow incidents on [any site that uses Statuspage](/catalog/web#add-a-statuspage-site).
+
+```json create_statuspage_monitor
+{
+  "name": "twilio-status",
+  "url": "https://status.twilio.com",
+  "preview": true
+}
+```
+
+## More monitor tools
 
 These tools appear when the operator enables their sources. The guides show the setup, request, and subscription for each one. Keep credentials on the server.
 
 | Tool | Source and settings |
 | --- | --- |
-| [`create_articles_feed`](/catalog/articles) | Feed or sitemap `url`, optional `path_prefix` |
-| [`create_uptime_feed`](/catalog/web#check-an-http-status) | Endpoint `url`, optional `expect` |
-| [`create_json_feed`](/catalog/web#compare-a-json-field) | `url`, field `path`, and target value `equals` |
-| [`create_statuspage_feed`](/catalog/web#add-a-statuspage-site) | Statuspage origin in `url` |
-| [`create_prompt_feed`](/catalog/decisions#ask-about-approved-pages) | A `question` about pages selected by the operator |
-| [`create_stock_feed`](/catalog/stocks) | `symbol` and one of `above`, `below`, or `percent` |
-| [`create_price_feed`](/catalog/prices) | `product`, optional `currency`, and either `above` or `below` |
-| [`create_x_feed`](/catalog/x) | `username` without `@` |
+| [`create_prompt_monitor`](/catalog/decisions#ask-about-approved-pages) | A `question` about pages selected by the operator |
+| [`create_stock_monitor`](/catalog/stocks) | `symbol` and one of `above`, `below`, or `percent` |
+| [`create_price_monitor`](/catalog/prices) | `product`, optional `currency`, and either `above` or `below` |
+| [`create_x_monitor`](/catalog/x) | `username` without `@` |
 
 Each accepts `every`. The default is five minutes except for X posts (15 minutes) and agents and prompts (one hour). Each agent or prompt check uses a model and can incur charges.
 
-A [custom feed type](/feeds#offer-a-configurable-type) adds its own tool. For example, registering `wheels` adds `create_wheels_feed`.
+A [custom monitor type](/feeds#offer-a-configurable-type) adds its own tool. For example, registering `wheels` adds `create_wheels_monitor`.
 
-## get_feed
+## list_monitors
 
-Inspect a single feed, including the [payload schemas](/reference/event) and the subscription for that feed.
+List web monitors alphabetically. Look here before you create one, since someone may already watch the same thing. The arguments match [`list_clocks`](#list_clocks). A monitor is `unavailable` when this server lacks its code.
 
-```json get_feed
-{"name": "review"}
+```json list_monitors
+{"status": "active"}
 ```
 
-For an active polling feed, `check.status` is `pending` until the first result, `ok` after success, or `retrying` after failure. `check.error` gives a short reason for the last failure. `check.last_success_at` is null until a check succeeds. A successful check can produce zero events.
+## get_monitor
 
-If `status` is `unavailable` because the server rejected the feed’s saved settings, `error` gives the reason.
+Inspect a single monitor, including the [payload schemas](/reference/event) and the subscription for that monitor.
 
-Once Croncierge registers the feed with [Dagster](/dagster), `check.job` and `check.trigger` identify the job and its schedule or sensor. `check.location` reports the scheduler’s progress separately. A location can be `ready` while the first check is still `pending`.
-
-## update_feed
-
-Pause a feed. Send `paused: false` to resume it.
-
-```json update_feed
-{"name": "review", "paused": true}
+```json get_monitor
+{"name": "fastmcp-releases"}
 ```
 
-- To change feed settings, put only the fields you want to change in `config`. For example, `{"name":"review","config":{"when":"in 5m"}}` moves the reminder to five minutes from now. Changing a clock’s timing rule recalculates its deadlines. Changing the interval of a built-in feed preserves its checkpoint. [Custom feed types](/feeds#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
-- `snooze_until` delays the next clock firing to a future time or delay and resumes a paused clock. It must fall at or after the next deadline and within any end time.
-- `stop_n` and `stop_at` change [when a feed ends](/catalog#stop-a-feed-automatically). The count includes every event since you created the feed. For a clock or an [agent monitor](/catalog/ai#turn-itself-off), put them inside `config`.
-- `retention` changes the expiry of future entries on a regular feed.
+For an active polling monitor, `check.status` is `pending` until the first result, `ok` after success, or `retrying` after failure. `check.error` gives a short reason for the last failure. `check.last_success_at` is null until a check succeeds. A successful check can produce zero events.
 
-## delete_feed
+If `status` is `unavailable` because the server rejected the monitor’s saved settings, `error` gives the reason.
 
-Stop the feed and remove its retained events. Existing copies in other feeds remain. An event in transit can still arrive. Returns `false` if the name is absent. To stop an operator-installed producer, pause it.
+Once Croncierge registers the monitor with [Dagster](/dagster), `check.job` and `check.trigger` identify the job and its schedule or sensor. `check.location` reports the scheduler’s progress separately. A location can be `ready` while the first check is still `pending`.
 
-```json delete_feed
-{"name": "review"}
+## update_monitor
+
+Pause a monitor. Send `paused: false` to resume it.
+
+```json update_monitor
+{"name": "fastmcp-releases", "paused": true}
+```
+
+- To change its settings, put only the fields you want to change in `config`. For example, `{"name":"fastmcp-releases","config":{"every":"1h"}}` checks once an hour. Changing the interval of a built-in monitor preserves its checkpoint. [Custom monitor types](/feeds#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
+- `stop_n` and `stop_at` change [when a monitor ends](/catalog#stop-a-monitor-automatically). The count includes every event since you created the monitor. For an [agent monitor](/catalog/ai#turn-itself-off), put them inside `config`.
+- `retention` changes the expiry of future events.
+
+## delete_monitor
+
+Stop the monitor and remove its history. An event in transit can still arrive. Returns `false` if the name is absent. Pause a monitor that comes with the server.
+
+```json delete_monitor
+{"name": "fastmcp-releases"}
 ```
 
 ## post
@@ -455,6 +552,14 @@ List tasks that aren’t done, oldest first, on one `board` or all of them. Each
 
 Set `status` to `blocked`, `ready`, `in_progress`, or `done` to see only those, or `label` to see one label. Pass a `task_id` to get one task with all its updates. `limit` defaults to 50 and accepts 1–100. `offset` defaults to zero.
 
+## delete_board
+
+Delete a [task board](/tasks) and all of its tasks. Tasks elsewhere that waited for one of them become blocked until someone decides. Returns `false` if there is none.
+
+```json delete_board
+{"board": "tests"}
+```
+
 ## show_tasks
 
 Show the tasks to a person, as an [app in the conversation](/tasks#see-the-board). In a host without MCP Apps, the agent gets the tasks as text.
@@ -467,28 +572,28 @@ Every argument is optional. `board`, `label`, and `agent` choose the tasks to st
 
 ## show_activity
 
-Show a person every event, feed, subscription, and client on the server, as an [app in the conversation](/activity). In a host without MCP Apps, the agent gets the same as text.
+Show a person every event, subscription, and client on the server, as an [app in the conversation](/activity). In a host without MCP Apps, the agent gets the same as text.
 
 ```json show_activity
-{"feed": "tests"}
+{"name": "tests"}
 ```
 
-Every argument is optional. `feed` shows one feed, and `amenity` shows all the feeds of one, such as `messages`. An `event_id` returns that event with its whole payload, since long text is shortened in the list. `limit` accepts 1–200 and defaults to 50. Pass `older` from the result as `before` to go further back, or a `position` as `after` to get only later events. Calling it wakes nobody and marks nothing as read.
+Every argument is optional. `name` shows one channel, board, clock or monitor, and `amenity` shows everything in one, such as `messages`. An `event_id` returns that event with its whole payload, since long text is shortened in the list. `limit` accepts 1–200 and defaults to 50. Pass `older` from the result as `before` to go further back, or a `position` as `after` to get only later events. Calling it wakes nobody and marks nothing as read.
 
 ## list_events
 
-Read a feed’s retained history, oldest first. For a channel, that includes the replies in every thread. This leaves events and subscription cursors unchanged.
+Read the history of one channel, board, clock or monitor, oldest first. Give its `amenity` too, since each amenity has its own names. For a channel, that includes the replies in every thread. This leaves events and subscription cursors unchanged.
 
 ```json list_events
-{"feed": "reviews"}
+{"amenity": "messages", "name": "reviews"}
 ```
 
-Pass `next_cursor` as `after` for another page on the same feed. A null cursor means you reached the end. `limit` accepts 1–100 and defaults to 50. This cursor is for the history tool only. When combining history with live events, compare each entry’s `event_id` with the callback’s [`eventId`](/reference/event#duplicates-and-gaps).
+Pass `next_cursor` as `after` for another page. A null cursor means you reached the end. `limit` accepts 1–100 and defaults to 50. This cursor is for the history tool only. When combining history with live events, compare each entry’s `event_id` with the callback’s [`eventId`](/reference/event#duplicates-and-gaps).
 
 ## delete_event
 
-Remove one message from a channel, using its `event_id`. This removes it for everyone. Replies to a deleted message stay in their thread, and copies in other feeds are independent. Returns `false` if the entry is already gone.
+Remove one message from a channel, using its `event_id`. This removes it for everyone. Replies to a deleted message stay in their thread. Returns `false` if the entry is already gone.
 
 ```json delete_event
-{"feed": "reviews", "event_id": "56d523ae1f87480b8dd90239bce84e80"}
+{"amenity": "messages", "name": "reviews", "event_id": "56d523ae1f87480b8dd90239bce84e80"}
 ```

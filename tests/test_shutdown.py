@@ -12,8 +12,9 @@ from typing import Any
 import pytest
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
+from support import build_server
 
-from croncierge import MESSAGE_EVENT, Croncierge, Feed, SQLiteStore
+from croncierge import MESSAGE_EVENT, Channel, SQLiteStore
 from croncierge.definitions import Definition
 
 
@@ -77,7 +78,7 @@ async def test_ctrl_c_is_quiet_and_preserves_future_alarms(tmp_path):
             {"name": "review", "when": "in 30m"},
         )
     async with running_server(tmp_path) as restarted:
-        listing = await restarted.call_tool("list_feeds", {})
+        listing = await restarted.call_tool("list_clocks", {})
         [summary] = listing.structured_content["result"]
         assert summary["name"] == "review"
         assert summary["status"] == "active"
@@ -95,7 +96,9 @@ async def test_restart_materializes_overdue_clock_and_replays_same_durable_event
             "create_clock",
             {"name": "review", "when": "in 2s"},
         )
-        history = await client.call_tool("list_events", {"feed": "review"})
+        history = await client.call_tool(
+            "list_events", {"amenity": "clocks", "name": "review"}
+        )
         assert history.structured_content["events"] == []
     await asyncio.sleep(2.1)
     async with running_server(tmp_path) as restarted:
@@ -120,7 +123,9 @@ async def test_restart_materializes_overdue_clock_and_replays_same_durable_event
         )
         assert followup.events == []
         assert not (await poll_events_mcp(restarted, "clocks", filters)).events
-        history = await restarted.call_tool("list_events", {"feed": "review"})
+        history = await restarted.call_tool(
+            "list_events", {"amenity": "clocks", "name": "review"}
+        )
         assert [item["event_id"] for item in history.structured_content["events"]] == [
             event.event_id
         ]
@@ -153,8 +158,8 @@ async def test_subscriber_receives_committed_event_after_caller_cancellation(
             return result
 
     store = BlockedStore(tmp_path / "broker.db")
-    feeds = [Feed("handoff")] if operation == "publish" else []
-    server = Croncierge(store=store, feeds=feeds, catalog=False, scheduler="local")
+    feeds = [Channel("handoff")] if operation == "publish" else []
+    server = build_server(store=store, items=feeds, scheduler="local")
     board = server._broker.board
     assert board is not None
     store_post = board.post
@@ -197,9 +202,7 @@ async def test_subscriber_receives_committed_event_after_caller_cancellation(
             await timer_idle.wait()
             await subscriber_idle.wait()
             if operation == "clock":
-                work = server.create_feed(
-                    "handoff", type="clock", config={"when": "in 1s"}
-                )
+                work = server.create_clock("handoff", when="in 1s")
             else:
                 work = server.post(
                     "handoff", "committed after cancellation", from_="ci"

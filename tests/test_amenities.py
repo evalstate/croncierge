@@ -14,7 +14,7 @@ from fastmcp_events import (
 )
 from mcp.shared.exceptions import MCPError
 from pydantic import BaseModel, Field
-from support import skip_ahead
+from support import build_server, skip_ahead
 from test_postgres import dsn  # noqa: F401
 
 from croncierge import (
@@ -98,6 +98,10 @@ def notebook():
             return tx.cancel_timer(remind, key)
 
     @notes.tool
+    def delete_book(book: str) -> bool:
+        return notes.delete(book)
+
+    @notes.tool
     def notes_in(book: str) -> list[Note]:
         with notes.transaction(write=False) as tx:
             return tx.find(Note, book=book)
@@ -123,9 +127,9 @@ def store(request, tmp_path):
 
 
 def connect(store, *amenities, **options):
-    server = Croncierge(
+    server = build_server(
         store=store(),
-        catalog=False,
+        off=["web-monitors"],
         scheduler="local",
         **options,
     )
@@ -141,7 +145,7 @@ async def call(client, tool, **arguments):
 
 
 async def sent(client, feed):
-    history = await call(client, "list_events", feed=feed)
+    history = await call(client, "list_events", amenity="notes", name=feed)
     return [event["data"]["type"] for event in history["events"]]
 
 
@@ -220,7 +224,7 @@ async def test_an_error_undoes_records_events_and_timers(store):
             )
         assert await call(client, "notes_in", book="work") == []
         assert await call(client, "forget_reminder", key="a") is False
-        assert await call(client, "list_feeds") == []
+        assert client.transport.server._broker.store.list_feeds() == []
 
 
 async def test_timers_fire_move_and_cancel(store, monkeypatch):
@@ -305,15 +309,12 @@ async def test_turned_off_it_disappears_and_its_data_waits(store, monkeypatch):
         assert "save_note" not in {tool.name for tool in await client.list_tools()}
         with pytest.raises(MCPError, match="Unknown event"):
             await poll_events_mcp(client, "notes", {"agent": "ann"})
-        (feed,) = await call(client, "list_feeds")
-        assert (feed["name"], feed["status"]) == ("w", "unavailable")
-        assert await sent(client, "w") == ["note.saved"]
     async with connect(store, notebook()) as client:
         await until(lambda: sent(client, "w"), ["note.saved", "note.due"])
         assert len(await call(client, "notes_in", book="w")) == 1
 
 
-async def test_its_feeds_can_be_paused_and_deleted(store):
+async def test_it_offers_only_its_own_tools_and_can_delete_a_name(store):
     async with connect(store, notebook()) as client:
 
         async def save():
@@ -322,25 +323,17 @@ async def test_its_feeds_can_be_paused_and_deleted(store):
             )
 
         await save()
-        details = await call(client, "get_feed", name="w")
-        assert (details["type"], set(details["events"])) == (
-            "notes",
-            {"note.saved", "note.due"},
-        )
-        await call(client, "update_feed", name="w", paused=True)
-        with pytest.raises(ToolError, match="is paused"):
-            await save()
-        await call(client, "update_feed", name="w", paused=False, retention="2d")
-        with pytest.raises(ToolError, match="paused and retention only"):
-            await call(client, "update_feed", name="w", stop_n=3)
-        assert await call(client, "delete_feed", name="w") is True
-        assert await call(client, "delete_feed", name="w") is False
+        for tool in ("delete_channel", "delete_clock"):
+            assert await call(client, tool, name="w") is False
+        assert await sent(client, "w") == ["note.saved"]
+        assert await call(client, "delete_book", book="w") is True
+        assert await call(client, "delete_book", book="w") is False
         assert await call(client, "notes_in", book="w") == []
         assert await call(client, "forget_reminder", key="a") is False
 
 
 def attached(store, amenity):
-    server = Croncierge(store=store(), catalog=False, scheduler="local")
+    server = build_server(store=store(), off=["web-monitors"], scheduler="local")
     server.add_amenity(amenity)
     return server
 
@@ -491,8 +484,7 @@ def test_the_list_says_exactly_what_is_on(tmp_path):
         server = Croncierge(store=store, scheduler="local", **options)
         return set(server._broker.amenities)
 
-    assert names(catalog=False) == AMENITIES.keys()
-    assert names() == {*AMENITIES, "sources"}
+    assert names() == AMENITIES.keys()
     assert names(amenities=[]) == set()
     assert names(amenities=[Clocks(), notebook()]) == {"clocks", "notes"}
     with pytest.raises(ValueError, match="Duplicate"):

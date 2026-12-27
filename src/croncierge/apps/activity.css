@@ -2,11 +2,11 @@
   display: none;
 }
 
-#feeds {
+#streams {
   padding-top: 10px;
 }
 
-#feeds section {
+#streams section {
   margin-top: 2px;
 }
 
@@ -38,7 +38,7 @@
   transform: rotate(-90deg);
 }
 
-#feeds ul button {
+#streams ul button {
   padding-left: 20px;
 }
 
@@ -129,7 +129,7 @@
     order: 1;
   }
 
-  main:not(.reading) :is(#feed, #agent) {
+  main:not(.reading) :is(#stream, #agent) {
     flex: 1 1 35%;
   }
 

@@ -10,6 +10,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, list_events, poll_events_mcp
+from support import build_server
 from test_amenities import call, store, until  # noqa: F401
 from test_postgres import dsn  # noqa: F401
 
@@ -35,7 +36,7 @@ def clock(monkeypatch):
 
 @pytest.fixture
 async def client(store, clock):  # noqa: F811
-    server = Croncierge(store=store(), catalog=False, scheduler="local")
+    server = build_server(store=store(), off=["web-monitors"], scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         yield client
 
@@ -446,7 +447,7 @@ async def test_losing_a_dependency_asks_the_creator_to_decide(client, how):
     if how == "cancelled":
         await finish(client, needed, "ops", "No budget", outcome="cancelled")
     else:
-        await call(client, "delete_feed", name="other")
+        await call(client, "delete_board", board="other")
     assert (await lead.hears(), await fixer.hears()) == (["task.blocked"], [])
     (stuck,) = await listed(client)
     assert (stuck["status"], stuck["blocked_by"]) == ("blocked", [])
@@ -506,7 +507,7 @@ async def test_listing_and_deleting_a_board(client):
     assert await ids(board="reviews") == [first, second]
     assert await ids(board="reviews", limit=1, offset=1) == [second]
     assert await ids(status="done") == [third]
-    assert await call(client, "delete_feed", name="reviews") is True
+    assert await call(client, "delete_board", board="reviews") is True
     assert await ids() == [other["task_id"]]
 
 

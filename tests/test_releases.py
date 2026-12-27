@@ -27,14 +27,14 @@ from mcp_types import INVALID_PARAMS
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
-from support import EVENT_NAMES, serve
+from support import EVENT_NAMES, build_server, serve
 
 from croncierge import (
     AllowedWebhooks,
     Batch,
-    FeedUpdate,
+    SourceUpdate,
     create_server,
-    feed,
+    monitor,
     releases,
 )
 from croncierge.cli import main
@@ -204,18 +204,18 @@ async def test_release_feed_is_opt_in(tmp_path):
     async with events_client(create_server(tmp_path / "agenda.db")) as client:
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
         with pytest.raises(ToolError):
-            await client.call_tool("get_feed", {"name": "fastmcp"})
+            await client.call_tool("get_monitor", {"name": "fastmcp"})
 
 
 async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live_index):
     feed, ready, settled, publish, uploaded = live_index
     database = tmp_path / "agenda.db"
-    server = create_server(database, feeds=[feed], scheduler="local")
+    server = build_server(database, items=[feed], scheduler="local")
     filters = {"monitors": ["fastmcp"], "types": ["pypi.release"]}
     async with events_client(server) as client, asyncio.timeout(10):
         await ready.wait()
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
-        result = await client.call_tool("get_feed", {"name": "fastmcp"})
+        result = await client.call_tool("get_monitor", {"name": "fastmcp"})
         details = result.structured_content
         assert details is not None
         schema = details["events"]["pypi.release"]
@@ -269,7 +269,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
                 assert datetime.fromisoformat(payload["published_at"]) == uploaded
         assert len(set(ids.values())) == len(kinds)
 
-    restarted = create_server(database, feeds=[feed], scheduler="local")
+    restarted = build_server(database, items=[feed], scheduler="local")
     async with events_client(restarted) as client:
         replay = await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
     assert {e.data["payload"]["version"]: e.event_id for e in replay.events} == ids
@@ -277,7 +277,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
 
 async def test_publishing_to_release_feed_does_not_forge_release(tmp_path, live_index):
     feed, ready, _, _, _ = live_index
-    server = create_server(tmp_path / "agenda.db", feeds=[feed], scheduler="local")
+    server = build_server(tmp_path / "agenda.db", items=[feed], scheduler="local")
     async with events_client(server) as client, asyncio.timeout(10):
         await ready.wait()
         filters = {"monitors": ["fastmcp"]}
@@ -304,11 +304,11 @@ async def test_feed_reaches_persisted_signed_webhook_after_restart(
     if feed_name == "status/github":
         arguments["kinds"] = ["resolved"]
         expected_type = "status/github"
-        expected_fields = {"feed": "status/github", "kind": "resolved"}
+        expected_fields = {"source": "status/github", "kind": "resolved"}
         ready = asyncio.Event()
         updated = asyncio.Event()
 
-        @feed("status/github", every=0.05, model=FeedUpdate)
+        @monitor("status/github", every=0.05, model=SourceUpdate)
         async def status(cursor):
             if cursor is None:
                 return Batch("baseline")
@@ -317,8 +317,8 @@ async def test_feed_reaches_persisted_signed_webhook_after_restart(
                 return None
 
             def update(kind):
-                return FeedUpdate(
-                    feed="status/github",
+                return SourceUpdate(
+                    source="status/github",
                     kind=kind,
                     title="API Incident",
                     url="https://www.githubstatus.com/incidents/incident",
@@ -365,11 +365,11 @@ async def test_feed_reaches_persisted_signed_webhook_after_restart(
                 # the interval. Give the loopback restart time to take over.
                 timeout=1.0,
             )
-            return create_server(
+            return build_server(
                 tmp_path / "agenda.db",
                 auth=auth,
                 webhooks=hooks,
-                feeds=[source],
+                items=[source],
                 scheduler="local",
             ).http_app()
 
@@ -413,7 +413,7 @@ async def test_feed_reaches_persisted_signed_webhook_after_restart(
 async def test_release_poll_rejects_invalid_filter(tmp_path, live_index, arguments):
     feed, _, _, _, _ = live_index
     async with events_client(
-        create_server(tmp_path / "agenda.db", feeds=[feed], scheduler="local")
+        build_server(tmp_path / "agenda.db", items=[feed], scheduler="local")
     ) as client:
         with pytest.raises(MCPError):
             await poll_events_mcp(client, "web-monitors", arguments)
@@ -425,7 +425,7 @@ async def test_cli_enables_fastmcp_feed(tmp_path, monkeypatch, live_index):
     monkeypatch.setattr(
         sys,
         "argv",
-        ["croncierge", "--db", str(tmp_path / "agenda.db"), "--feed", "fastmcp"],
+        ["croncierge", "--db", str(tmp_path / "agenda.db"), "--monitor", "fastmcp"],
     )
     launched = []
     monkeypatch.setattr(
@@ -439,7 +439,7 @@ async def test_cli_enables_fastmcp_feed(tmp_path, monkeypatch, live_index):
         events_client(base + "/mcp") as client,
     ):
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
-        result = await client.call_tool("get_feed", {"name": "fastmcp"})
+        result = await client.call_tool("get_monitor", {"name": "fastmcp"})
         assert result.structured_content is not None
         assert set(result.structured_content["events"]) == {"pypi.release"}
 
@@ -447,7 +447,7 @@ async def test_cli_enables_fastmcp_feed(tmp_path, monkeypatch, live_index):
 def test_cli_rejects_unknown_feed(tmp_path, monkeypatch, capsys):
     database = tmp_path / "agenda.db"
     monkeypatch.setattr(
-        sys, "argv", ["croncierge", "--db", str(database), "--feed", "unknown"]
+        sys, "argv", ["croncierge", "--db", str(database), "--monitor", "unknown"]
     )
     with pytest.raises(SystemExit) as exc:
         main()

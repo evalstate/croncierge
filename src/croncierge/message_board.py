@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
@@ -15,6 +16,7 @@ from .definitions import CHANNEL_RETENTION
 from .events import Event, Published
 from .messages import MESSAGE_EVENT, EventId, Recipients, Sender, Text
 from .models import Context, Topic
+from .monitors import Channel
 from .storage import StoredEvent
 
 PAGE = [
@@ -219,13 +221,18 @@ class Messages(Amenity):
     _feed_type = "channel"
     _creates = frozenset({"channel"})
 
-    def __init__(self) -> None:
+    def __init__(self, channels: Sequence[Channel] = ()) -> None:
+        """
+        Args:
+            channels: Channels to open with the server. Agents can open more.
+        """
         super().__init__(
             "messages",
             instructions=INSTRUCTIONS,
             retention=CHANNEL_RETENTION,
             follow="channels",
         )
+        self._declared = tuple(channels)
         self.event(MESSAGE_EVENT)(Published)
         self.filter(_in_threads)
         self.on_delete(_forget_channel)
@@ -266,11 +273,11 @@ class Messages(Amenity):
         ] = None,
     ) -> Receipt:
         """Start a thread in a channel to ask, tell or hand over something. Find channels
-        with list_feeds (type="channel"). Check channel_created in the result in case
+        with read_board. Check channel_created in the result in case
         you misspelled one. The result confirms storage. It does not confirm that anyone
         read the message. Each call sends a new one."""
         with self.transaction() as tx:
-            known = channel in tx.feeds()
+            known = channel in tx.names()
             event = _send(tx, channel, message, context=context, from_=from_, to=to)
         return Receipt(**event.model_dump(), channel_created=not known)
 
@@ -428,10 +435,9 @@ class Messages(Amenity):
         thread. The most recently active thread comes first. Works without a
         subscription. Read one thread in full with read_thread."""
         with self.transaction(write=False) as tx:
-            if channel not in tx.feeds():
+            if channel not in tx.names():
                 raise ValueError(
-                    f"No channel is named {channel!r}. Use read_board to see them all, "
-                    "or list_events for another type of feed."
+                    f"No channel is named {channel!r}. Use read_board to see them all."
                 )
             return _threads(
                 tx,
@@ -501,7 +507,7 @@ class Messages(Amenity):
         if unread and agent is None:
             raise ValueError("Pass agent to choose whose unread messages to show.")
         with self.transaction(write=False) as tx:
-            if channel is not None and channel not in tx.feeds():
+            if channel is not None and channel not in tx.names():
                 raise ValueError(f"No channel is named {channel!r}.")
             opened = None
             if thread is None:
@@ -791,7 +797,7 @@ def _thread(
 
 
 def _channels(tx: Transaction) -> list[ChannelSummary]:
-    return [_summary(tx, channel) for channel in tx.feeds()]
+    return [_summary(tx, channel) for channel in tx.names()]
 
 
 def _agents(tx: Transaction) -> list[AgentSummary]:

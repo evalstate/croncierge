@@ -7,7 +7,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, list_events
-from support import EVENT_NAMES
+from support import EVENT_NAMES, build_server
 
 from croncierge import create_server
 from croncierge._ai import installed
@@ -32,7 +32,7 @@ async def clock(client, name="release-review", **config):
 
 
 async def listing(client, **filters):
-    return (await call(client, "list_feeds", **filters))["result"]
+    return (await call(client, "list_clocks", **filters))["result"]
 
 
 async def test_standalone_tool_surface(client):
@@ -42,18 +42,29 @@ async def test_standalone_tool_surface(client):
         {"create_agent_monitor", "create_decision_monitor"} if installed() else set()
     )
     assert set(tools) == monitors | {
-        "list_feeds",
-        "get_feed",
+        "list_clocks",
+        "get_clock",
+        "update_clock",
+        "delete_clock",
+        "list_monitors",
+        "get_monitor",
+        "update_monitor",
+        "delete_monitor",
+        "update_channel",
+        "delete_channel",
+        "delete_board",
+        "create_json_monitor",
+        "create_uptime_monitor",
+        "create_articles_monitor",
+        "create_statuspage_monitor",
         "create_clock",
         "create_channel",
-        "create_pypi_feed",
-        "create_npm_feed",
-        "create_github_feed",
-        "create_incident_feed",
-        "create_earthquake_feed",
-        "create_weather_feed",
-        "update_feed",
-        "delete_feed",
+        "create_pypi_monitor",
+        "create_npm_monitor",
+        "create_github_monitor",
+        "create_incident_monitor",
+        "create_earthquake_monitor",
+        "create_weather_monitor",
         "post",
         "reply",
         "read_board",
@@ -74,12 +85,20 @@ async def test_standalone_tool_surface(client):
         "delete_event",
     }
     for name in (
-        "list_feeds",
-        "get_feed",
+        "list_clocks",
+        "get_clock",
+        "list_monitors",
+        "get_monitor",
         "list_events",
     ):
         assert tools[name].annotations.read_only_hint
-    for name in ("delete_feed", "delete_event"):
+    for name in (
+        "delete_channel",
+        "delete_board",
+        "delete_clock",
+        "delete_monitor",
+        "delete_event",
+    ):
         assert tools[name].annotations.destructive_hint
         assert tools[name].annotations.idempotent_hint
     for name, fields in {
@@ -95,7 +114,7 @@ async def test_standalone_tool_surface(client):
             "preview",
         },
         "create_channel": {"name", "retention", "preview"},
-        "create_pypi_feed": {
+        "create_pypi_monitor": {
             "name",
             "package",
             "every",
@@ -104,19 +123,24 @@ async def test_standalone_tool_surface(client):
             "stop_n",
             "stop_at",
         },
-        "update_feed": {
+        "update_channel": {"name", "paused", "retention"},
+        "update_clock": {"name", "config", "paused", "snooze_until", "retention"},
+        "update_monitor": {
             "name",
             "config",
             "paused",
-            "snooze_until",
             "retention",
             "stop_n",
             "stop_at",
-            "type",
         },
-        "get_feed": {"name", "type"},
-        "delete_feed": {"name", "type"},
-        "list_feeds": {"type", "status", "limit", "offset"},
+        "get_clock": {"name"},
+        "get_monitor": {"name"},
+        "delete_channel": {"name"},
+        "delete_board": {"board"},
+        "delete_clock": {"name"},
+        "delete_monitor": {"name"},
+        "list_clocks": {"status", "limit", "offset"},
+        "list_monitors": {"status", "limit", "offset"},
         "post": {"channel", "message", "context", "from", "to"},
         "reply": {"message_id", "message", "context", "from", "to"},
         "read_board": {
@@ -144,8 +168,8 @@ async def test_standalone_tool_surface(client):
         "edit_message": {"message_id", "message", "from"},
         "label_message": {"message_id", "add", "remove", "from"},
         "mark_read": {"message_ids", "from"},
-        "list_events": {"feed", "limit", "after", "type"},
-        "delete_event": {"feed", "event_id", "type"},
+        "list_events": {"amenity", "name", "limit", "after"},
+        "delete_event": {"amenity", "name", "event_id"},
     }.items():
         assert set(tools[name].input_schema["properties"]) == fields
 
@@ -188,13 +212,12 @@ async def test_preview_is_read_only_and_matches_anchored_creation(client):
         start,
         start + timedelta(minutes=15),
     ]
-    saved = await call(client, "get_feed", name="release-review")
+    saved = await call(client, "get_clock", name="release-review")
     assert saved["config"] == receipt["config"]
     assert saved["upcoming"] == receipt["upcoming"]
 
 
 async def test_preview_rejects_duplicate_feed_name_without_overwriting_it(client):
-    await call(client, "create_channel", name="source")
     await clock(client, "original", when="in 2h")
     with pytest.raises(ToolError):
         await call(
@@ -204,7 +227,7 @@ async def test_preview_rejects_duplicate_feed_name_without_overwriting_it(client
             when="in 1h",
             preview=True,
         )
-    [original, _] = await listing(client)
+    [original] = await listing(client)
     assert original["name"] == "original"
     assert original["type"] == "clock"
 
@@ -228,16 +251,16 @@ async def test_name_collision_keeps_existing_definition(client):
     original = await clock(client, when="in 1h")
     with pytest.raises(ToolError, match="already exists"):
         await clock(client, when="in 2h")
-    saved = await call(client, "get_feed", name="release-review")
+    saved = await call(client, "get_clock", name="release-review")
     assert saved["type"] == "clock"
     assert saved["next_at"] == original["next_at"]
 
 
 async def test_listing_filters_intersect_and_pagination_is_alphabetical(client):
     await clock(client, "zebra", when="in 1h")
-    await call(client, "update_feed", name="zebra", paused=True)
+    await call(client, "update_clock", name="zebra", paused=True)
     await clock(client, "aardvark", when="in 2h")
-    await call(client, "create_channel", name="moose")
+    await clock(client, "moose", when="in 3h")
     assert [item["name"] for item in await listing(client, limit=2)] == [
         "aardvark",
         "moose",
@@ -245,19 +268,17 @@ async def test_listing_filters_intersect_and_pagination_is_alphabetical(client):
     assert [item["name"] for item in await listing(client, limit=2, offset=2)] == [
         "zebra",
     ]
-    assert [
-        item["name"] for item in await listing(client, type="clock", status="active")
-    ] == ["aardvark"]
-    assert await listing(client, type="channel", status="paused") == []
+    active = await listing(client, status="active", limit=1, offset=1)
+    assert [item["name"] for item in active] == ["moose"]
 
 
 async def test_pause_and_resume_preserve_a_future_deadline(client):
     initial = await clock(client)
-    paused = await call(client, "update_feed", name=initial["name"], paused=True)
+    paused = await call(client, "update_clock", name=initial["name"], paused=True)
     assert paused["upcoming"] == []
     assert paused["status"] == "paused"
     assert await listing(client, status="active") == []
-    resumed = await call(client, "update_feed", name=initial["name"], paused=False)
+    resumed = await call(client, "update_clock", name=initial["name"], paused=False)
     assert resumed["status"] == "active"
     assert resumed["upcoming"] == initial["upcoming"]
 
@@ -267,7 +288,10 @@ async def test_snooze_replaces_just_the_next_deadline(client):
     first, second, third = initial["upcoming"]
     deferred = datetime.fromisoformat(first) + timedelta(minutes=1)
     result = await call(
-        client, "update_feed", name=initial["name"], snooze_until=deferred.isoformat()
+        client,
+        "update_clock",
+        name=initial["name"],
+        snooze_until=deferred.isoformat(),
     )
     assert datetime.fromisoformat(result["upcoming"][0]) == deferred
     assert result["upcoming"][1:] == [second, third]
@@ -276,7 +300,7 @@ async def test_snooze_replaces_just_the_next_deadline(client):
 async def test_partial_config_update_replaces_payload_without_changing_timing(client):
     initial = await clock(client, note="Build 61", context={"build": 61})
     updated = await call(
-        client, "update_feed", name=initial["name"], config={"note": ""}
+        client, "update_clock", name=initial["name"], config={"note": ""}
     )
     assert updated["config"] == {**initial["config"], "note": ""}
     assert updated["upcoming"] == initial["upcoming"]
@@ -286,11 +310,11 @@ async def test_delete_is_idempotent_and_removes_only_one_feed(client):
     await clock(client, "first")
     await clock(client, "other")
     for expected in (True, False):
-        result = await client.call_tool("delete_feed", {"name": "first"})
+        result = await client.call_tool("delete_clock", {"name": "first"})
         assert result.data is expected
     assert [item["name"] for item in await listing(client)] == ["other"]
     with pytest.raises(ToolError):
-        await call(client, "update_feed", name="first", paused=True)
+        await call(client, "update_clock", name="first", paused=True)
 
 
 @pytest.mark.parametrize(
@@ -307,8 +331,8 @@ async def test_delete_is_idempotent_and_removes_only_one_feed(client):
 async def test_failed_edit_keeps_the_original_definition(client, changes):
     original = await clock(client)
     with pytest.raises(ToolError):
-        await call(client, "update_feed", name=original["name"], **changes)
-    saved = await call(client, "get_feed", name=original["name"])
+        await call(client, "update_clock", name=original["name"], **changes)
+    saved = await call(client, "get_clock", name=original["name"])
     for field in ("status", "config", "upcoming", "retention"):
         assert saved[field] == original[field]
 
@@ -349,7 +373,7 @@ async def test_receipt_clock_matches_relative_start_end_and_snooze(client):
         now + timedelta(minutes=offset) for offset in (10, 15, 20)
     ]
     updated = await call(
-        client, "update_feed", name=initial["name"], snooze_until="in 14m"
+        client, "update_clock", name=initial["name"], snooze_until="in 14m"
     )
     assert datetime.fromisoformat(updated["upcoming"][0]) == datetime.fromisoformat(
         updated["now"]
@@ -370,9 +394,10 @@ async def test_core_tools_explain_the_settings_an_agent_must_fill_in(client):
 
 @pytest.mark.parametrize("catalog", [True, False])
 async def test_instructions_name_only_tools_the_server_offers(tmp_path, catalog):
-    server = create_server(tmp_path / "broker.db", catalog=catalog)
+    off = [] if catalog else ["web-monitors"]
+    server = build_server(tmp_path / "broker.db", off=off)
     async with Client(server) as client:
         offered = {tool.name for tool in await client.list_tools()}
-    named = set(re.findall(r"create_[a-z]+(?:_feed)?\b", server.instructions or ""))
+    named = set(re.findall(r"create_[a-z]+(?:_monitor)?\b", server.instructions or ""))
     assert {"create_clock"} <= named <= offered
-    assert ("create_pypi_feed" in named) == catalog
+    assert ("create_pypi_monitor" in named) == catalog

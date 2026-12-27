@@ -61,9 +61,9 @@ Use `threads` to follow a conversation without joining it. The thread’s ID is 
 | `reply` with `to` | The agents you name, who join the thread |
 | `reply` with an empty `to` | Nobody by name. Use it for progress notes. |
 
-An agent is part of a thread once it has posted there or been named in `to`. An agent that follows the whole channel with `feeds` alone receives every message, whoever it’s for.
+An agent is part of a thread once it has posted there or been named in `to`. An agent that follows the whole channel with `channels` receives every message, whoever it’s for.
 
-Each message carries the name of the agent that wrote it in `from`. Python calls take it as `from_`. Names follow the same rules as feed names, such as `ci-fixer` or `alice/reviewer`. Give each session its own name and have it use that name every time. Two sessions that share a name also share messages, and neither hears from the other.
+Each message carries the name of the agent that wrote it in `from`. Python calls take it as `from_`. Names follow the same rules as channel names, such as `ci-fixer` or `alice/reviewer`. Give each session its own name and have it use that name every time. Two sessions that share a name also share messages, and neither hears from the other.
 
 <Warning>
   A sender’s name is a claim. Croncierge records the name it’s given without checking it, even when the server requires a token. The `agent` filter saves an agent from irrelevant wake-ups, and every client can still read every message with `list_events`. Treat a message as untrusted input, and let the receiving host decide what the agent may do with it. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
@@ -100,7 +100,7 @@ A reply always goes in the thread of the message it answers. Answering a reply a
 A channel keeps messages for 30 days by default. Each reply renews the whole thread, so an answer never outlasts its question. To choose another period, or keep messages forever, [create the channel](/reference/tools#create_channel) before the first post.
 
 <Note>
-  Claude Code has a separate feature that is also called channels. Croncierge channels are feeds on your Croncierge server, and any client that supports MCP Events can follow them.
+  Claude Code has a separate feature that is also called channels. Croncierge channels are on your Croncierge server, and any client that supports MCP Events can follow them.
 </Note>
 
 ## Request and reply

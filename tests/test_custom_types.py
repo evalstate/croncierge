@@ -12,14 +12,14 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, poll_events_mcp
 from pydantic import BaseModel, Field
+from support import build_server
 
 from croncierge import (
     Batch,
-    Feed,
-    FeedType,
+    Monitor,
+    MonitorType,
     NamedEvent,
     SQLiteStore,
-    create_server,
 )
 
 
@@ -50,7 +50,7 @@ class Poll:
 
 
 @dataclass(frozen=True)
-class Repository(Feed):
+class Repository(Monitor):
     repository: str = field(kw_only=True)
     requests: asyncio.Queue[Poll] = field(kw_only=True, repr=False)
 
@@ -76,8 +76,8 @@ def requests() -> asyncio.Queue[Poll]:
 
 
 @pytest.fixture
-def factory(requests: asyncio.Queue[Poll]) -> FeedType[RepositorySettings]:
-    def build(settings: RepositorySettings) -> Feed:
+def factory(requests: asyncio.Queue[Poll]) -> MonitorType[RepositorySettings]:
+    def build(settings: RepositorySettings) -> Monitor:
         if "/" not in settings.repository:
             raise ValueError("Provide an owner/repository name.")
         return Repository(
@@ -87,14 +87,14 @@ def factory(requests: asyncio.Queue[Poll]) -> FeedType[RepositorySettings]:
             requests=requests,
         )
 
-    return FeedType("repository", RepositorySettings, build)
+    return MonitorType("repository", RepositorySettings, build)
 
 
 @asynccontextmanager
 async def connected(
-    path: Path, factory: FeedType[RepositorySettings]
+    path: Path, factory: MonitorType[RepositorySettings]
 ) -> AsyncGenerator[tuple[Client, Client]]:
-    server = create_server(path, feed_types=[factory], catalog=False, scheduler="local")
+    server = build_server(path, types=[factory], scheduler="local")
     async with (
         asyncio.timeout(5),
         Client(server, extensions=[EventsClientExtension()]) as first,
@@ -117,13 +117,13 @@ async def test_registered_type_preview_cadences_and_shared_producer(
     path = tmp_path / "broker.db"
     async with connected(path, factory) as (first, second):
         tools = {tool.name: tool for tool in await first.list_tools()}
-        assert {"create_catalog_feed", "create_pypi_feed"}.isdisjoint(tools)
-        schema = tools["create_repository_feed"].input_schema
+        assert "create_catalog_monitor" not in tools
+        schema = tools["create_repository_monitor"].input_schema
         assert set(schema["required"]) == {"name", "repository", "every"}
 
         settings = config("fast-watch", "org/fast", 0.025)
         preview = await first.call_tool(
-            "create_repository_feed", {**settings, "preview": True}
+            "create_repository_monitor", {**settings, "preview": True}
         )
         preview_data = preview.structured_content
         assert preview_data is not None
@@ -134,19 +134,19 @@ async def test_registered_type_preview_cadences_and_shared_producer(
         )
         assert requests.empty()
         with pytest.raises(ToolError):
-            await second.call_tool("get_feed", {"name": "fast-watch"})
+            await second.call_tool("get_monitor", {"name": "fast-watch"})
 
         arguments = {"monitors": ["fast-watch"]}
         cursors = [
             (await poll_events_mcp(host, "web-monitors", arguments)).cursor
             for host in (first, second)
         ]
-        await first.call_tool("create_repository_feed", settings)
+        await first.call_tool("create_repository_monitor", settings)
         fast = await requests.get()
         assert (fast.repository, fast.every, fast.cursor) == ("org/fast", 0.025, None)
 
         await first.call_tool(
-            "create_repository_feed", config("slow-watch", "org/slow", 60)
+            "create_repository_monitor", config("slow-watch", "org/slow", 60)
         )
         slow = await requests.get()
         assert (slow.repository, slow.every, slow.cursor) == ("org/slow", 60, None)
@@ -155,7 +155,7 @@ async def test_registered_type_preview_cadences_and_shared_producer(
         assert (next_fast.repository, next_fast.cursor) == ("org/fast", "fast-1")
 
         result = (
-            await second.call_tool("get_feed", {"name": "fast-watch"})
+            await second.call_tool("get_monitor", {"name": "fast-watch"})
         ).structured_content
         assert result is not None
         assert result["events"]["repo.release"]["required"] == ["version"]
@@ -189,7 +189,7 @@ async def test_reconfigure_restarts_from_baseline_and_restart_preserves_new_posi
     path = tmp_path / "broker.db"
     async with connected(path, factory) as (host, _):
         await host.call_tool(
-            "create_repository_feed", config("watch", "org/original", 0.025)
+            "create_repository_monitor", config("watch", "org/original", 0.025)
         )
         first = await requests.get()
         first.release("old-checkpoint", "old-version")
@@ -197,7 +197,7 @@ async def test_reconfigure_restarts_from_baseline_and_restart_preserves_new_posi
         assert old.cursor == "old-checkpoint"
 
         await host.call_tool(
-            "update_feed",
+            "update_monitor",
             {"name": "watch", "config": {"repository": "org/replacement"}},
         )
         await old.stopped.wait()
@@ -218,7 +218,9 @@ async def test_reconfigure_restarts_from_baseline_and_restart_preserves_new_posi
             "fresh-checkpoint",
         )
         history = (
-            await host.call_tool("list_events", {"feed": "watch"})
+            await host.call_tool(
+                "list_events", {"amenity": "web-monitors", "name": "watch"}
+            )
         ).structured_content
         assert history is not None
         assert [event["data"]["payload"]["version"] for event in history["events"]] == [
@@ -232,26 +234,28 @@ async def test_pause_cancels_poll_and_delete_cancels_resumed_producer(
 ):
     path = tmp_path / "broker.db"
     async with connected(path, factory) as (host, _):
-        await host.call_tool("create_repository_feed", config("watch", "org/repo", 60))
+        await host.call_tool(
+            "create_repository_monitor", config("watch", "org/repo", 60)
+        )
         active = await requests.get()
 
         paused = (
-            await host.call_tool("update_feed", {"name": "watch", "paused": True})
+            await host.call_tool("update_monitor", {"name": "watch", "paused": True})
         ).structured_content
         assert paused is not None and paused["status"] == "paused"
         await active.stopped.wait()
         assert active.reply.cancelled()
         assert requests.empty()
 
-        await host.call_tool("update_feed", {"name": "watch", "paused": False})
+        await host.call_tool("update_monitor", {"name": "watch", "paused": False})
         resumed = await requests.get()
         assert resumed is not active
 
-        await host.call_tool("delete_feed", {"name": "watch"})
+        await host.call_tool("delete_monitor", {"name": "watch"})
         await resumed.stopped.wait()
         assert resumed.reply.cancelled()
         with pytest.raises(ToolError):
-            await host.call_tool("get_feed", {"name": "watch"})
+            await host.call_tool("get_monitor", {"name": "watch"})
         assert requests.empty()
 
 
@@ -270,7 +274,7 @@ async def test_invalid_custom_config_is_never_persisted(
     async with connected(path, factory) as (host, _):
         with pytest.raises(ToolError):
             await host.call_tool(
-                "create_repository_feed",
+                "create_repository_monitor",
                 {"name": "invalid", **settings},
             )
         assert not SQLiteStore(path).list_feeds()
@@ -289,11 +293,11 @@ async def test_clients_cannot_load_unregistered_python_types(
     path = tmp_path / "broker.db"
 
     async with connected(path, factory) as (host, _):
-        assert "create_unregistered_feed" not in {
+        assert "create_unregistered_monitor" not in {
             tool.name for tool in await host.list_tools()
         }
         with pytest.raises(ToolError):
-            await host.call_tool("create_unregistered_feed", {"name": "untrusted"})
+            await host.call_tool("create_unregistered_monitor", {"name": "untrusted"})
         assert not marker.exists()
         assert not SQLiteStore(path).list_feeds()
         assert requests.empty()
@@ -304,7 +308,7 @@ async def test_factory_producer_can_read_its_configured_feed_from_poll(tmp_path)
         asyncio.get_running_loop().create_future()
     )
 
-    class InspectingRepository(Feed):
+    class InspectingRepository(Monitor):
         event_models = MappingProxyType({"repo.release": Release})
 
         async def poll(self, cursor: str | None) -> Batch | None:
@@ -318,12 +322,12 @@ async def test_factory_producer_can_read_its_configured_feed_from_poll(tmp_path)
                     observed.set_result((details.name, len(history.events)))
             return None
 
-    def build(settings: RepositorySettings) -> Feed:
+    def build(settings: RepositorySettings) -> Monitor:
         return InspectingRepository("factory-template", every=settings.every)
 
-    registered = FeedType("repository", RepositorySettings, build)
+    registered = MonitorType("repository", RepositorySettings, build)
     async with connected(tmp_path / "broker.db", registered) as (host, _):
         await host.call_tool(
-            "create_repository_feed", config("managed-watch", "org/repo", 60)
+            "create_repository_monitor", config("managed-watch", "org/repo", 60)
         )
         assert await observed == ("managed-watch", 0)

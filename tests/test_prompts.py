@@ -6,9 +6,10 @@ from collections import deque
 
 import pytest
 from fastmcp import Client
+from support import build_server
 
-from croncierge import Feed, create_server, prompts
-from croncierge.prompts import PromptConfig, prompt_feed_type
+from croncierge import Monitor, prompts
+from croncierge.prompts import PromptConfig, prompt_monitor_type
 
 PAGES = {"status": "https://status.example.com/", "news": "https://example.com/news"}
 QUESTION = "Is there an ongoing incident?"
@@ -86,9 +87,9 @@ def answer(value="yes", page="status", quote="Incident open."):
 
 def build(local, **settings):
     ai = local(generator="local", allow_external=True, **settings)
-    factory = prompt_feed_type(ai, pages=PAGES)
+    factory = prompt_monitor_type(ai, pages=PAGES)
     feed = factory.build(factory.config_model.model_validate({"question": QUESTION}))
-    assert isinstance(feed, Feed)
+    assert isinstance(feed, Monitor)
     return feed
 
 
@@ -184,7 +185,7 @@ async def test_mcp_discovery_and_operator_policy(tmp_path, monkeypatch, local):
         {"generator": "local", "timeout": 31},
     ):
         with pytest.raises(ValueError):
-            prompt_feed_type(model(**bad), pages=PAGES)
+            prompt_monitor_type(model(**bad), pages=PAGES)
     ai = model(generator="local", allow_external=True)
     for bad in (
         {},
@@ -194,20 +195,20 @@ async def test_mcp_discovery_and_operator_policy(tmp_path, monkeypatch, local):
         {str(i): PAGES["status"] for i in range(9)},
     ):
         with pytest.raises(ValueError):
-            prompt_feed_type(ai, pages=bad)
-    server = create_server(
+            prompt_monitor_type(ai, pages=bad)
+    server = build_server(
         tmp_path / "prompt.db",
-        feed_types=[prompt_feed_type(ai, pages=PAGES)],
+        types=[prompt_monitor_type(ai, pages=PAGES)],
         scheduler="local",
     )
-    other = create_server(
+    other = build_server(
         tmp_path / "other.db",
-        feed_types=[prompt_feed_type(ai, pages={"separate": PAGES["news"]})],
+        types=[prompt_monitor_type(ai, pages={"separate": PAGES["news"]})],
         scheduler="local",
     )
     async with Client(server) as caller:
         tools = {tool.name: tool for tool in await caller.list_tools()}
-        prompt = tools["create_prompt_feed"]
+        prompt = tools["create_prompt_monitor"]
         assert "status, news" in prompt.description
         assert "status, news" in prompt.input_schema["description"]
         assert set(prompt.input_schema["required"]) == {"name", "question"}
@@ -215,12 +216,12 @@ async def test_mcp_discovery_and_operator_policy(tmp_path, monkeypatch, local):
             value not in str(prompt)
             for value in ("separate", "https://", "ignore-this")
         )
-        second = next(
-            item for item in await other.list_feed_types() if item.type == "prompt"
-        )
+        async with Client(other) as separate:
+            listed = {tool.name: tool for tool in await separate.list_tools()}
+        second = listed["create_prompt_monitor"]
         assert "separate" in second.description and "status, news" not in str(second)
         result = await caller.call_tool(
-            "create_prompt_feed",
+            "create_prompt_monitor",
             {"name": "check", "preview": True, "question": QUESTION},
         )
         receipt = result.structured_content
@@ -238,23 +239,23 @@ async def test_ungrounded_answer_marks_feed_retrying(tmp_path, local, caplog):
     model, _, _, replies, _ = local
     replies.append(answer(quote="unsupported text"))
     ai = model(generator="local", allow_external=True)
-    server = create_server(
+    server = build_server(
         tmp_path / "retry.db",
-        feed_types=[prompt_feed_type(ai, pages=PAGES)],
+        types=[prompt_monitor_type(ai, pages=PAGES)],
         scheduler="local",
     )
     async with asyncio.timeout(5), Client(server) as host:
         await host.call_tool(
-            "create_prompt_feed",
+            "create_prompt_monitor",
             {"name": "watch", "question": QUESTION},
         )
         while True:
-            result = await host.call_tool("get_feed", {"name": "watch"})
+            result = await host.call_tool("get_monitor", {"name": "watch"})
             check = result.structured_content.get("check")
             if check and check["status"] == "retrying":
                 break
             await asyncio.sleep(0.01)
-        assert not (await server.list_events("watch")).events
+        assert not (await server.list_events("web-monitors", "watch")).events
         assert "unsupported text" not in caplog.text
 
 

@@ -39,7 +39,7 @@ jobs:
         run: uv run --locked --group browser pytest -q --cov=src --cov-branch --cov-report=term-missing
 
   dagster-ai:
-    name: Dagster AI feeds
+    name: Dagster AI monitors
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:

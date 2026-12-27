@@ -24,9 +24,9 @@ from pydantic import (
 
 from ._connections import Connections
 from .definitions import Definition, Producer
-from .feeds import NamedEvent
 from .messages import MESSAGE_EVENT, EventId, Recipients, Text
 from .models import Context, Note, Topic
+from .monitors import NamedEvent
 
 if TYPE_CHECKING:
     from .amenities import Amenity

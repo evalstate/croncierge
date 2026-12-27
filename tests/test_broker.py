@@ -9,15 +9,14 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
-
-from croncierge import create_server
+from support import build_server
 
 MESSAGE_EVENT = "message.published"
 
 
 @pytest.fixture
 def server(tmp_path):
-    return create_server(tmp_path / "broker.db", catalog=False)
+    return build_server(tmp_path / "broker.db", off=["web-monitors"])
 
 
 @pytest.fixture
@@ -123,10 +122,12 @@ async def test_publish_rejects_invalid_arguments_without_emitting(client, change
 
 async def test_a_paused_channel_accepts_no_messages(client):
     await call(client, "create_channel", name="paused")
-    await call(client, "update_feed", name="paused", paused=True)
+    await call(client, "update_channel", name="paused", paused=True)
     with pytest.raises(ToolError):
         await call(client, "post", **{"from": "ci"}, channel="paused", message="Ready")
-    assert (await call(client, "list_events", feed="paused"))["events"] == []
+    assert (await call(client, "list_events", amenity="messages", name="paused"))[
+        "events"
+    ] == []
 
 
 async def test_history_pages_independent_repeats_with_bounded_unicode_payload(client):
@@ -144,13 +145,19 @@ async def test_history_pages_independent_repeats_with_bounded_unicode_payload(cl
     first = await call(client, "post", **args)
     second = await call(client, "post", **args)
     assert first["event_id"] != second["event_id"]
-    first_page = await call(client, "list_events", feed=channel, limit=1)
+    first_page = await call(
+        client, "list_events", amenity="messages", name=channel, limit=1
+    )
     assert first_page["events"] == [first]
     cursor = first_page["next_cursor"]
     assert cursor
     with pytest.raises(ToolError):
-        await call(client, "list_events", feed="other", after=cursor)
-    next_page = await call(client, "list_events", feed=channel, limit=1, after=cursor)
+        await call(
+            client, "list_events", amenity="messages", name="other", after=cursor
+        )
+    next_page = await call(
+        client, "list_events", amenity="messages", name=channel, limit=1, after=cursor
+    )
     assert next_page == {"events": [second], "next_cursor": None}
 
 
@@ -161,10 +168,13 @@ async def test_delete_event_removes_a_message_from_a_channel(client):
     )
     for expected in (True, False):
         deletion = await client.call_tool(
-            "delete_event", {"feed": "regular", "event_id": event["event_id"]}
+            "delete_event",
+            {"amenity": "messages", "name": "regular", "event_id": event["event_id"]},
         )
         assert deletion.data is expected
-    assert (await call(client, "list_events", feed="regular"))["events"] == []
+    assert (await call(client, "list_events", amenity="messages", name="regular"))[
+        "events"
+    ] == []
 
 
 async def test_agents_sharing_a_channel_address_each_other_and_reply(client):

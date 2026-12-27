@@ -10,10 +10,10 @@ import httpx2
 import pytest
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, poll_events_mcp
-from support import next_push
+from support import build_server, next_push
 from test_docs import DOCS, arguments, blocks
 
-from croncierge import Croncierge, Feed, markets, x_posts
+from croncierge import Monitor, markets, x_posts
 from croncierge.broker import Broker
 
 KEY = "synthetic-alpaca-key"
@@ -167,13 +167,13 @@ async def test_connected_guide_through_mcp(
     script = tmp_path / filename
     script.write_text(dict(blocks(DOCS / page, "python"))[filename], encoding="utf-8")
     monkeypatch.chdir(tmp_path)
-    server = Croncierge(tmp_path / "guide.db", feed_module=script, scheduler="local")
+    server = build_server(tmp_path / "guide.db", module=script, scheduler="local")
 
     normal_producer = Broker.producer
 
     def fast_producer(self, definition):
         source = normal_producer(self, definition)
-        assert isinstance(source, Feed)
+        assert isinstance(source, Monitor)
         return replace(source, every=0.05)
 
     monkeypatch.setattr(Broker, "producer", fast_producer)
@@ -192,7 +192,7 @@ async def test_connected_guide_through_mcp(
         assert event_type in receipt["events"]
         while True:
             detail = (
-                await client.call_tool("get_feed", {"name": request["name"]})
+                await client.call_tool("get_monitor", {"name": request["name"]})
             ).structured_content
             if (detail.get("check") or {}).get("status") == "ok":
                 break

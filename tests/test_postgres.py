@@ -8,6 +8,7 @@ from importlib import import_module
 from uuid import uuid4
 
 import pytest
+from support import build_server
 
 from croncierge.definitions import Definition
 from croncierge.events import Event
@@ -183,7 +184,6 @@ async def test_detached_job_delivers_to_an_mcp_subscriber_and_saves_for_replay(
         subscribe_events,
     )
 
-    from croncierge import Croncierge
     from croncierge._components import definitions, snapshot
     from croncierge._registrations import Registration
 
@@ -192,23 +192,23 @@ async def test_detached_job_delivers_to_an_mcp_subscriber_and_saves_for_replay(
     broker = PostgresStore(dsn)
     worker = PostgresStore(dsn, existing=True)
     script = """
-from croncierge import Batch, Feed, FeedType, Message
+from croncierge import Batch, Monitor, MonitorType, Message
 from pydantic import BaseModel
 
 class Options(BaseModel):
     station: str
 
-class Observation(Feed):
+class Observation(Monitor):
     async def poll(self, cursor):
         current = str(int(cursor or "0") + 1)
         return Batch(current, {current: Message(topic=self.name, message=current)})
 
-feed_types = [FeedType("observation", Options, lambda config: Observation(config.station, every=15))]
+monitor_types = [MonitorType("observation", Options, lambda config: Observation(config.station, every=15))]
 """
     module = tmp_path / "station.py"
     module.write_text(script)
-    monkeypatch.setenv("CRONCIERGE_FEEDS_MODULE", str(module))
-    server = Croncierge(store=broker, scheduler="dagster", feed_module=module)
+    monkeypatch.setenv("CRONCIERGE_MONITORS_MODULE", str(module))
+    server = build_server(store=broker, scheduler="dagster", module=module)
     filters = {"monitors": ["readings"]}
     async with Client(server, extensions=[EventsClientExtension()]) as subscriber:
         subscription = subscribe_events(
@@ -220,7 +220,7 @@ feed_types = [FeedType("observation", Options, lambda config: Observation(config
                 await asyncio.sleep(0.01)
             async with Client(server) as creator:
                 await creator.call_tool(
-                    "create_observation_feed",
+                    "create_observation_monitor",
                     {"name": "readings", "station": "test"},
                 )
             while not worker.registered_polls():
@@ -235,8 +235,8 @@ feed_types = [FeedType("observation", Options, lambda config: Observation(config
     with worker._transaction(write=True) as db:
         db.execute("UPDATE feed_polls SET checked=checked-16")
     assert (await asyncio.to_thread(run.execute_in_process)).success
-    restarted = Croncierge(
-        store=PostgresStore(dsn), scheduler="dagster", feed_module=module
+    restarted = build_server(
+        store=PostgresStore(dsn), scheduler="dagster", module=module
     )
     async with Client(restarted, extensions=[EventsClientExtension()]) as subscriber:
         result = await poll_events_mcp(
@@ -244,7 +244,7 @@ feed_types = [FeedType("observation", Options, lambda config: Observation(config
         )
         [new] = result.events
         assert new.data["payload"]["message"] == "2"
-        history = await restarted.list_events("readings")
+        history = await restarted.list_events("web-monitors", "readings")
         assert [e.event_id for e in history.events] == [event.event_id, new.event_id]
         assert worker.position(worker.get("readings")) == "2"
 

@@ -16,10 +16,10 @@ from pydantic import (
     TypeAdapter,
 )
 
-from ._http import PublicFeed, client, snapshot
+from ._http import PublicMonitor, client, snapshot
 from .catalog import Interval, interval_seconds
-from .definitions import FeedType
-from .feeds import Batch
+from .definitions import MonitorType
+from .monitors import Batch
 
 _API = "https://api.x.com/2/users"
 logger = logging.getLogger(__name__)
@@ -85,7 +85,7 @@ class _Page(BaseModel):
 
 
 @dataclass(frozen=True)
-class _Timeline(PublicFeed):
+class _Timeline(PublicMonitor):
     username: str = field(kw_only=True)
     token: SecretStr = field(kw_only=True, repr=False)
     max_pages: int = field(kw_only=True)
@@ -146,7 +146,7 @@ class _Timeline(PublicFeed):
                 # Persist a stop without moving since_id or publishing a partial page.
                 logger.warning(
                     "X reads for @%s stopped after %d pages. Raise max_pages "
-                    "or recreate the feed to discard the backlog.",
+                    "or recreate the monitor to discard the backlog.",
                     self.username,
                     self.max_pages,
                 )
@@ -169,16 +169,16 @@ class _Timeline(PublicFeed):
         return Batch(position.model_dump_json(), events)
 
 
-def x_feed_type(
+def x_monitor_type(
     *,
     bearer_token: str,
     allowed_accounts: Iterable[str] | None = None,
     max_pages: int = 5,
-) -> FeedType[XConfig]:
+) -> MonitorType[XConfig]:
     """Enable X reads on a trusted broker. Omit allowed_accounts to allow all handles.
 
     An operator must supply the same factory to an external Dagster sensor.
-    On overflow, paid reads stop until max_pages increases or the feed is recreated.
+    On overflow, paid reads stop until max_pages increases or the monitor is recreated.
     """
     if (
         not bearer_token
@@ -211,4 +211,4 @@ def x_feed_type(
             max_pages=max_pages,
         )
 
-    return FeedType("x", XConfig, build, cadence_field="every")
+    return MonitorType("x", XConfig, build, cadence_field="every")

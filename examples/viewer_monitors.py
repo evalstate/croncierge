@@ -9,15 +9,15 @@ from fastmcp_events import subscribe_events
 from pydantic import TypeAdapter
 
 from croncierge import Event
+from croncierge._creation import creation_tool_name
 from croncierge.definitions import PUBLIC_TYPES
-from croncierge.feed_provider import creation_tool_name
 from croncierge.models import Topic
 from croncierge.weather import RainConfig
 from examples.worker import Conflict, Worker
 
 _PUSH_TIMEOUT = 10
 
-# Keep the browser out of custom, authenticated and arbitrary-URL feeds.
+# Keep the browser out of custom, authenticated and arbitrary-URL monitors.
 TARGETS = {
     "pypi": ("package",),
     "github": ("repository",),
@@ -79,14 +79,16 @@ class Watches:
 
     async def add(self, data: dict):
         if len(self.receipts) >= 8:
-            raise Conflict("Stop a feed before adding another.")
+            raise Conflict("Stop a monitor before adding another.")
         kind = data.get("type")
         if (
             set(data) != {"name", "type", "config"}
             or not isinstance(kind, str)
             or kind not in self.forms
         ):
-            raise ValueError("Choose an available public feed and supply its settings.")
+            raise ValueError(
+                "Choose an available public monitor and supply its settings."
+            )
         name = TypeAdapter(Topic).validate_python(data["name"])
         if name in self.worker.names.values():
             raise ValueError("Choose a name outside the demo clocks.")
@@ -104,7 +106,9 @@ class Watches:
             or not preview.get("events")
             or any(preview.get(k) != v for k, v in expected.items())
         ):
-            raise Conflict("Unexpected feed preview. Check the server before retrying.")
+            raise Conflict(
+                "Unexpected monitor preview. Check the server before retrying."
+            )
         arguments = {"monitors": [name], "types": list(preview["events"])}
         subscription = subscribe_events(
             self.worker.client, "web-monitors", arguments, delivery="push"
@@ -114,7 +118,7 @@ class Watches:
         task = asyncio.create_task(self._listen(key, subscription, accepted))
         try:
             # The server sends a cursor when the stream opens, before any
-            # events. Don't create a feed if that handshake fails.
+            # events. Don't create a monitor if that handshake fails.
             try:
                 async with asyncio.timeout(_PUSH_TIMEOUT):
                     while subscription.cursor is None and not task.done():
@@ -133,7 +137,7 @@ class Watches:
                 or any(receipt.get(k) != v for k, v in expected.items())
             ):
                 raise Conflict(
-                    "Unexpected feed receipt. Check the server before retrying."
+                    "Unexpected monitor receipt. Check the server before retrying."
                 )
         except BaseException:
             # Includes cancellation of the request while waiting for a receipt.
@@ -169,7 +173,7 @@ class Watches:
     def _owned(self, data):
         key = data.get("id")
         if set(data) != {"id"} or not isinstance(key, str) or key not in self.receipts:
-            raise Conflict("This viewer is not watching that feed.")
+            raise Conflict("This viewer is not watching that monitor.")
         return key
 
     async def refresh(self, data):
@@ -190,7 +194,7 @@ class Watches:
 
     async def _matches(self, key):
         receipt = self.receipts[key]
-        current = await self.worker._call("get_feed", {"name": receipt["name"]})
+        current = await self.worker._call("get_monitor", {"name": receipt["name"]})
         matches = all(
             current[k] == receipt[k]
             for k in (
@@ -211,7 +215,7 @@ class Watches:
         try:
             async with aclosing(aiter(subscription)) as stream:
                 async for event in stream:
-                    # Hold an early match until the viewer owns this feed.
+                    # Hold an early match until the viewer owns this monitor.
                     await accepted.wait()
                     receipt = self.receipts[key]
                     data = Event.model_validate(event.data)
@@ -221,7 +225,7 @@ class Watches:
                         or data.type not in receipt["events"]
                         or not await self._matches(key)
                     ):
-                        raise Conflict("The feed changed.")
+                        raise Conflict("The monitor changed.")
                     self.worker.report(
                         "observed",
                         event=event.model_dump(
@@ -246,17 +250,17 @@ class Watches:
             try:
                 matches = await self._matches(key)
             except ToolError:
-                # The feed may already be gone. Drop only this viewer's watch.
+                # The monitor may already be gone. Drop only this viewer's watch.
                 matches = False
             if not matches:
                 await self._cancel(key)
                 self.worker.report("unwatched", name=receipt["name"], removed=False)
                 raise Conflict(
-                    "Stopped listening. The feed changed or could not be verified, so the viewer did not delete it."
+                    "Stopped listening. The monitor changed or could not be verified, so the viewer did not delete it."
                 )
-            result = await self.worker.client.call_tool("delete_feed", params)
+            result = await self.worker.client.call_tool("delete_monitor", params)
             if not result.data:
-                raise Conflict("The feed was not removed.")
+                raise Conflict("The monitor was not removed.")
         await self._cancel(key)
         self.worker.report("unwatched", name=receipt["name"], removed=not self.external)
 
@@ -272,6 +276,6 @@ class Watches:
         del self.receipts[key]
 
     async def close(self):
-        # The private server exits with the viewer. External servers own their feeds.
+        # The private server exits with the viewer. External servers own their monitors.
         for key in list(self.receipts):
             await self._cancel(key)

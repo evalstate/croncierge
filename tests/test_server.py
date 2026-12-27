@@ -14,7 +14,7 @@ from fastmcp_events import (
     subscribe_events,
 )
 from mcp.shared.exceptions import MCPError
-from support import serve
+from support import build_server, serve
 
 from croncierge import AllowedWebhooks, create_server
 
@@ -83,7 +83,7 @@ async def test_successful_creation_matches_saved_clock_at_calendar_limit(tmp_pat
             {"name": "archive", "when": "every 366d", "start": "9998-12-31T12:00Z"},
         )
         assert result.structured_content["upcoming"] == ["9998-12-31T12:00:00Z"]
-        saved = await client.call_tool("get_feed", {"name": "archive"})
+        saved = await client.call_tool("get_clock", {"name": "archive"})
         assert (
             saved.structured_content["upcoming"]
             == result.structured_content["upcoming"]
@@ -119,9 +119,11 @@ async def test_clock_delivery_uses_committed_log_without_emit(tmp_path, monkeypa
         assert attempted == []
         for event in received:
             name = event.data["name"]
-            saved = await client.call_tool("get_feed", {"name": name})
+            saved = await client.call_tool("get_clock", {"name": name})
             assert saved.structured_content["status"] == "completed"
-            history = await client.call_tool("list_events", {"feed": name})
+            history = await client.call_tool(
+                "list_events", {"amenity": "clocks", "name": name}
+            )
             assert [
                 item["event_id"] for item in history.structured_content["events"]
             ] == [event.event_id]
@@ -134,7 +136,7 @@ async def test_authenticated_worker_composes_on_http_after_caller_disconnects(tm
             "worker-token": {"client_id": "worker", "sub": "owner"},
         }
     )
-    broker = create_server(tmp_path / "broker.db", auth=tokens, catalog=False)
+    broker = build_server(tmp_path / "broker.db", auth=tokens, off=["web-monitors"])
     reports = FastMCP("Reports")
 
     @reports.tool

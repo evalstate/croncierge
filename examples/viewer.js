@@ -4,7 +4,7 @@ const text = (id, value) => {
 };
 const time = (iso) => new Date(iso).toTimeString().slice(0, 8);
 const duration = (seconds) => (seconds % 60 === 0 ? seconds / 60 + "m" : seconds + "s");
-const feed = new EventSource("/trace");
+const trace = new EventSource("/trace");
 let online = false;
 let pending = false;
 let detailed = false;
@@ -23,8 +23,8 @@ function summary(row) {
     case "created":
       return row.receipt.name + " created";
     case "observed": {
-      const { feed, type, payload } = row.event.data;
-      return feed + " · " + (payload.title || payload.version || type);
+      const { name, type, payload } = row.event.data;
+      return name + " · " + (payload.title || payload.version || type);
     }
     case "unwatched":
       return row.removed ? row.name + " removed" : "Stopped listening to " + row.name;
@@ -159,7 +159,7 @@ function clocks() {
 function controls() {
   const { wake, ping } = state.schedules;
   const disabled = !online || pending || state.disconnected;
-  for (const node of document.querySelectorAll("form button, form select, #inspect, #refresh, #addFeed, #watches button"))
+  for (const node of document.querySelectorAll("form button, form select, #inspect, #refresh, #addMonitor, #watches button"))
     node.disabled = disabled;
   $("wakeAction").hidden = !!wake;
   $("wakeStatus").hidden = !wake;
@@ -208,7 +208,7 @@ function showAgenda(row) {
 }
 
 function update() {
-  if (state.feeds) renderWatches();
+  if (state.monitors) renderWatches();
   const live = online && !state.disconnected;
   $("connection").classList.toggle("live", live);
   text("connection", live ? new URL(records[0].scheduler.url).host : "Disconnected");
@@ -222,7 +222,7 @@ function ring(snapshot) {
     document.dispatchEvent(new Event("ring"));
 }
 
-feed.onmessage = (event) => {
+trace.onmessage = (event) => {
   const snapshot = JSON.parse(event.data);
   state = snapshot.pop();
   const ready = snapshot[0];
@@ -247,7 +247,7 @@ feed.onmessage = (event) => {
   showReceipt();
   log();
 };
-feed.onerror = () => {
+trace.onerror = () => {
   online = false;
   update();
 };
@@ -348,9 +348,9 @@ function targetControl(target, field) {
 }
 
 function configureTarget() {
-  const type = $("feedType").value;
+  const type = $("monitorType").value;
   const { targets, fields } = state.forms[type];
-  const group = $("feedTargets");
+  const group = $("monitorTargets");
   group.classList.toggle("coordinates", type === "rain");
   group.replaceChildren(...targets.map((key) => targetControl(key, fields[key])));
   const field = fields[targets[0]];
@@ -363,35 +363,35 @@ function configureTarget() {
   const first = type === "rain"
     ? "A matching forecast can appear on the first check. "
     : "Only changes after the first check appear here. ";
-  text("feedScope", first +
+  text("monitorScope", first +
     (state.external ? "The server keeps checking after you stop listening or exit." :
-    "This feed runs until you remove it or exit the demo."));
+    "This monitor runs until you remove it or exit the demo."));
   const every = fields.every;
-  $("feedEvery").value = every.default || "";
-  $("feedEvery").required = every.default != null;
-  $("feedEvery").placeholder = "Source default";
+  $("monitorEvery").value = every.default || "";
+  $("monitorEvery").required = every.default != null;
+  $("monitorEvery").placeholder = "Source default";
   const interval = every.anyOf?.find((item) => item.type === "string") || every;
   text("intervalHint", interval.examples?.length ? "Examples · " + interval.examples.join(", ") : interval.description);
-  text("feedError", "");
+  text("monitorError", "");
 }
 
-$("feedType").onchange = configureTarget;
-$("addFeed").onclick = () => {
-  $("feedForm").reset();
-  $("feedType").replaceChildren();
+$("monitorType").onchange = configureTarget;
+$("addMonitor").onclick = () => {
+  $("monitorForm").reset();
+  $("monitorType").replaceChildren();
   for (const [kind, label] of Object.entries(typeLabels)) {
-    if (state.forms[kind]) $("feedType").add(new Option(label, kind));
+    if (state.forms[kind]) $("monitorType").add(new Option(label, kind));
   }
   configureTarget();
-  $("feedDialog").showModal();
+  $("monitorDialog").showModal();
 };
-$("closeFeed").onclick = () => $("feedDialog").close();
+$("closeMonitor").onclick = () => $("monitorDialog").close();
 
-async function changeWatch(method, data, path = "/feeds") {
+async function changeWatch(method, data, path = "/monitors") {
   if (pending || !online) return;
   pending = true;
   controls();
-  text("feedError", "");
+  text("monitorError", "");
   text("notice", "");
   try {
     const result = await fetch(path, {
@@ -399,35 +399,35 @@ async function changeWatch(method, data, path = "/feeds") {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
-    if (!result.ok) throw Error((await result.text()) || "Could not update the feed.");
-    if (method === "POST" && path === "/feeds") $("feedDialog").close();
+    if (!result.ok) throw Error((await result.text()) || "Could not update the monitor.");
+    if (method === "POST" && path === "/monitors") $("monitorDialog").close();
   } catch (error) {
-    text($("feedDialog").open ? "feedError" : "notice", error.message);
+    text($("monitorDialog").open ? "monitorError" : "notice", error.message);
   } finally {
     pending = false;
     controls();
   }
 }
 
-$("feedForm").onsubmit = (event) => {
+$("monitorForm").onsubmit = (event) => {
   event.preventDefault();
-  const type = $("feedType").value;
+  const type = $("monitorType").value;
   const config = {};
-  for (const input of $("feedTargets").querySelectorAll("input, select"))
+  for (const input of $("monitorTargets").querySelectorAll("input, select"))
     config[input.name] = input.type === "number" ? input.valueAsNumber : input.value.trim();
-  const every = $("feedEvery").value.trim();
+  const every = $("monitorEvery").value.trim();
   if (every) config.every = every;
-  changeWatch("POST", { type, config, name: $("feedName").value.trim() });
+  changeWatch("POST", { type, config, name: $("monitorName").value.trim() });
 };
 
 function renderWatches() {
-  $("addFeed").hidden = !Object.keys(state.forms).length;
+  $("addMonitor").hidden = !Object.keys(state.forms).length;
   const watches = $("watches");
-  const key = JSON.stringify([state.feeds, online, state.disconnected]);
+  const key = JSON.stringify([state.monitors, online, state.disconnected]);
   if (key === watches.dataset.snapshot) return;
   watches.dataset.snapshot = key;
   watches.replaceChildren();
-  for (const item of state.feeds) {
+  for (const item of state.monitors) {
     const row = document.createElement("div");
     row.className = "line";
     const name = document.createElement("span");
@@ -435,12 +435,12 @@ function renderWatches() {
     refresh.className = "checkStatus";
     refresh.setAttribute("aria-label", "Refresh status for " + item.name);
     refresh.title = "Refresh from the server";
-    refresh.onclick = () => changeWatch("POST", { id: item.id }, "/feeds/status");
+    refresh.onclick = () => changeWatch("POST", { id: item.id }, "/monitors/status");
     const check = item.check;
     const statuses = {
       pending: "Waiting for first check",
       retrying: "Retrying",
-      changed: "Feed changed",
+      changed: "Monitor changed",
       unavailable: "Status unavailable",
     };
     const last = check.last_success_at;

@@ -6,9 +6,9 @@ from dataclasses import replace
 
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, poll_events_mcp
-from support import next_push, serve
+from support import build_server, next_push, serve
 
-from croncierge import Feed, create_server, web_feeds
+from croncierge import Monitor, site_checks
 from croncierge.broker import Broker
 
 ORIGIN = "https://status.example.com"
@@ -27,20 +27,20 @@ async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
             b'{"ready":true}' if ready else b'{"ready":false}',
         )
 
-    monkeypatch.setattr(web_feeds, "_fetch", fetch)
+    monkeypatch.setattr(site_checks, "_fetch", fetch)
     producer = Broker.producer
 
     def quick_checks(self, definition):
         source = producer(self, definition)
-        assert isinstance(source, Feed)
+        assert isinstance(source, Monitor)
         return replace(source, every=0.05)
 
     monkeypatch.setattr(Broker, "producer", quick_checks)
 
     def server():
-        return create_server(
+        return build_server(
             tmp_path / "conditions.db",
-            feed_types=web_feeds.web_feed_types(origins=[ORIGIN]),
+            types=site_checks.site_check_types(sites=[ORIGIN]),
             scheduler="local",
         )
 
@@ -48,7 +48,9 @@ async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
         return Client(url + "/mcp", extensions=[EventsClientExtension()])
 
     async def history(host):
-        result = await host.call_tool("list_events", {"feed": "ready"})
+        result = await host.call_tool(
+            "list_events", {"amenity": "web-monitors", "name": "ready"}
+        )
         return result.structured_content["events"]
 
     async def wait_for_count(host, count):
@@ -66,7 +68,7 @@ async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
         ):
             pending, _ = await next_push(early, "web-monitors", FILTER, stack, tasks)
             await early.call_tool(
-                "create_json_feed",
+                "create_json_monitor",
                 {"name": "ready", "url": URL, "path": "/ready", "equals": True},
             )
             first = await pending
@@ -84,7 +86,7 @@ async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
 
         async with serve(server().http_app()) as (url, _), client(url) as restarted:
             while True:
-                detail = await restarted.call_tool("get_feed", {"name": "ready"})
+                detail = await restarted.call_tool("get_monitor", {"name": "ready"})
                 if (detail.structured_content.get("check") or {}).get("status") == "ok":
                     break
                 await asyncio.sleep(0.01)

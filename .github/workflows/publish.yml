@@ -51,12 +51,12 @@ jobs:
         run: |
           uv build --no-sources
           uvx --isolated twine@7.0.0 check --strict dist/*
-      - name: Exercise the installed server and offline feeds outside the checkout
+      - name: Exercise the installed server and offline sources outside the checkout
         working-directory: ${{ runner.temp }}
         run: |
           wheel=("$GITHUB_WORKSPACE"/dist/croncierge-*.whl)
           uvx --isolated --from "${wheel[0]}" croncierge --help
-          uvx --isolated --from "${wheel[0]}" croncierge feeds
+          uvx --isolated --from "${wheel[0]}" croncierge sources
           uvx --isolated --from "${wheel[0]}" croncierge listen --help
           uv run --isolated --no-project --with "${wheel[0]}" \
             --with 'pytest>=9' --with 'pytest-asyncio>=1.2' --with 'trustme>=1.2' \

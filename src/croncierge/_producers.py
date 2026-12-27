@@ -1,4 +1,4 @@
-"""Trusted producer declarations shared by a broker and its Dagster workers."""
+"""Trusted monitor declarations shared by a broker and its Dagster workers."""
 
 import asyncio
 import logging
@@ -15,15 +15,15 @@ import httpx2
 
 from ._http import _retry_delay
 from ._polls import marker
-from .definitions import Definition, FeedType
+from .definitions import Definition, MonitorType
 from .events import producer_event
-from .feeds import Feed, failure
+from .monitors import Monitor, failure
 from .postgres import PostgresStore
 from .sqlite import SQLiteStore, SQLStore
 from .weather import rain
 
 WORKER_REQUIRED = (
-    "Load custom polling feeds with feed_module so Dagster workers can import them. "
+    "Load your own monitors with WebMonitors(module=...) so Dagster workers can import them. "
     "Use scheduler='local' for an in-process test."
 )
 
@@ -45,8 +45,8 @@ def worker_store() -> SQLStore:
 
 def declarations(
     module: str | None,
-) -> tuple[tuple[FeedType[Any], ...], tuple[Feed, ...]]:
-    """Only the operator may select a module. Feed settings never supply imports."""
+) -> tuple[tuple[MonitorType[Any], ...], tuple[Monitor, ...]]:
+    """Only the operator may select a module. A monitor's settings never supply imports."""
     if not module:
         return (), ()
     try:
@@ -56,39 +56,39 @@ def declarations(
                 raise FileNotFoundError
             # Run just this operator-selected file. Do not add its directory to
             # the import path of the broker or any of the other checks.
-            exports = runpy.run_path(str(path), run_name="croncierge_feeds")
+            exports = runpy.run_path(str(path), run_name="croncierge_monitors")
         else:
             exports = vars(import_module(module))
-        types = tuple(exports.get("feed_types", ()))
-        feeds = tuple(exports.get("feeds", ()))
+        types = tuple(exports.get("monitor_types", ()))
+        monitors = tuple(exports.get("monitors", ()))
     except Exception as error:  # noqa: BLE001 - never include configuration secrets
         raise ValueError(
-            f"Cannot load the operator's feed module ({type(error).__name__}). "
+            f"Cannot load the operator's monitor module ({type(error).__name__}). "
             "Check the module, its dependencies and its environment."
         ) from None
-    if not (types or feeds) or not (
-        all(isinstance(item, FeedType) for item in types)
-        and all(isinstance(item, Feed) and item.polling for item in feeds)
+    if not (types or monitors) or not (
+        all(isinstance(item, MonitorType) for item in types)
+        and all(isinstance(item, Monitor) for item in monitors)
     ):
-        raise ValueError("A feed module must export feed_types or polling feeds.")
-    return types, feeds
+        raise ValueError("A monitor module must export monitor_types or monitors.")
+    return types, monitors
 
 
 def resolve(
     feed: Definition,
-    feed_types: Sequence[FeedType[Any]],
-    feeds: Sequence[Feed],
-) -> Feed:
+    monitor_types: Sequence[MonitorType[Any]],
+    monitors: Sequence[Monitor],
+) -> Monitor:
     if public := feed.public_source:
         source, seconds = public
         return source.producer(name=feed.name, seconds=seconds)
     if feed.type == "installed":
-        return {item.name: item for item in feeds}[feed.name]
-    factory = {item.name: item for item in (*feed_types, rain)}[feed.type]
+        return {item.name: item for item in monitors}[feed.name]
+    factory = {item.name: item for item in (*monitor_types, rain)}[feed.type]
     settings = factory.config_model.model_validate(feed.config, extra="forbid")
     producer = factory.build(settings)
-    if not isinstance(producer, Feed) or not producer.polling:
-        raise ValueError("Expected a polling source.")
+    if not isinstance(producer, Monitor):
+        raise TypeError("A worker can only run a Monitor.")
     return producer
 
 
@@ -97,8 +97,8 @@ async def check(
     feed: Definition,
     cursor: str | None,
     *,
-    feed_types: Sequence[FeedType[Any]] = (),
-    feeds: Sequence[Feed] = (),
+    monitor_types: Sequence[MonitorType[Any]] = (),
+    monitors: Sequence[Monitor] = (),
     environment: bool = False,
 ) -> bool:
     """One read. Commit the events, checkpoint and backoff in one transaction."""
@@ -109,17 +109,12 @@ async def check(
     done = False
     try:
         if environment and not feed.public_source and feed.type != rain.name:
-            feed_types, feeds = declarations(os.getenv("CRONCIERGE_FEEDS_MODULE"))
-            if origins := os.getenv("CRONCIERGE_FEED_ORIGINS"):
-                from .web_feeds import web_feed_types
+            from .web_monitors import worker_types
 
-                feed_types = (*feed_types, *web_feed_types(origins=origins.split(",")))
-            if feed.type in {"decision", "agent"}:
-                from .web_monitors import worker_types
-
-                # The operator's own type of the same name wins.
-                feed_types = (*worker_types(), *feed_types)
-        source = resolve(feed, feed_types, feeds)
+            # The operator's own type of the same name wins.
+            own, monitors = declarations(os.getenv("CRONCIERGE_MONITORS_MODULE"))
+            monitor_types = (*worker_types(), *own)
+        source = resolve(feed, monitor_types, monitors)
         async with asyncio.timeout(source.timeout):
             batch = await source.read(cursor)
         if batch is not None:
@@ -131,7 +126,7 @@ async def check(
             done = batch.done
     except Exception as error:  # noqa: BLE001 - upstream diagnostics can contain secrets
         reason = failure(error)
-        logger.warning("Feed %s failed (%s).", feed.name, reason)
+        logger.warning("Monitor %s failed (%s).", feed.name, reason)
         delay = (
             _retry_delay(error.response, 0)
             if isinstance(error, httpx2.HTTPStatusError)

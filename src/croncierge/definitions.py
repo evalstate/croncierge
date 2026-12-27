@@ -1,4 +1,4 @@
-"""Named instances of feed types installed by a server operator."""
+"""Saved channels, clocks and monitors, and the types of monitor a server offers."""
 
 from __future__ import annotations
 
@@ -28,12 +28,12 @@ from .catalog import (
     interval_seconds,
     resolve_source,
 )
-from .feeds import Feed, MCPFeed
 from .models import Context, Note, Schedule, Topic
+from .monitors import MCPMonitor, Monitor
 from .npm import NpmPackage
 from .timing import instant
 
-Producer = Feed | MCPFeed
+Producer = Monitor | MCPMonitor
 Settings = TypeVar("Settings", bound=BaseModel)
 Retention = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,8}[smhd]$")]
 EventCount = Annotated[int, Field(ge=1)]
@@ -89,7 +89,7 @@ class ClockConfig(BaseModel):
 
 
 def _renamed(config: Any) -> Any:
-    """Accept until, the earlier name of a clock's stop_at, including in saved feeds."""
+    """Accept until, the earlier name of a clock's stop_at, including in saved clocks."""
     if not isinstance(config, dict) or "until" not in config:
         return config
     if config.get("stop_at") is not None:
@@ -170,7 +170,9 @@ class IncidentsConfig(BaseModel):
     @classmethod
     def known_service(cls, value: str) -> str:
         if value not in STATUS_SERVICES:
-            raise ValueError("Choose a service listed in the incident feed schema.")
+            raise ValueError(
+                "Choose a service listed in the schema of create_incident_monitor."
+            )
         return value
 
     @property
@@ -183,7 +185,7 @@ class CatalogConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     source: str = Field(
-        description="Public source ID from list_catalog, pypi/<package>, npm/<package> or github/<owner>/<repo>.",
+        description="Public source ID, such as pypi/<package>, npm/<package> or github/<owner>/<repo>.",
         examples=["status/github", "earthquakes/4.5", "fastmcp"],
     )
     every: Interval | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -219,7 +221,7 @@ def _names(fields: str | tuple[str, ...] | None) -> set[str]:
 
 
 @dataclass(frozen=True)
-class FeedType(Generic[Settings]):
+class MonitorType(Generic[Settings]):
     """An operator-supplied, synchronous factory for a configured producer.
 
     Keep credentials in the factory's closure. The config is visible to every
@@ -236,7 +238,7 @@ class FeedType(Generic[Settings]):
         TypeAdapter(Topic).validate_python(self.name)
         if _names(self.cadence_field) - self.config_model.model_fields.keys():
             raise ValueError(
-                "cadence_field must name a field in the feed's configuration."
+                "cadence_field must name a field in the monitor's settings."
             )
 
 
@@ -251,7 +253,7 @@ BUILTINS: ConfigModels = {
 def _settings(models: ConfigModels, kind: str, config: dict[str, Any]) -> BaseModel:
     model = models.get(kind)
     if model is None:
-        raise ValueError(f"Unknown feed type {kind!r}. Call list_feed_types.")
+        raise ValueError(f"Unknown type {kind!r}.")
     return model.model_validate(config, extra="forbid")
 
 
@@ -274,7 +276,7 @@ def _end(stop_at: str | None, now: datetime) -> datetime | None:
 
 
 class Definition(BaseModel):
-    """Durable feed settings and clock state. Producers are rebuilt on startup."""
+    """Durable settings and clock state. Producers are rebuilt on startup."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -322,12 +324,12 @@ class Definition(BaseModel):
             if self.clock and self.paused != self.clock.paused:
                 raise ValueError("Inconsistent clock state.")
         elif self.clock:
-            raise ValueError("Only clock feeds have a deadline.")
+            raise ValueError("Only clocks have a deadline.")
         for stop in ("stop_n", "stop_at"):
             if getattr(self, stop) and stop in self.config:
-                raise ValueError(f"Set {stop} inside config for this type of feed.")
+                raise ValueError(f"Set {stop} inside config for this type.")
         if self.type in UNSTOPPABLE and (self.stop_n or self.stop_at):
-            raise ValueError(f"A {self.type} feed does not take stop conditions.")
+            raise ValueError(f"A {self.type} does not take stop conditions.")
         return self
 
     @property
@@ -427,11 +429,11 @@ class Definition(BaseModel):
                 "Supply config, paused, snooze_until, retention, stop_n or stop_at."
             )
         if self.completed_at:
-            raise ValueError("This feed has completed. Create a new feed.")
+            raise ValueError("This has completed. Create a new one.")
         if self.type == "installed" and (config is not None or any(stops)):
-            raise ValueError("The server operator configures this feed.")
+            raise ValueError("This is configured in the server's Python code.")
         if snooze_until is not None and self.clock is None:
-            raise ValueError("Only clock feeds support snoozing.")
+            raise ValueError("Only clocks can be snoozed.")
 
         # Reject work started before a pause/resume or a config change, even
         # when the new settings happen to match the old ones again.

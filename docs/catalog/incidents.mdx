@@ -8,12 +8,12 @@ import Services from '/snippets/catalog/incidents.mdx'
 ## Subscribe to a service
 
 <Prompt description="GitHub incidents">
-Subscribe to Croncierge’s incident feed for GitHub. Send me the title, current status, and report link for each new incident or update.
+Subscribe to Croncierge’s incident monitor for GitHub. Send me the title, current status, and report link for each new incident or update.
 </Prompt>
 
 Send this to an agent [connected to Croncierge](/quickstart#connect-your-own-agent). Croncierge checks GitHub’s status page every two minutes by default. It skips past updates on the first check. If an incident is already underway, you’ll hear about the next update.
 
-To confirm that the feed is running, ask when Croncierge [last checked GitHub’s status page](/catalog#check-a-feed).
+To confirm that the monitor is running, ask when Croncierge [last checked GitHub’s status page](/catalog#check-a-monitor).
 
 ## Services
 
@@ -25,14 +25,14 @@ An operator can also [enable another Statuspage site](/catalog/web#add-a-statusp
 
 ## Incident details
 
-GitHub marked [Incident with Webhooks](https://www.githubstatus.com/incidents/3frb6d8ttxj6) resolved at 21:00 UTC on December 13, 2026. This is a past update, so a new feed won’t announce it.
+GitHub marked [Incident with Webhooks](https://www.githubstatus.com/incidents/3frb6d8ttxj6) resolved at 21:00 UTC on December 13, 2026. This is a past update, so a new monitor won’t announce it.
 
-One incident can have several updates. If you’re waiting for recovery, ask “Use Croncierge’s GitHub incident feed to tell me only when an incident is resolved.”
+One incident can have several updates. If you’re waiting for recovery, ask “Use Croncierge’s GitHub incident monitor to tell me only when an incident is resolved.”
 
 <Accordion title="MCP request and subscription">
-  For [`create_incident_feed`](/reference/tools#create_incident_feed), choose a `service` from the [supported services](#services).
+  For [`create_incident_monitor`](/reference/tools#create_incident_monitor), choose a `service` from the [supported services](#services).
 
-  ```json create_incident_feed
+  ```json create_incident_monitor
   {
     "name": "github-status",
     "service": "github",
@@ -40,7 +40,7 @@ One incident can have several updates. If you’re waiting for recovery, ask “
   }
   ```
 
-  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this feed, use its name and skip creation.
+  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this monitor, use its name and skip creation.
 
   ```json web-monitors
   {"monitors": ["github-status"]}
@@ -59,7 +59,7 @@ One incident can have several updates. If you’re waiting for recovery, ask “
     "name": "github-status",
     "type": "status.incident",
     "payload": {
-      "feed": "status/github",
+      "source": "status/github",
       "kind": "resolved",
       "title": "Incident with Webhooks",
       "url": "https://www.githubstatus.com/incidents/3frb6d8ttxj6",

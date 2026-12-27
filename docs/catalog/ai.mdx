@@ -9,7 +9,7 @@ An agent monitor uses an agent to collect information. Use one when you know wha
 Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
 </Prompt>
 
-If you already know the page, use a [decision monitor](/catalog/decisions). It uses a model to evaluate that page, which costs less. For package releases or service incidents, use a [feed that needs no model](/catalog).
+If you already know the page, use a [decision monitor](/catalog/decisions). It uses a model to evaluate that page, which costs less. For package releases or service incidents, use a [monitor that needs no model](/catalog).
 
 ## Tasks that work well
 
@@ -17,12 +17,12 @@ If you already know the page, use a [decision monitor](/catalog/decisions). It u
 | --- | --- |
 | Tell me when PyCon US opens its call for proposals. Include the deadline. | After one event |
 | Tell me about any new hurricane that threatens land, and when its forecast changes significantly. | At the end of the season |
-| Find new tutorials about FastMCP. Skip anything published before this feed’s last check. | When you turn it off |
+| Find new tutorials about FastMCP. Skip anything published before this monitor’s last check. | When you turn it off |
 
 Say what counts as worth reporting. The agent sees only the task and its `context`, so include any place, date, or name it needs.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the feed. An agent can report something on its first check.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor. An agent can report something on its first check.
 
   ```json web-monitors
   {"monitors": ["pycon-cfp"]}
@@ -46,27 +46,27 @@ Say what counts as worth reporting. The agent sees only the task and its `contex
 
 ## Turn itself off
 
-By default an agent monitor runs until you pause or delete it. Set any of these to give it an ending. The first one met turns the feed off.
+By default an agent monitor runs until you pause or delete it. Set any of these to give it an ending. The first one met turns the monitor off.
 
-| Setting | The feed ends |
+| Setting | The monitor ends |
 | --- | --- |
 | `stop_n` | After this many findings. Use `1` to hear about something once. |
 | `stop_at` | At this time, given as a delay such as `in 30d` or an ISO time with a UTC offset. The ending notice arrives with the next check. |
 | `stop_when` | When the agent finds evidence for a condition you describe, such as “The call for proposals has closed.” |
 
-The last event is `monitor.finished`. It carries the final finding, so you get one callback for the news and the ending. Its `reason` is `count`, `condition`, or `expired`. The feed’s status becomes `completed`, and it disappears when its last event expires.
+The last event is `monitor.finished`. It carries the final finding, so you get one callback for the news and the ending. Its `reason` is `count`, `condition`, or `expired`. The monitor’s status becomes `completed`, and it disappears when its last event expires.
 
-You can change the ending of a running feed with [`update_feed`](/reference/tools#update_feed). The agent keeps its memory. Changing the `task` starts a new one.
+You can change the ending of a running monitor with [`update_monitor`](/reference/tools#update_monitor). The agent keeps its memory. Changing the `task` starts a new one.
 
 ## What it remembers
 
 Croncierge saves the time of the last successful check and the 30 most recent findings, and shows them to the agent on the next check. It saves them together with the events, so a crash can’t lose a finding or send it twice.
 
-The agent decides whether a finding is new. It can still repeat itself in different words or miss something. If you need every item exactly once, use a feed that reads the source directly.
+The agent decides whether a finding is new. It can still repeat itself in different words or miss something. If you need every item exactly once, use a monitor that reads the source directly.
 
 ## Choose a model
 
-Each feed names its own `model`, so a cheap model can check the weather while a stronger one reads release notes. These settings go to [Dagster AI’s](https://pypi.org/project/dagster-ai/) `ai.prompt`.
+Each monitor names its own `model`, so a cheap model can check the weather while a stronger one reads release notes. These settings go to [Dagster AI’s](https://pypi.org/project/dagster-ai/) `ai.prompt`.
 
 | Setting | What it does |
 | --- | --- |
@@ -76,7 +76,7 @@ Each feed names its own `model`, so a cheap model can check the weather while a 
 | `max_turns` | The most model turns in one check, up to 20. The default is 8. |
 | `agent_retries` | How many times the agent may correct an invalid answer. The default is 1. |
 
-You can change the model of a running feed with [`update_feed`](/reference/tools#update_feed), and the agent keeps its memory. Changing `context` clears it.
+You can change the model of a running monitor with [`update_monitor`](/reference/tools#update_monitor), and the agent keeps its memory. Changing `context` clears it.
 
 ## Enable agent monitors
 
@@ -87,16 +87,16 @@ export ANTHROPIC_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
-Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--feed-env`. If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), use Python 3.11 to 3.13 and set the keys on the workers. To turn off agent and decision monitors, pass [`--disable web-monitors`](/amenities#turn-one-off).
+Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--monitor-env`. If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), use Python 3.11 to 3.13 and set the keys on the workers. To turn off agent and decision monitors, pass [`--disable web-monitors`](/amenities#turn-one-off).
 
-Any client of the server can create agent monitors on your account with any model your keys allow, and a feed keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes, and searches are billed by your provider. Set a spending limit there.
+Any client of the server can create agent monitors on your account with any model your keys allow, and a monitor keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes, and searches are billed by your provider. Set a spending limit there.
 
-If a check fails, [`get_feed`](/reference/tools#get_feed) shows the reason in `check.error`. The feed tries again at the next interval.
+If a check fails, [`get_monitor`](/reference/tools#get_monitor) shows the reason in `check.error`. The monitor tries again at the next interval.
 
 To change the shortest interval or the most turns, use [`WebMonitors(min_every="1h", max_turns=8)`](/amenities#turn-one-off).
 
 <Accordion title="Limit the models">
-  To choose which models clients can use, or to set a default, bind the feed type in a [feed module](/feeds#load-a-feed-module).
+  To choose which models clients can use, or to set a default, bind the monitor type in a [monitor module](/feeds#load-a-monitor-module).
 
   ```python ai_policy.py
   from dagster_ai import AI
@@ -109,8 +109,8 @@ To change the shortest interval or the most turns, use [`WebMonitors(min_every="
       allow_external=True,
       timeout=180,
   )
-  feed_types = [agent_monitor_type(ai, min_every="1h", max_turns=8)]
+  monitor_types = [agent_monitor_type(ai, min_every="1h", max_turns=8)]
   ```
 
-  Load it with `--feed-module ./ai_policy.py`. It replaces the built-in agent monitor.
+  Load it with `--monitor-module ./ai_policy.py`. It replaces the built-in agent monitor.
 </Accordion>

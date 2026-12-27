@@ -147,9 +147,11 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
                         "scheduled_for": receipt.structured_content["next_at"],
                     },
                 }
-                completed = await worker.call_tool("get_feed", {"name": "release"})
+                completed = await worker.call_tool("get_clock", {"name": "release"})
                 assert completed.structured_content["status"] == "completed"
-                history = await worker.call_tool("list_events", {"feed": "release"})
+                history = await worker.call_tool(
+                    "list_events", {"amenity": "clocks", "name": "release"}
+                )
                 assert [
                     item["event_id"] for item in history.structured_content["events"]
                 ] == [event.event_id]

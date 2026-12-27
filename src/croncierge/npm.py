@@ -8,9 +8,9 @@ from urllib.parse import quote
 
 from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter
 
-from ._http import PublicFeed, snapshot
+from ._http import PublicMonitor, snapshot
 from ._http import client as _client
-from .feeds import Batch
+from .monitors import Batch
 
 NpmPackage = Annotated[
     str,
@@ -68,7 +68,7 @@ def _changes(
 
 
 @dataclass(frozen=True)
-class NpmReleases(PublicFeed):
+class NpmReleases(PublicMonitor):
     """Read publication times, including releases on older maintenance branches."""
 
     package: str = field(kw_only=True)

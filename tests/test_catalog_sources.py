@@ -11,7 +11,7 @@ import httpx2
 import pytest
 from fastmcp import Client
 
-from croncierge import Croncierge, _http, catalog, get_feed
+from croncierge import Croncierge, _http, catalog, public_monitor
 
 
 def mock_source(monkeypatch, url, responses):
@@ -78,7 +78,7 @@ async def test_github_filters_orders_and_does_not_reemit_reappearing_releases(
             ('"three"', snapshot('"four"', [early, late])),
         ],
     )
-    source = get_feed("github/astral-sh/uv")
+    source = public_monitor("github/astral-sh/uv")
     baseline = await source.read(None)
     assert baseline is not None and not baseline.events
 
@@ -86,8 +86,8 @@ async def test_github_filters_orders_and_does_not_reemit_reappearing_releases(
     assert change is not None
     assert list(change.events) == ["2", "3"]
     [first, _] = change.events.values()
-    assert isinstance(first, catalog.FeedUpdate)
-    assert first.feed == source.name and first.kind == "release"
+    assert isinstance(first, catalog.SourceUpdate)
+    assert first.source == source.name and first.kind == "release"
     assert first.occurred_at == datetime(2026, 12, 21, 12, tzinfo=UTC)
     assert first.details["tag"] == "1.2.2"
     assert "Raw notes" not in first.model_dump_json()
@@ -116,7 +116,7 @@ async def test_github_rolling_window_keeps_latest_time_through_deletion(monkeypa
             ),
         ],
     )
-    source = get_feed("github/astral-sh/uv")
+    source = public_monitor("github/astral-sh/uv")
     baseline = await source.read(None)
     assert baseline is not None and not baseline.events
     replaced = await source.read(baseline.cursor)
@@ -128,7 +128,7 @@ async def test_github_rolling_window_keeps_latest_time_through_deletion(monkeypa
 
 
 async def test_public_feed_retries_at_cadence_or_upstream_deadline(monkeypatch):
-    source = get_feed("github/astral-sh/uv")
+    source = public_monitor("github/astral-sh/uv")
     cadence = source.every
     now = datetime(2026, 12, 20, tzinfo=UTC)
     sleep = AsyncMock()
@@ -205,7 +205,7 @@ async def test_github_failures_retry_with_last_good_cursor(monkeypatch):
             ('"base"', snapshot('"good"', [new, old])),
         ],
     )
-    source = get_feed("github/astral-sh/uv")
+    source = public_monitor("github/astral-sh/uv")
     baseline = await source.read(None)
     assert baseline is not None
     with pytest.raises(ValueError):
@@ -265,7 +265,7 @@ async def test_status_uses_independent_update_ids_and_keeps_raw_text_out(monkeyp
             ),
         ],
     )
-    source = get_feed("status/github")
+    source = public_monitor("status/github")
     baseline = await source.read(None)
     assert baseline is not None and not baseline.events
 
@@ -275,8 +275,8 @@ async def test_status_uses_independent_update_ids_and_keeps_raw_text_out(monkeyp
         "outage:close",
     ]
     [first, last] = change.events.values()
-    assert isinstance(first, catalog.FeedUpdate) and isinstance(
-        last, catalog.FeedUpdate
+    assert isinstance(first, catalog.SourceUpdate) and isinstance(
+        last, catalog.SourceUpdate
     )
     assert first.kind == "monitoring" and last.kind == "resolved"
     assert urlsplit(str(last.url)).hostname == "www.githubstatus.com"
@@ -333,7 +333,7 @@ async def test_usgs_valid_empty_baseline_ordering_milliseconds_and_identity_dedu
             ),
         ],
     )
-    source = get_feed("earthquakes/4.5")
+    source = public_monitor("earthquakes/4.5")
     baseline = await source.read(None)
     assert baseline is not None and not baseline.events
     with pytest.raises(ValueError, match="Incomplete USGS"):
@@ -343,7 +343,7 @@ async def test_usgs_valid_empty_baseline_ordering_milliseconds_and_identity_dedu
     assert changed is not None
     assert list(changed.events) == ["us-first", "us-later"]
     first = changed.events["us-first"]
-    assert isinstance(first, catalog.FeedUpdate)
+    assert isinstance(first, catalog.SourceUpdate)
     assert first.kind == "earthquake"
     assert first.occurred_at == datetime.fromtimestamp((start + 1203) / 1000, tz=UTC)
     revision = await source.read(changed.cursor)
@@ -374,7 +374,7 @@ async def test_pypi_catalog_is_project_specific(monkeypatch):
             ('"one"', snapshot('"two"', index(2, "2.12.0", "2.12.1", "3.0.0rc1"))),
         ],
     )
-    source = get_feed("pypi/pydantic")
+    source = public_monitor("pypi/pydantic")
     baseline = await source.read(None)
     assert baseline is not None and not baseline.events
     with pytest.raises(ValueError, match="different project"):
@@ -382,7 +382,7 @@ async def test_pypi_catalog_is_project_specific(monkeypatch):
     changed = await source.read(baseline.cursor)
     assert changed is not None and list(changed.events) == ["2.12.1"]
     [release] = changed.events.values()
-    assert isinstance(release, catalog.FeedUpdate)
+    assert isinstance(release, catalog.SourceUpdate)
     assert str(release.url) == "https://pypi.org/project/pydantic/2.12.1/"
 
 
@@ -395,7 +395,7 @@ async def test_catalog_check_reports_retry_and_recovers_without_emitting_baselin
     retry_allowed = asyncio.Event()
 
     async def wait_before_retry(delay):
-        assert delay == get_feed(source_id).every
+        assert delay == public_monitor(source_id).every
         retry_started.set()
         await retry_allowed.wait()
 
@@ -416,11 +416,13 @@ async def test_catalog_check_reports_retry_and_recovers_without_emitting_baselin
     server = Croncierge(tmp_path / "catalog.db", scheduler="local")
     async with asyncio.timeout(5), Client(server) as host:
         await host.call_tool(
-            "create_github_feed",
+            "create_github_monitor",
             {"name": "uv", "repository": "astral-sh/uv"},
         )
         await retry_started.wait()
-        retrying = (await host.call_tool("get_feed", {"name": "uv"})).structured_content
+        retrying = (
+            await host.call_tool("get_monitor", {"name": "uv"})
+        ).structured_content
         assert retrying is not None
         assert retrying["status"] == "active"
         assert retrying["check"] == {
@@ -433,7 +435,7 @@ async def test_catalog_check_reports_retry_and_recovers_without_emitting_baselin
         retry_allowed.set()
         while True:
             recovered = (
-                await host.call_tool("get_feed", {"name": "uv"})
+                await host.call_tool("get_monitor", {"name": "uv"})
             ).structured_content
             assert recovered is not None
             if recovered["check"]["status"] == "ok":
@@ -442,12 +444,16 @@ async def test_catalog_check_reports_retry_and_recovers_without_emitting_baselin
         assert recovered["status"] == "active"
         assert datetime.fromisoformat(recovered["check"]["last_success_at"]).tzinfo
         history = (
-            await host.call_tool("list_events", {"feed": "uv"})
+            await host.call_tool(
+                "list_events", {"amenity": "web-monitors", "name": "uv"}
+            )
         ).structured_content
         assert history is not None and history["events"] == []
 
-        await host.call_tool("update_feed", {"name": "uv", "paused": True})
-        paused = (await host.call_tool("get_feed", {"name": "uv"})).structured_content
+        await host.call_tool("update_monitor", {"name": "uv", "paused": True})
+        paused = (
+            await host.call_tool("get_monitor", {"name": "uv"})
+        ).structured_content
         assert paused is not None
         assert paused["status"] == "paused"
         assert paused.get("check") is None

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator
 from contextlib import aclosing, asynccontextmanager, nullcontext
 from copy import copy
 from datetime import UTC, datetime
@@ -21,11 +21,11 @@ from ._polls import watch_polls
 from ._producers import WORKER_REQUIRED
 from ._registrations import Registration
 from .amenities import Amenity, run_timers
-from .definitions import BUILTINS, PUBLIC_TYPES, Definition, FeedType, Producer
+from .definitions import BUILTINS, PUBLIC_TYPES, Definition, MonitorType, Producer
 from .events import AmenityEvents, Event, event_schema, producer_event
-from .feeds import Feed, FeedCheck, MCPFeed, ProjectionError, failure
 from .log import GROUPS, BrokerLog
 from .message_board import Messages
+from .monitors import Check, MCPMonitor, Monitor, ProjectionError, failure
 from .postgres import PostgresStore
 from .runtime import Timer, commit
 from .sqlite import SQLiteStore, SQLStore, _group, _wrong_type
@@ -35,6 +35,7 @@ from .webhooks import AllowedWebhooks
 
 if TYPE_CHECKING:
     from .server import Croncierge
+    from .web_monitors import WebMonitors
 
 logger = logging.getLogger(__name__)
 
@@ -46,14 +47,12 @@ class Broker:
         store: Store,
         webhooks: AllowedWebhooks | None,
         *,
-        feed_types: Sequence[FeedType[Any]],
-        catalog: bool,
+        web: WebMonitors | None,
         clocks: bool,
         scheduler: str | DagsterDeployment,
         dagster_env: dict[str, str] | None,
-        inline_types: set[str],
     ):
-        self.inline_types = inline_types
+        self.inline_types = web._inline if web else frozenset()
         self.embedded = None
         self.deployment: DeploymentSync | None = None
         self._destination = None
@@ -83,7 +82,7 @@ class Broker:
         self.running = False
         self.stopped = False
         self.models = dict(BUILTINS)
-        if not catalog:
+        if web is None:
             for kind in PUBLIC_TYPES:
                 del self.models[kind]
         self.clocks = clocks
@@ -93,17 +92,17 @@ class Broker:
                     "Turning off clocks requires SQLiteStore or PostgresStore."
                 )
             del self.models["clock"]
-        self.custom: dict[str, FeedType[Any]] = {}
-        if catalog:
+        self.custom: dict[str, MonitorType[Any]] = {}
+        if web:
             self.models[rain.name] = rain.config_model
             self.custom[rain.name] = rain
-        for item in feed_types:
+        for item in web._types if web else ():
             if (
                 item.name in self.models
                 or item.name in PUBLIC_TYPES
                 or item.name in {"installed", rain.name}
             ):
-                raise ValueError(f"Duplicate or reserved feed type: {item.name}")
+                raise ValueError(f"Duplicate or reserved type: {item.name}")
             self.models[item.name] = item.config_model
             self.custom[item.name] = item
         self.installed: dict[str, Producer] = {}
@@ -114,7 +113,7 @@ class Broker:
         self.events = AmenityEvents(log=self.log, webhooks=webhooks)
         self.timer = Timer(self._tick)
         self.sources_changed = asyncio.Event()
-        self.checks: dict[tuple[str, int], FeedCheck] = {}
+        self.checks: dict[tuple[str, int], Check] = {}
         # A replacement factory can reject saved settings even if its Pydantic
         # model hasn't changed. Check before serving tools, outside write locks.
         self._unavailable: dict[str, tuple[dict[str, Any], str]] = {}
@@ -129,7 +128,7 @@ class Broker:
     def _unavailable_source(self, feed: Definition, error: Exception) -> None:
         reason = failure(error)
         self._unavailable[feed.id] = feed.config, reason
-        logger.error("Cannot load feed %s (%s)", feed.name, reason)
+        logger.error("Cannot load %s (%s)", feed.name, reason)
 
     def load_error(self, feed: Definition) -> str | None:
         """Why this server rejected the feed's current settings."""
@@ -137,7 +136,7 @@ class Broker:
             # In 0.1.0a1, this type asked a question about one page.
             return "This check is now a decision monitor. Delete it and use create_decision_monitor."
         if feed.type == "aggregate":
-            return "Croncierge no longer combines feeds. Delete this one, and list each one when you subscribe."
+            return "Croncierge no longer combines monitors. Delete this one, and list each of them when you subscribe."
         config, reason = self._unavailable.get(feed.id, (None, None))
         return reason if config == feed.config else None
 
@@ -147,9 +146,7 @@ class Broker:
             return self.installed.get(definition.name)
         if definition.type in PUBLIC_TYPES:
             if "catalog" not in self.models:
-                raise ValueError(
-                    "The server operator has turned off feeds that watch a source."
-                )
+                raise ValueError("The server operator has turned off web monitors.")
             public = definition.public_source
             assert public is not None
             source, seconds = public
@@ -158,7 +155,7 @@ class Broker:
             return None
         factory = self.custom.get(definition.type)
         if factory is None:
-            raise ValueError(f"Unknown feed type {definition.type!r}.")
+            raise ValueError(f"Unknown type {definition.type!r}.")
         settings = factory.config_model.model_validate(
             definition.config, extra="forbid"
         )
@@ -166,13 +163,11 @@ class Broker:
         if (
             self.embedded
             and definition.type in self.inline_types
-            and isinstance(source, Feed)
+            and isinstance(source, Monitor)
         ):
             raise ValueError(WORKER_REQUIRED)
-        if not (
-            isinstance(source, MCPFeed) or isinstance(source, Feed) and source.polling
-        ):
-            raise TypeError("A feed type must build a polling Feed or an MCPFeed.")
+        if not (isinstance(source, (MCPMonitor, Monitor))):
+            raise TypeError("A monitor type must build a Monitor or an MCPMonitor.")
         return source
 
     def available(self, feed: Definition) -> bool:
@@ -231,7 +226,7 @@ class Broker:
 
     def delete(self, name: str, *, expected_id: str | None = None) -> bool:
         if owner := self.owner(name, expected_id):
-            return owner._delete_feed(name, expected_id)
+            return owner.delete(name)
         return self.store.delete(name, expected_id=expected_id)
 
     def delete_event(
@@ -288,7 +283,7 @@ class Broker:
                 self.deployment = DeploymentSync(self._destination)
             if isinstance(self.store, SQLStore):
                 # Revoke previous registrations before serving, even when restarting
-                # in Dagster mode with fewer trusted declarations or --no-catalog.
+                # in Dagster mode with fewer trusted declarations or without web monitors.
                 with self.store.own_timer(suffix=".poll.lock"):
                     self.store.schedule_polls([])
             await asyncio.to_thread(self.store.install, [])
@@ -332,7 +327,7 @@ class Broker:
 
     async def _supervise(self) -> None:
         """Reconcile on configuration changes, outside any caller's auth context."""
-        running: dict[str, tuple[Definition, asyncio.Task[None] | Feed]] = {}
+        running: dict[str, tuple[Definition, asyncio.Task[None] | Monitor]] = {}
         async with asyncio.TaskGroup() as tasks:
             while True:
                 await self.sources_changed.wait()
@@ -377,8 +372,8 @@ class Broker:
                     except Exception as error:  # noqa: BLE001 - isolate operator code
                         self._unavailable_source(definition, error)
                         continue
-                    if self.polls and isinstance(source, Feed):
-                        self.checks[definition.id, definition.revision] = FeedCheck()
+                    if self.polls and isinstance(source, Monitor):
+                        self.checks[definition.id, definition.revision] = Check()
                         running[key] = (definition, source)
                     else:
                         running[key] = (
@@ -390,7 +385,7 @@ class Broker:
                         active = [
                             (f, s.every)
                             for f, s in running.values()
-                            if isinstance(s, Feed)
+                            if isinstance(s, Monitor)
                         ]
                         desired_polls = {
                             f.id: Registration.of(f, every) for f, every in active
@@ -411,18 +406,18 @@ class Broker:
                             self.deployment.changed(frozenset(desired_polls.values()))
                         self.registrations = desired_polls
                     except Exception:
-                        logger.exception("Cannot register periodic feeds. Retrying.")
+                        logger.exception("Cannot register monitors. Retrying.")
                         await asyncio.sleep(1)
                         self.sources_changed.set()
 
     async def _run(self, feed: Definition, source: Producer) -> None:
-        check = FeedCheck()
-        if isinstance(source, Feed):
+        check = Check()
+        if isinstance(source, Monitor):
             self.checks[feed.id, feed.revision] = check
         delay = 1
         while True:
             try:
-                if isinstance(source, Feed) and isinstance(self.store, SQLStore):
+                if isinstance(source, Monitor) and isinstance(self.store, SQLStore):
                     deadline = await asyncio.to_thread(
                         self.store.inherited_deadline, feed, source.every
                     )
@@ -434,7 +429,7 @@ class Broker:
                             check.last_success_at = saved.last_success_at
                         await asyncio.sleep(deadline - time.time())
                 cursor = await asyncio.to_thread(self.store.position, feed)
-                if isinstance(source, MCPFeed):
+                if isinstance(source, MCPMonitor):
                     await self._relay(feed, source, cursor)
                     return
                 while True:
@@ -465,13 +460,13 @@ class Broker:
                 )
                 check.error = reason
                 logger.warning(
-                    "Feed %s failed (%s). Retrying in %ds.", feed.name, reason, delay
+                    "Monitor %s failed (%s). Retrying in %ds.", feed.name, reason, delay
                 )
                 await asyncio.sleep(delay)
                 delay = min(60, delay * 2)
 
     async def _relay(
-        self, feed: Definition, source: MCPFeed, cursor: str | None
+        self, feed: Definition, source: MCPMonitor, cursor: str | None
     ) -> None:
         async with source.client() as upstream:
             subscription = subscribe_events(

@@ -7,9 +7,10 @@ import httpx2
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
+from support import build_server
 
-from croncierge import Croncierge, Feed, x_posts
-from croncierge.x_posts import XConfig, x_feed_type
+from croncierge import Croncierge, Monitor, x_posts
+from croncierge.x_posts import XConfig, x_monitor_type
 
 TOKEN = "synthetic-token"
 LOOKUP = {"data": {"id": "123", "username": "Demo", "name": "Demo profile"}}
@@ -59,11 +60,11 @@ def api(monkeypatch):
 
 
 def timeline(max_pages=5):
-    kind = x_feed_type(
+    kind = x_monitor_type(
         bearer_token=TOKEN, allowed_accounts=["DEMO"], max_pages=max_pages
     )
     source = kind.build(XConfig(username="demo"))
-    assert isinstance(source, Feed)
+    assert isinstance(source, Monitor)
     assert TOKEN not in repr(source)
     return source
 
@@ -191,16 +192,16 @@ async def test_no_redirects_or_upstream_path_injection(api):
 async def test_explicit_operator_binding_and_mcp_preview_update(tmp_path, api):
     calls, _ = api
     path = tmp_path / "broker.db"
-    assert "x" not in {t.type for t in await Croncierge(path).list_feed_types()}
-    kind = x_feed_type(bearer_token=TOKEN, allowed_accounts=["demo", "demo2"])
-    server = Croncierge(path, feed_types=[kind], scheduler="dagster")
+    assert "x" not in Croncierge(path)._broker.models
+    kind = x_monitor_type(bearer_token=TOKEN, allowed_accounts=["demo", "demo2"])
+    server = build_server(path, types=[kind], scheduler="dagster")
     async with Client(server) as host:
         params = {"name": "updates", "username": "Demo"}
-        preview = await host.call_tool("create_x_feed", {**params, "preview": True})
+        preview = await host.call_tool("create_x_monitor", {**params, "preview": True})
         assert preview.data.config == {"username": "demo", "every": "15m"}
-        assert not await server.list_feeds()
+        assert not await server.list_monitors()
         assert TOKEN not in repr(preview)
-        await host.call_tool("create_x_feed", params)
+        await host.call_tool("create_x_monitor", params)
         store = server._broker.store
         assert store.record(
             store.get("updates"),
@@ -210,7 +211,7 @@ async def test_explicit_operator_binding_and_mcp_preview_update(tmp_path, api):
             now=datetime.now(UTC),
         )
         await host.call_tool(
-            "update_feed", {"name": "updates", "config": {"every": "30m"}}
+            "update_monitor", {"name": "updates", "config": {"every": "30m"}}
         )
         assert store.position(store.get("updates")) == "opaque"
         for patch in [
@@ -222,11 +223,11 @@ async def test_explicit_operator_binding_and_mcp_preview_update(tmp_path, api):
         ]:
             with pytest.raises(ToolError):
                 await host.call_tool(
-                    "update_feed", {"name": "updates", "config": patch}
+                    "update_monitor", {"name": "updates", "config": patch}
                 )
         await host.call_tool(
-            "update_feed", {"name": "updates", "config": {"username": "demo2"}}
+            "update_monitor", {"name": "updates", "config": {"username": "demo2"}}
         )
         assert store.position(store.get("updates")) is None
         assert not calls
-        assert TOKEN not in repr(await server.get_feed("updates"))
+        assert TOKEN not in repr(await server.get_monitor("updates"))

@@ -59,7 +59,7 @@ Verify the original request bytes before reading any fields. In a real handler, 
 
 ## Register and renew
 
-Run the subscription client with the same `RECEIVER_SECRET` as the receiver and the bearer token for Croncierge. Adjust the URLs to your deployment. The example requests a one-day subscription for the `review` feed and prints the lease metadata. Save it as `subscribe.py` and run `uv run --no-project --with "fastmcp[events]==4.2.11" python subscribe.py`.
+Run the subscription client with the same `RECEIVER_SECRET` as the receiver and the bearer token for Croncierge. Adjust the URLs to your deployment. The example requests a one-day subscription for the `review` clock and prints the lease metadata. Save it as `subscribe.py` and run `uv run --no-project --with "fastmcp[events]==4.2.11" python subscribe.py`.
 
 ```python subscribe.py
 import asyncio
@@ -95,4 +95,4 @@ Save the cursor for the next request. Renew **before the returned `refresh_befor
 
 Croncierge allows leases up to 24 hours. A schedule for next month is fine. Its receiving host needs to keep renewing until the alarm fires. If the lease lapses, a cursor can help recover only the events that remain in the [event log](/reference/event#duplicates-and-gaps).
 
-To stop delivery early, call `unsubscribe_webhook` with the same client, event, arguments, and URL. This leaves the feeds intact.
+To stop delivery early, call `unsubscribe_webhook` with the same client, event, arguments, and URL. This leaves the clock intact.

@@ -17,9 +17,9 @@ from packaging.utils import (
 from packaging.version import Version
 from pydantic import AwareDatetime, BaseModel, Field
 
-from ._http import PublicFeed, snapshot
+from ._http import PublicMonitor, snapshot
 from ._http import client as _client
-from .feeds import Batch, NamedEvent
+from .monitors import Batch, NamedEvent
 
 
 class Release(BaseModel):
@@ -154,7 +154,7 @@ def _parse_index(
     )
 
 
-class FastMCPReleases(PublicFeed):
+class FastMCPReleases(PublicMonitor):
     """Seed on first use, then report new stable releases from PyPI."""
 
     @property

@@ -1,4 +1,4 @@
-"""A job and a running Dagster trigger for each configured polling feed."""
+"""A job and a running Dagster trigger for each configured monitor."""
 
 import asyncio
 import time
@@ -37,8 +37,8 @@ def _request(instance: dg.DagsterInstance, name: str) -> dg.RunRequest | None:
 
 
 @dataclass
-class FeedComponent(dg.Component):
-    """An active feed instance. Load its settings and cursor only at execution."""
+class MonitorComponent(dg.Component):
+    """An active monitor. Load its settings and cursor only at execution."""
 
     registration: Registration
 
@@ -78,7 +78,7 @@ class FeedComponent(dg.Component):
                 if not saved and store.poll_target(
                     feed.id, feed.revision, self.registration.every
                 ):
-                    raise dg.Failure("The upstream feed check failed.")
+                    raise dg.Failure("The check failed.")
 
     def build_defs(
         self, context: dg.ComponentLoadContext | None = None
@@ -86,20 +86,20 @@ class FeedComponent(dg.Component):
         reg = self.registration
 
         @dg.op(name=f"{reg.job}_check")
-        def check_feed() -> None:
+        def check_monitor() -> None:
             self._execute()
 
         @dg.job(
             name=reg.job,
             executor_def=dg.in_process_executor,
             tags={
-                "croncierge/feed": reg.name,
+                "croncierge/monitor": reg.name,
                 "croncierge/id": reg.id,
                 "croncierge/revision": str(reg.revision),
             },
         )
         def job():
-            check_feed()
+            check_monitor()
 
         if cron := reg.cron:
 
@@ -113,7 +113,9 @@ class FeedComponent(dg.Component):
             def schedule():
                 if self._due(worker_store(), time.time()):
                     return dg.RunRequest()
-                return dg.SkipReason("Feed disabled, already checked or backing off.")
+                return dg.SkipReason(
+                    "Monitor disabled, already checked or backing off."
+                )
 
             return dg.Definitions(jobs=[job], schedules=[schedule])
 
@@ -136,7 +138,7 @@ def definitions(manifest: str) -> dg.Definitions:
     parts = []
     initial = {}
     for reg in registry_schema.validate_json(manifest):
-        part = FeedComponent(reg).build_defs()
+        part = MonitorComponent(reg).build_defs()
         parts.append(part)
         if reg.cron:
             initial[reg] = part.resolve_job_def(reg.job)

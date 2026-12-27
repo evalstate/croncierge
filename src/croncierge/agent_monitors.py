@@ -19,10 +19,10 @@ from pydantic import (
 )
 
 from ._ai import bind, with_default
-from ._http import PublicFeed
+from ._http import PublicMonitor
 from .catalog import Interval, interval_seconds
-from .definitions import FeedType
-from .feeds import Batch, FeedError, NamedEvent
+from .definitions import MonitorType
+from .monitors import Batch, MonitorError, NamedEvent
 from .timing import instant
 
 REPORTED = "monitor.reported"
@@ -162,7 +162,7 @@ class _Memory(BaseModel):
 
 
 @dataclass(frozen=True)
-class _Agent(PublicFeed):
+class _Agent(PublicMonitor):
     config: AgentMonitorConfig = field(kw_only=True)
     ai: Any = field(kw_only=True, repr=False)
 
@@ -184,7 +184,9 @@ class _Agent(PublicFeed):
 
         report = await self._ask(memory, now, remaining)
         if report.problem.strip() and not report.findings:
-            raise FeedError(f"The agent reported a problem: {report.problem.strip()}")
+            raise MonitorError(
+                f"The agent reported a problem: {report.problem.strip()}"
+            )
 
         met = bool(self.config.stop_when) and report.finished
         events: list[Finding] = []
@@ -273,12 +275,12 @@ class _Agent(PublicFeed):
             reason = "The model returned an unusable answer."
         except Exception:  # noqa: BLE001 - protect provider errors
             reason = "The model or a tool failed. Check the model name and API key."
-        raise FeedError(reason)
+        raise MonitorError(reason)
 
 
 def agent_monitor_type(
     ai: Any = None, *, min_every: str = "15m", max_turns: int = 20
-) -> FeedType[AgentMonitorConfig]:
+) -> MonitorType[AgentMonitorConfig]:
     """Let clients schedule agents. Each monitor names its own model.
 
     Pass a Dagster AI client to set a default model in generator, limit the choice
@@ -319,7 +321,7 @@ def agent_monitor_type(
         )
 
     limits = f"The shortest interval is {min_every} and the most turns is {max_turns}."
-    return FeedType(
+    return MonitorType(
         "agent",
         with_default(
             AgentMonitorConfig, ai.generator if ai is not None else None, limits

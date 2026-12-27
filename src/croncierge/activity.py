@@ -1,4 +1,4 @@
-"""Watch everything a server does: its events, feeds, subscriptions and clients."""
+"""Watch everything a server does: its events, subscriptions and clients."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ LONG = 300
 SUBJECTS = ("message", "title", "note", "summary", "text", "name", "url")
 # Where events go whose source was deleted.
 WATCHED = "web-monitors"
-# Catalog sources that have another name than the feed type for them.
+# Catalog sources that have another name than the type for them.
 KINDS = {"status": "incidents", "earthquakes": "earthquake"}
 DETAILS = ("blocker", "result", "reason")
 
@@ -35,8 +35,8 @@ class Seen(BaseModel):
 
     event_id: str
     position: int
-    feed: str
-    group: str = Field(description="The amenity that the feed belongs to.")
+    name: str = Field(description="The channel, board, clock or monitor.")
+    group: str = Field(description="The amenity it belongs to.")
     type: str
     timestamp: AwareDatetime
     agent: str | None = Field(description="Who sent it, if an agent did.")
@@ -48,7 +48,7 @@ class Seen(BaseModel):
     )
 
 
-class WatchedFeed(BaseModel):
+class Watched(BaseModel):
     name: str
     kind: str = Field(description="What it follows, such as pypi, agent or decision.")
     group: str = Field(description="The amenity it belongs to.")
@@ -62,7 +62,7 @@ class Shown(BaseModel):
 
     events: list[Seen]
     older: int | None = Field(description="Pass as before to go further back.")
-    feeds: list[WatchedFeed]
+    names: list[Watched]
     subscriptions: list[Subscription]
     clients: list[SeenClient]
 
@@ -77,13 +77,16 @@ class Activity(Amenity):
 
     async def show_activity(
         self,
-        feed: Annotated[
-            Topic | None, Field(description="Only events from this feed.")
+        name: Annotated[
+            Topic | None,
+            Field(
+                description="Only events from this channel, board, clock or monitor."
+            ),
         ] = None,
         amenity: Annotated[
             str | None,
             Field(
-                description="Only events from this amenity's feeds: messages, tasks, "
+                description="Only events from this amenity: messages, tasks, "
                 "clocks, web-monitors, or the name of one someone added."
             ),
         ] = None,
@@ -99,21 +102,22 @@ class Activity(Amenity):
         limit: Annotated[int, Field(ge=1, le=200)] = 50,
     ) -> ToolResult:
         """Show a person everything that happens on this server, as an app they can leave
-        open: every event as it arrives and who it went to, each feed, and the clients
-        that are subscribed. Use this when someone asks what is going on or why an agent
-        was or wasn't woken. Watching wakes nobody and marks nothing as read. The
-        result's text lists the same, for hosts that don't display apps."""
+        open: every event as it arrives and who it went to, each channel, board, clock
+        and monitor, and the clients that are subscribed. Use this when someone asks what
+        is going on or why an agent was or wasn't woken. Watching wakes nobody and marks
+        nothing as read. The result's text lists the same, for hosts that don't display
+        apps."""
         broker = self._broker
         assert broker is not None
         feeds = await asyncio.to_thread(broker.store.list_feeds)
-        # Different amenities can each have a feed with the same name.
+        # Different amenities can each use the same name.
         groups = {each.id: broker.amenity_name(each) for each in feeds}
         chosen = None
-        if feed is not None or amenity is not None:
+        if name is not None or amenity is not None:
             chosen = [
                 each.id
                 for each in feeds
-                if feed in (None, each.name) and amenity in (None, groups[each.id])
+                if name in (None, each.name) and amenity in (None, groups[each.id])
             ]
         rows = await asyncio.to_thread(
             self._store.recent,
@@ -140,8 +144,8 @@ class Activity(Amenity):
                 for position, source, event in rows[:limit]
             ],
             older=rows[limit - 1][0] if len(rows) > limit else None,
-            feeds=[
-                WatchedFeed(
+            names=[
+                Watched(
                     name=each.name,
                     kind=_kind(each),
                     group=groups[each.id],
@@ -192,7 +196,7 @@ def _seen(
     return Seen(
         event_id=event.event_id,
         position=position,
-        feed=data.name,
+        name=data.name,
         group=group,
         type=data.type,
         timestamp=event.timestamp,
@@ -239,7 +243,7 @@ def _as_text(shown: Shown) -> str:
         to = [r.agent or r.client or r.delivery for r in event.receipts]
         sent = f" [sent to {', '.join(to)}]" if to else ""
         lines.append(
-            f"- {event.timestamp:%b %d %H:%M} UTC, {event.feed}, {event.type}, "
+            f"- {event.timestamp:%b %d %H:%M} UTC, {event.name}, {event.type}, "
             f"{sender}{event.summary}{sent} (ID {event.event_id})"
         )
     lines += ["", f"Subscriptions ({len(shown.subscriptions)})"]
@@ -248,8 +252,8 @@ def _as_text(shown: Shown) -> str:
             f"- {each.agent or each.client or 'Unknown client'}, {each.delivery}, "
             f"{each.event} {each.arguments}"
         )
-    lines += ["", f"Feeds ({len(shown.feeds)})"]
-    lines += [f"- {each.name}, {each.type}, {each.status}" for each in shown.feeds]
+    lines += ["", f"Names ({len(shown.names)})"]
+    lines += [f"- {each.name}, {each.type}, {each.status}" for each in shown.names]
     if len(shown.events) == 1 and not shown.events[0].shortened:
         lines += ["", str(shown.events[0].payload)]
     return "\n".join(lines)

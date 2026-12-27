@@ -73,10 +73,10 @@ async def test_a_second_stdio_process_cannot_compete_for_the_same_agenda(
                 await second.wait()
         assert second.returncode != 0
         assert b"already running" in err and b"Traceback" not in err
-        assert len((await first.call_tool("list_feeds", {})).data) == 1
+        assert len((await first.call_tool("list_clocks", {})).data) == 1
 
     async with host() as replacement:
-        listed = await replacement.call_tool("list_feeds", {})
+        listed = await replacement.call_tool("list_clocks", {})
         [summary] = listed.structured_content["result"]
         assert summary["name"] == "alarm"
         assert summary["next_at"] == original.structured_content["next_at"]

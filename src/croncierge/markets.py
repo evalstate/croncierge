@@ -20,10 +20,10 @@ from pydantic import (
     model_validator,
 )
 
-from ._http import PublicFeed, client, snapshot
+from ._http import PublicMonitor, client, snapshot
 from .catalog import Interval, interval_seconds
-from .definitions import FeedType
-from .feeds import Batch
+from .definitions import MonitorType
+from .monitors import Batch
 
 _US = ZoneInfo("America/New_York")
 Amount = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
@@ -129,7 +129,7 @@ def _now() -> datetime:
 
 
 @dataclass(frozen=True)
-class _Market(PublicFeed):
+class _Market(PublicMonitor):
     config: StockConfig | PriceConfig = field(kw_only=True)
     reader: StockReader | PriceReader = field(kw_only=True, repr=False)
 
@@ -222,7 +222,7 @@ class _Market(PublicFeed):
         return Batch(pos.model_dump_json(), {identity: alert})
 
 
-def stock_feed_type(reader: StockReader) -> FeedType[StockConfig]:
+def stock_monitor_type(reader: StockReader) -> MonitorType[StockConfig]:
     """Install with an operator's US trade source, e.g. alpaca_iex(...)."""
 
     def build(config: StockConfig) -> _Market:
@@ -241,10 +241,10 @@ def stock_feed_type(reader: StockReader) -> FeedType[StockConfig]:
             events={f"stock.{kind}": StockAlert},
         )
 
-    return FeedType("stock", StockConfig, build, cadence_field="every")
+    return MonitorType("stock", StockConfig, build, cadence_field="every")
 
 
-def price_feed_type(reader: PriceReader) -> FeedType[PriceConfig]:
+def price_monitor_type(reader: PriceReader) -> MonitorType[PriceConfig]:
     """The reader must authorize product IDs and return current prices."""
 
     def build(config: PriceConfig) -> _Market:
@@ -257,7 +257,7 @@ def price_feed_type(reader: PriceReader) -> FeedType[PriceConfig]:
             events={f"price.{kind}": ProductAlert},
         )
 
-    return FeedType("price", PriceConfig, build, cadence_field="every")
+    return MonitorType("price", PriceConfig, build, cadence_field="every")
 
 
 def alpaca_iex(*, key_id: str, secret_key: str) -> StockReader:
