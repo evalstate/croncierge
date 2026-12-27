@@ -81,7 +81,10 @@ class _Prompt(PublicFeed):
                     "quote from a page you read this time. If unsure, answer unknown."
                 ),
                 result_type=_Answer,
-                context={"question": self.question, "available_pages": list(self.pages)},
+                context={
+                    "question": self.question,
+                    "available_pages": list(self.pages),
+                },
                 model=self.generator,
                 tools=[read_page],
                 max_turns=3,
