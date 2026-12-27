@@ -159,7 +159,13 @@ class FeedActions:
         return await self.update(snooze_until=until)
 
     async def publish(
-        self, message: str, context: Context | None = None
+        self,
+        message: str,
+        context: Context | None = None,
+        *,
+        sender: str | None = None,
+        to: str | None = None,
+        in_reply_to: str | None = None,
     ) -> StoredEvent:
         broker = self._server._broker
         return await commit(
@@ -168,6 +174,9 @@ class FeedActions:
             self._feed_name,
             message,
             context=context,
+            sender=sender,
+            to=to,
+            in_reply_to=in_reply_to,
             now=datetime.now(UTC),
             expected_id=self._feed_id,
             can_publish=broker.can_publish,

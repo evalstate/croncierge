@@ -10,6 +10,7 @@ from .models import Context, Topic
 
 MESSAGE_EVENT = "message.published"
 Text = Annotated[str, Field(min_length=1, max_length=4096, pattern=r"\S")]
+EventId = Annotated[str, Field(min_length=1, max_length=512)]
 
 
 class Message(BaseModel):

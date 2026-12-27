@@ -67,6 +67,8 @@ async def test_event_discovery_exposes_one_open_envelope(connection):
         {"feeds": [42]},
         {"types": [""]},
         {"kinds": [None]},
+        {"to": ["reviewer"]},
+        {"feeds": ["updates"], "to": []},
         {"feed": "updates"},
     ],
 )
@@ -219,9 +221,9 @@ async def test_event_discovery_describes_subscription_argument_bounds(connection
     schema = event.input_schema
     assert schema["additionalProperties"] is False
     fields = schema["properties"]
-    assert set(fields) == {"all", "feeds", "types", "kinds"}
+    assert set(fields) == {"all", "feeds", "types", "kinds", "to"}
     assert fields["all"] == {"default": False, "type": "boolean"}
-    for name in ("feeds", "types", "kinds"):
+    for name in ("feeds", "types", "kinds", "to"):
         array = next(part for part in fields[name]["anyOf"] if part["type"] == "array")
         assert array["minItems"] == 1
         assert array["maxItems"] == 100

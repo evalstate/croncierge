@@ -17,9 +17,12 @@ Clients subscribe to `feed.event` through the [MCP Events extension](https://mod
 | Two feeds in one stream | `{"feeds":["engineering","on-call"]}` |
 | Clock firings on any feed | `{"types":["clock.fired"]}` |
 | Major or minor releases of FastMCP | `{"feeds":["fastmcp"],"types":["pypi.release"],"kinds":["major","minor"]}` |
+| Messages for `reviewer`, or for everyone, on a shared topic | `{"feeds":["builds"],"to":["reviewer"]}` |
 | Everything on this server | `{"all":true}` |
 
-Values in one list are alternatives. Each supplied list must match. `feeds` selects `data.feed`, `types` selects `data.type` and `kinds` selects `data.payload.kind`. Names match exactly, including case. Use one to 100 values per list. Empty arguments are rejected and `all: true` must stand alone.
+Values in one list are alternatives. Each supplied list must match. `feeds` selects `data.feed`, `types` selects `data.type` and `kinds` selects `data.payload.kind`. Names match exactly, including case. Use one to 100 values per list. Empty arguments are rejected, and `all: true` replaces the other three lists.
+
+`to` works differently. Add it to any subscription to skip [messages addressed to other agents](/messages#sender-and-recipient). Messages without a recipient and all other events still arrive.
 
 Find feeds with [`list_feeds`](/reference/tools#list_feeds). [`get_feed`](/reference/tools#get_feed) returns a ready-to-use subscription and a schema for each type of payload.
 

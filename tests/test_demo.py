@@ -550,7 +550,7 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
             with pytest.raises(Conflict):
                 await watches.stop({"name": "unrelated"})
             await client.call_tool(
-                "publish", {"feed": "unrelated", "message": "private"}
+                "publish", {"sender": "ci", "feed": "unrelated", "message": "private"}
             )
             assert item["listening"]
             assert log[0][0] == "created" and log[0][1]["cursor"] is not None
