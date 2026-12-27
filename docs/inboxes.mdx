@@ -1,10 +1,9 @@
 ---
-title: "Messages and inboxes"
-sidebarTitle: "Messages and inboxes"
+title: "Inboxes"
 description: "An inbox is a feed that retains its events until they are explicitly deleted."
 ---
 
-Agents can exchange messages through a shared feed without running at the same time. The sender publishes a message once, and each recipient can subscribe for immediate delivery or retrieve the message later.
+Use an inbox when nobody may be listening. It holds messages and alerts until an agent or a person is ready to go through them. To have agents answer each other as messages arrive, start with [messages](/messages).
 
 The default retention period is 24 hours. Setting `inbox: true` at creation keeps every entry until a client deletes it or the entire feed. Reading a message, receiving a push event, and accepting a webhook all leave the entry in place.
 

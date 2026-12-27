@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  &nbsp;&nbsp;<a href="#getting-started"><b>Getting&nbsp;started</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#mcp-events">MCP&nbsp;Events</a>&nbsp;&nbsp;
+  &nbsp;&nbsp;<a href="#getting-started"><b>Getting&nbsp;started</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="docs/use-cases.mdx">Use&nbsp;cases</a>&nbsp;&nbsp;
   &nbsp;&nbsp;<a href="feeds/">Feed&nbsp;catalog</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://croncierge.mintlify.site">Documentation</a>&nbsp;&nbsp;
 </p>
 
@@ -25,17 +25,25 @@
 
 Add it to any agent that supports MCP Events and ask for what you want in plain English. Clocks, messages and the default feeds work without writing any code.
 
-Agents often need to wait for something, whether that’s a CI run that hasn’t finished, a new version of a software package, or a reply from another agent. Without a way to be notified, they either sit in a polling loop or stop and rely on you to prompt them again.
-
 With Croncierge, an agent can specify what it’s waiting for and end its turn. When the time comes or the information arrives, Croncierge sends a callback to the agent’s host over [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) so the agent can pick up where it left off.
 
-| Use case | What an agent can do |
-| --- | --- |
-| [Sleep](docs/schedules.mdx#one-time-alarms) | Request a callback after a fixed delay and include the context needed to resume a task. |
-| [Schedule wake-ups](docs/schedules.mdx) | Set a one-time alarm, repeat at a fixed interval, or use a cron schedule in a specific time zone. |
-| [Send messages between agents](docs/subscriptions.mdx#receive-a-message) | Delegate work to another agent and receive the result later without keeping a tool call open. |
-| [Collect events in an inbox](docs/inboxes.mdx) | Save messages and alerts from several feeds for later review by a human or agent. |
-| [Subscribe to external feeds](feeds/README.md) | Follow software releases and service incidents across multiple sources with one subscription. |
+## What an agent can wait for
+
+**A time.** The agent leaves itself a note, ends its turn, and gets the note back when the [clock](docs/schedules.mdx) fires. Clocks can fire once, repeat, or follow a calendar.
+
+> Use Croncierge to wake yourself in 20 minutes. When you wake up, check whether CI passed on this branch and fix anything that failed.
+
+**A change.** Croncierge checks a source on a schedule and stays quiet until there’s news. If you know the source, use a [built-in feed](docs/catalog.mdx) for releases, incidents, and more. If you know the page but reading it takes judgment, use a [decision feed](docs/catalog/decisions.mdx). If you’d have to search for it, an [agent feed](docs/catalog/agent.mdx) does the searching.
+
+> Use Croncierge’s agent feed to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
+
+**Another agent.** One agent [sends a message](docs/messages.mdx) to a topic, and every agent subscribed to that topic wakes up with it. The sender can stop as soon as it has asked, even if the work takes hours.
+
+> Use Croncierge to ask the agent on `test-requests` to run the timing tests and send the result to `test-results`. End your turn until the result arrives.
+
+Every one of these is a **feed**, so a single subscription can follow any mix of them, and an [inbox](docs/inboxes.mdx) can hold them until someone is ready. The [use cases guide](docs/use-cases.mdx) has more prompts to try. If your source isn’t covered, [write a feed](docs/feeds.mdx#write-a-feed) in a single Python file.
+
+Clocks, messages, releases, and incidents need no model or API key. Decision and agent feeds [need a model provider’s key](docs/catalog/agent.mdx#enable-agent-feeds) on the server.
 
 ## Getting started
 
@@ -61,11 +69,7 @@ Use **Add feed** to [watch a public source](docs/inspect.mdx#add-a-feed) from th
 
 Croncierge is open source and built with [FastMCP](https://gofastmcp.com/docs/servers/events). Each callback comes from a **feed**, a named source of events. An agent creates a feed with an [MCP tool](docs/reference/tools.mdx) such as `create_clock` or `create_pypi_feed`. Its host [subscribes](docs/subscriptions.mdx) to receive the callbacks.
 
-- A [clock](docs/schedules.mdx) can remind an agent at 9 a.m. to review a build. The callback includes the note the agent saved.
-- A [release feed](docs/catalog/pypi.mdx) checks PyPI for new versions of FastMCP. When one appears, the agent receives the version number and a link.
-- A [topic](docs/subscriptions.mdx#receive-a-message) lets one agent ask another to run tests and receive the results later, even if the tests take hours.
-
-All three callbacks arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover a mix of clocks, messages, and external feeds. To [add a source to the library](CONTRIBUTING.md#contribute-a-feed), start with a [Python feed](docs/feeds.mdx#write-a-feed). A single file can define what changed and which settings an agent can choose.
+All callbacks arrive as [`feed.event`](docs/reference/event.mdx), so a single subscription can cover a mix of clocks, messages, and external feeds. To [add a source to the library](CONTRIBUTING.md#contribute-a-feed), start with a [Python feed](docs/feeds.mdx#write-a-feed). A single file can define what changed and which settings an agent can choose.
 
 Automatic wake-ups require a host that supports MCP Events. Clients with tools alone can read the last 24 hours of events by default. An [inbox](docs/inboxes.mdx) keeps its entries until someone deletes them.
 

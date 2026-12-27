@@ -14,13 +14,21 @@ With Croncierge, an agent can specify what it’s waiting for and end its turn. 
 
 In the [quickstart](/quickstart), you can watch an eight-second alarm fire locally without a model or API key.
 
-## Feeds
+## What an agent can wait for
 
-Every callback comes from a **feed**, a named source of events. Agents use [MCP tools](/reference/tools) to create feeds and publish messages.
+<Columns cols={3}>
+  <Card title="A time" icon="clock" href="/use-cases#wake-up-at-a-time">
+    Wake up in 20 minutes to check a CI run, or every weekday at nine.
+  </Card>
+  <Card title="A change" icon="rss" href="/use-cases#hear-when-something-changes">
+    Hear about a release, an answer on a page you choose, or something an agent has to search for.
+  </Card>
+  <Card title="Another agent" icon="message" href="/use-cases#hear-from-another-agent">
+    Hand off work, stop, and wake up when the result arrives.
+  </Card>
+</Columns>
 
-- A [clock](/schedules) can remind an agent at 9 a.m. to review a build. The callback includes the note the agent saved.
-- A [release feed](/catalog/pypi) checks PyPI for new versions of FastMCP. When one appears, the agent receives the version number and a link.
-- A [topic](/subscriptions#receive-a-message) lets one agent ask another to run tests and receive the results later, even if the tests take hours.
+Each of these is a **feed**, a named source of events. Agents use [MCP tools](/reference/tools) to create feeds and send messages. The [use cases](/use-cases) have a prompt to try for each one.
 
 ## Subscriptions
 
@@ -47,7 +55,7 @@ For work that can wait longer, an [inbox](/inboxes) keeps each entry until someo
   <Card title="Event viewer" icon="bell" href="/inspect">
     Trace a callback through two local MCP servers or add a feed in your browser.
   </Card>
-  <Card title="External feeds" icon="rss" href="/catalog">
+  <Card title="All sources" icon="rss" href="/catalog">
     Follow releases, service incidents, weather, and more. See which sources your server can check.
   </Card>
   <Card title="Build a feed in Python" icon="code" href="/feeds">

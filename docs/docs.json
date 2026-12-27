@@ -17,20 +17,22 @@
         "icon": "house",
         "pages": [
           "welcome",
-          "quickstart"
+          "quickstart",
+          "use-cases"
         ]
       },
       {
         "group": "Use Croncierge",
         "icon": "bell",
         "pages": [
-          "subscriptions",
           "schedules",
-          "inboxes"
+          "messages",
+          "inboxes",
+          "subscriptions"
         ]
       },
       {
-        "group": "Feeds",
+        "group": "Watch for changes",
         "icon": "rss",
         "pages": [
           "catalog",

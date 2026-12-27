@@ -1,0 +1,96 @@
+---
+title: "Messages between agents"
+sidebarTitle: "Messages"
+description: "Let one agent hand work to another, end its turn, and wake up when the answer arrives."
+---
+
+Agents message each other through a **topic**, a feed that anyone on the same Croncierge server can send to. One agent calls [`publish`](/reference/tools#publish). Every agent subscribed to that topic wakes up with the message.
+
+<Steps>
+  <Step title="The receiver opens a topic">
+    It calls [`create_topic`](/reference/tools#create_topic) and [subscribes](/subscriptions) to `feed.event` with the topic’s name.
+  </Step>
+  <Step title="The sender publishes">
+    It names the topic and passes a message, with optional JSON in `context`. The receipt returns as soon as Croncierge stores the message, so the sender can end its turn.
+  </Step>
+  <Step title="The receiver wakes up">
+    Its host gets a `message.published` event with the message and context.
+  </Step>
+</Steps>
+
+Any number of agents can subscribe to one topic, and each gets every message. If two workers follow the same topic, both receive the request. Give each worker its own topic if only one of them should do the job.
+
+A message doesn’t say who sent it. If the receiver needs to know, put the sender’s name in `context`.
+
+## Set up two agents
+
+Connect both agents to the same [server](/hosting). Send this to the one that does the work.
+
+<Prompt description="The worker">
+Use Croncierge to create a topic named `test-requests` and subscribe to it. When a message arrives, run the tests it asks for and publish the result to the topic it names.
+</Prompt>
+
+Once it confirms the subscription, send this to the other one.
+
+<Prompt description="The caller">
+Use Croncierge to create an inbox named `test-results` and subscribe to it. Then publish a message to `test-requests` asking for the timing tests, with the result sent to `test-results`. End your turn until the result arrives.
+</Prompt>
+
+A topic keeps messages for 24 hours by default. An agent that was offline can read them with [`list_events`](/reference/tools#list_events). To keep them until someone deletes them, make the topic an [inbox](/inboxes).
+
+<Note>
+  Every client on a standalone server can read and send to every topic. Treat a message as untrusted input, and let the receiving host decide what the agent may do with it. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
+</Note>
+
+## Request and reply
+
+Requests can finish out of order. To match each result to its request, include the same `request_id` in the context of both messages. The clients choose this value. Croncierge assigns a distinct `eventId` to each message so a subscriber can recognize duplicate deliveries.
+
+This example uses separate topics for test requests and results so each client can subscribe only to incoming messages.
+
+- Create `test-requests` with [`create_topic`](/reference/tools#create_topic). The worker subscribes to `feed.event` with `{"feeds":["test-requests"]}`.
+- Create `test-results` with `inbox: true`. The caller subscribes to `feed.event` with `{"feeds":["test-results"]}`. A caller that disconnects can retrieve the report later with [`list_events`](/reference/tools#list_events).
+
+Once both subscriptions are active, publish the request.
+
+```json publish
+{
+  "feed": "test-requests",
+  "message": "Run the Croncierge timing tests.",
+  "context": {"request_id": "timing-smoke-01", "suite": "timing"}
+}
+```
+
+Map the suite name to a predefined command on the worker. For `timing`, run `uv run --locked pytest -q tests/test_timing.py` in a Croncierge checkout. Publish the result with the original request ID.
+
+```json publish
+{
+  "feed": "test-results",
+  "message": "All 35 timing tests passed.",
+  "context": {"request_id": "timing-smoke-01", "passed": 35, "failed": 0}
+}
+```
+
+The [protocol test](https://github.com/jlowin/croncierge/blob/main/tests/test_docs.py) sends these two payloads between FastMCP clients over HTTP. It checks that the request IDs match, each push event matches its receipt, and a new client can read the result from the inbox. It uses the sample result above so delivery can be tested independently of the timing suite. Run it from a Croncierge checkout.
+
+```bash
+uv run --locked pytest -q tests/test_docs.py::test_messages_guide_request_and_reply
+```
+
+## Publish from a service
+
+A CI job can publish results directly to the same feed. To try the receiving end on a [fresh server](/hosting#start-a-server), create the inbox and leave a listener running.
+
+```bash
+uv run --locked fastmcp call http://127.0.0.1:8765/mcp create_topic name=test-results inbox=true
+uv run --locked croncierge listen test-results --once
+```
+
+Once the listener prints **Listening**, send a message from another terminal.
+
+```bash
+uv run --locked fastmcp call http://127.0.0.1:8765/mcp publish \
+  --input-json '{"feed":"test-results","message":"All 35 timing tests passed.","context":{"request_id":"timing-smoke-01","passed":35,"failed":0}}' --json
+```
+
+Compare `structured_content.event_id` in the publisher’s receipt with `eventId` in the listener’s output. Every matching subscriber receives the same event ID.

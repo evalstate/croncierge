@@ -57,4 +57,4 @@ uvx --isolated pypi-attestations verify pypi \
   --repository https://github.com/jlowin/croncierge pypi:croncierge-0.1.0.tar.gz
 ```
 
-Before recommending installation by package name, start the verified version from an empty directory with `uvx --isolated --from 'croncierge==0.1.0' croncierge` (substitute the release version). Connect an independent MCP client, book and receive a callback, and check the installed [feeds](feeds/README.md) and [topic messages](docs/subscriptions.mdx#receive-a-message). Keep development commands such as `dev docs` and `dev demo` tied to the checkout.
+Before recommending installation by package name, start the verified version from an empty directory with `uvx --isolated --from 'croncierge==0.1.0' croncierge` (substitute the release version). Connect an independent MCP client, book and receive a callback, and check the installed [feeds](feeds/README.md) and [topic messages](docs/messages.mdx). Keep development commands such as `dev docs` and `dev demo` tied to the checkout.

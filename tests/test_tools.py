@@ -1,5 +1,6 @@
 """Exercise each public feed tool through MCP."""
 
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -321,3 +322,29 @@ async def test_receipt_clock_matches_relative_start_end_and_snooze(client):
     assert datetime.fromisoformat(updated["upcoming"][0]) == datetime.fromisoformat(
         updated["now"]
     ) + timedelta(minutes=14)
+
+
+async def test_core_tools_explain_the_settings_an_agent_must_fill_in(client):
+    tools = {tool.name: tool for tool in await client.list_tools()}
+    assert "Wake an agent up" in tools["create_clock"].description
+    assert "message each other" in tools["create_topic"].description
+    assert "agents subscribed" in tools["publish"].description
+    for name in ("create_clock", "create_topic", "create_aggregate", "publish"):
+        for field, schema in tools[name].input_schema["properties"].items():
+            assert schema.get("description"), f"{name}.{field}"
+
+
+@pytest.mark.parametrize("catalog", [True, False])
+async def test_instructions_name_only_tools_the_server_offers(tmp_path, catalog):
+    server = create_server(tmp_path / "broker.db", catalog=catalog)
+    async with Client(server) as client:
+        offered = {tool.name for tool in await client.list_tools()}
+    named = set(re.findall(r"create_[a-z]+(?:_feed)?\b", server.instructions or ""))
+    assert {"create_clock", "create_topic"} <= named <= offered
+    assert ("create_pypi_feed" in named) == catalog
+
+
+async def test_publishing_to_the_wrong_feed_points_to_a_topic(client):
+    await clock(client, "bell", when="in 1h")
+    with pytest.raises(ToolError, match="create_topic"):
+        await call(client, "publish", feed="bell", message="Hello")
