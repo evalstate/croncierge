@@ -9,7 +9,7 @@ description: "Find out when a new version of a Python package is ready to instal
 Subscribe to Croncierge’s PyPI feed for FastMCP. Send me the version number and a link for each new release.
 </Prompt>
 
-Send this to an agent [connected to Croncierge](/quickstart#connect-your-agent). For another Python package, use the name you’d give to `pip install`.
+Send this to an agent [connected to Croncierge](/quickstart#connect-your-own-agent). For another Python package, use the name you’d give to `pip install`.
 
 Croncierge checks PyPI every five minutes by default. The first check records existing versions quietly. After that, each new stable version, including a patch, produces one notification even if the project uploads several files.
 
@@ -38,7 +38,7 @@ You can combine a check interval with a filter. For example, “Have Croncierge 
   {"feeds": ["fastmcp-releases"]}
   ```
 
-  For major and minor releases only, add `"kinds": ["major", "minor"]` to the subscription. From a terminal in the checkout, you can listen for all stable releases with `uv run --locked croncierge listen fastmcp-releases`.
+  For major and minor releases only, add `"kinds": ["major", "minor"]` to the subscription. From a terminal, you can listen for all stable releases with `uvx croncierge listen fastmcp-releases`.
 
   Croncierge reads the [PyPI Simple API](https://docs.pypi.org/api/index-api/). It considers wheels and `.tar.gz` source archives, skips yanked files, and excludes prereleases, development releases, post-releases, and local versions. A patch on an older maintenance branch still qualifies. PyPI caching can delay detection.
 

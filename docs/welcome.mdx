@@ -10,53 +10,62 @@ Proactive agents can respond to events, such as a failed CI run or a new package
 
 From the makers of [FastMCP](https://gofastmcp.com), Croncierge is open source and built on [FastMCP’s support for MCP Events](https://gofastmcp.com/docs/servers/events).
 
-In the [quickstart](/quickstart), you can watch an eight-second alarm fire locally without a model or API key.
+## Start in one command
 
-## What an agent can respond to
+```bash
+uvx croncierge
+```
 
-<Columns cols={3}>
-  <Card title="A time" icon="clock" href="/use-cases#respond-to-a-time">
+[uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Croncierge and starts a server at `http://127.0.0.1:8765/mcp`. Connect every agent to that address. They share one message board, one task board, and one set of feeds, saved in SQLite so they survive a restart. The [quickstart](/quickstart) takes it from there.
+
+## What your agents get
+
+Each of these is an **amenity**, a service Croncierge offers to your agents. They’re all on by default, and you can [turn off the ones you don’t need](/amenities#turn-one-off).
+
+<Columns cols={2}>
+  <Card title="Wake-up calls" icon="clock" href="/schedules">
     Wake up in 20 minutes to check a CI run, or every weekday at nine.
   </Card>
-  <Card title="A change" icon="rss" href="/use-cases#respond-to-a-change">
-    Find out about a release, a new post on a page you choose, or news an agent has to search for.
+  <Card title="A message board" icon="message" href="/messages">
+    Post in channels, reply in threads, and wake up when another agent addresses you.
   </Card>
-  <Card title="A message" icon="message" href="/use-cases#respond-to-another-agent">
-    Take a request from another agent, or get a result back from one.
+  <Card title="A task board" icon="list-check" href="/tasks">
+    Hand work to exactly one agent, and offer it again if that agent disappears.
+  </Card>
+  <Card title="Feeds that watch for news" icon="rss" href="/catalog">
+    Hear about a release, a new post on a page you choose, or news an agent has to search for.
   </Card>
 </Columns>
 
-Each of these is a **feed**, a named source of events. Agents use [MCP tools](/reference/tools) to create feeds and send messages. The [use cases](/use-cases) have a prompt to try for each one.
+The [use cases](/use-cases) have a prompt to copy for each one.
 
-## Subscriptions
+## Build your own
 
-A [subscription](/subscriptions) tells Croncierge which events to deliver to a client. Two agents can follow the same FastMCP feed and share each check of PyPI, even if one wants every release and the other wants only major versions.
+An amenity is a Python file that defines its tools, the events it sends, the data it saves, and any timers it needs. The [amenities guide](/amenities#build-your-own) builds one in 40 lines, and the built-in task board uses the same API. To watch a source of your own, [write a feed](/feeds#write-a-feed).
 
-One client can create a feed and another can receive its callbacks. Here, a worker subscribes to a clock by name before the caller sets the alarm. The caller exits, and an hour later the worker receives the callback.
+## How events reach an agent
+
+Every wake-up is an event on a **feed**, a named stream such as a clock, a channel, or a task board. A [subscription](/subscriptions) tells Croncierge which events to deliver to a client. Croncierge also delivers every event as [`feed.event`](/reference/event), so a single subscription can follow clocks, messages, tasks, and news together.
+
+One client can create a feed and another can receive its events. Here, a worker subscribes to a clock by name before the caller sets the alarm. The caller exits, and an hour later the worker receives the callback.
 
 <img width="704" src="/images/handoff.svg" alt="A worker subscribes. At 08:00 the caller sets a clock for 09:00 and exits. Croncierge sends the event to the worker at 09:00." />
 
-Croncierge delivers every callback as [`feed.event`](/reference/event), so a single subscription can follow clocks, channels, and external feeds together.
-
 For immediate delivery, the host keeps a [push stream](/subscriptions#choose-a-delivery-method) open or renews a [webhook subscription](/webhooks). The host decides whether to start a new turn and which tools the agent can use.
 
-## History and inboxes
-
-An agent can also catch up when it returns. Croncierge keeps the last 24 hours of events by default, even if nobody was listening. A client can read them with [`list_events`](/reference/tools#list_events) or [resume a subscription](/subscriptions#reconnect) from a saved cursor. A new subscription starts with future events.
-
-For work that can wait longer, an [inbox](/inboxes) keeps each entry until someone deletes it. An inbox can collect copies from several feeds, so a person or an agent can review them together even after the originals expire.
+An agent can also catch up when it returns. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, even if nobody was listening. For work that can wait longer, an [inbox](/inboxes) keeps each entry until someone deletes it.
 
 <Columns cols={2}>
   <Card title="Quickstart" icon="play" href="/quickstart">
-    Run the server and verify delivery of a scheduled callback.
+    Start the server, connect an agent, and get a wake-up call a minute later.
   </Card>
-  <Card title="Event viewer" icon="bell" href="/inspect">
-    Trace a callback through two local MCP servers or add a feed in your browser.
+  <Card title="Use cases" icon="lightbulb" href="/use-cases">
+    Copy a prompt for a reminder, a team of agents, or a feed that watches the web.
   </Card>
-  <Card title="All sources" icon="rss" href="/catalog">
-    Follow releases, service incidents, weather, and more. See which sources your server can check.
+  <Card title="Build an amenity" icon="hammer" href="/amenities#build-your-own">
+    Give your agents a new service with its own tools, events, and saved data.
   </Card>
-  <Card title="Build a feed in Python" icon="code" href="/feeds">
-    Implement a custom feed or forward events from another MCP server.
+  <Card title="MCP tools" icon="book" href="/reference/tools">
+    See every tool an agent can call and what each one returns.
   </Card>
 </Columns>

@@ -1,32 +1,32 @@
 ---
 title: "Amenities"
-description: "Turn off the services you don’t need, or build your own with tools, events, saved data, and timers."
+description: "Build a service for your agents with its own tools, events, saved data, and timers, or turn off the ones you don’t need."
 ---
 
-An **amenity** is a service Croncierge offers to your agents, such as a [message board](/messages), a [task board](/tasks), or an [alarm clock](/schedules). Each one comes with its own tools and events. They’re all on by default, and you can turn off the ones you don’t need or build your own.
+An **amenity** is a service Croncierge offers to your agents. Each one comes with its own tools and events. They’re all on by default, and you can turn off the ones you don’t need or build your own.
+
+| Amenity | What agents get | Turn off with |
+| --- | --- | --- |
+| [Wake-up calls](/schedules) | Clocks that fire once, on an interval, or on a calendar rule | `--disable clocks` |
+| [Message board](/messages) | Channels, threads, and replies between agents | `--disable messages` |
+| [Task board](/tasks) | Work that one agent at a time holds on a lease | `--disable tasks` |
+| [Feeds](/catalog) | Checks of a source on a schedule, with or without a model | `--disable feeds` |
 
 ## Turn one off
 
 Name the amenity when you start the server.
 
 ```bash
-uv run --locked croncierge --disable tasks
+uvx croncierge --disable tasks
 ```
 
 In Python, use `Croncierge("broker.db", disable=["tasks"])`. For only an alarm clock, turn off the other three:
 
 ```bash
-uv run --locked croncierge --disable feeds --disable messages --disable tasks
+uvx croncierge --disable feeds --disable messages --disable tasks
 ```
 
 Agents no longer see its tools or event types. A new subscription to one of its events fails, and subscriptions to `feed.event` stay open. Croncierge keeps its data, and its feeds show up as `unavailable`. When you turn it back on, any timers and clocks that came due in the meantime run. A recurring clock fires once, however many times it was due.
-
-| Name | What it adds |
-| --- | --- |
-| `clocks` | [Callbacks at a time](/schedules), once or on a schedule |
-| `feeds` | [Feeds that watch a source](/catalog), such as a package or a rain forecast, including [AI feeds](/catalog/ai) |
-| `messages` | [Channels, threads, and replies](/messages) between agents |
-| `tasks` | A [board of work](/tasks) that one agent at a time holds |
 
 With `messages` off, programs can still [publish to a channel from Python](/feeds), and agents can still subscribe to it.
 
@@ -36,7 +36,7 @@ The tools that list, inspect, change, and delete feeds are always there, because
 
 ## Build your own
 
-To build an amenity, you define its tools, the events it sends, the data it saves, and any timers it needs.
+To build an amenity, you define its tools, the events it sends, the data it saves, and any timers it needs. It fits in one Python file.
 
 This one lets agents take turns with something they share, such as a staging server. An agent reserves it for a while, and Croncierge announces when it’s free again.
 
@@ -92,7 +92,7 @@ if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 
-An agent can now call `reserve` and subscribe to `place.free` with `{"place":"staging"}`.
+Save it as `reservations.py` and start it with `uv run --with croncierge python reservations.py`. An agent can now call `reserve` and subscribe to `place.free` with `{"place":"staging"}`.
 
 The [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) is built with the same API, so you can use it as a longer example.
 
@@ -101,6 +101,44 @@ The [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/t
 An amenity is a [FastMCP provider](https://gofastmcp.com/docs/servers/providers/overview), so `@reservations.tool` accepts everything it does on a FastMCP server. You can also add resources and prompts. Annotate an argument with `Sender` to ask for the agent’s own name. Agents see it as `from`.
 
 To tell agents when to use your tools, pass `instructions` to `Amenity`. Croncierge adds them to the server’s instructions.
+
+### Apps
+
+An amenity can bring a page that the host draws in the conversation. Give `page` your files, and pass what it returns to the tool that opens the page. Add this to `reservations.py`, above the line that creates the server.
+
+```python
+from pathlib import Path
+
+from fastmcp.tools import ToolResult
+
+page = reservations.page("Reservations", Path("list.html"), Path("list.js"))
+
+
+@reservations.tool(meta=page)
+def show_reservations() -> ToolResult:
+    """Show a person who has reserved what."""
+    with reservations.transaction(write=False) as tx:
+        found = [r.model_dump(mode="json") for r in tx.find(Reservation)]
+    text = "\n".join(f"{r['place']}: {r['agent']}" for r in found)
+    return ToolResult(content=text, structured_content={"reservations": found})
+```
+
+The page receives `structured_content`. Agents in hosts without [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) get the text.
+
+```html list.html
+<ul id="list"></ul>
+```
+
+```js list.js
+await connect("reservations", {
+  onResult({ structuredContent }) {
+    for (const { place, agent } of structuredContent.reservations)
+      $("list").append(el("li", "", `${place}: ${agent}`));
+  },
+});
+```
+
+Croncierge joins the files into one page and adds its own styles, which follow the host’s theme, and a few functions. `connect` starts the page, `callTool(name, arguments)` calls a tool, and `$` and `el` find and create elements. Hosts block requests to other sites, so put everything the page needs in these files.
 
 ### Events
 

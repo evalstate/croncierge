@@ -38,7 +38,7 @@ For a dollar alert, the price must be strictly above or below the amount you cho
 
 The supplied Alpaca reader uses IEX trades only. Prices can differ from a consolidated US market quote. Use a trusted server because its clients can start checks against the operator’s data account.
 
-Save this as `stock_server.py` in the [checkout](/hosting#start-a-server). Supply the Alpaca credentials to the server process through the environment variables shown below. Keep credentials out of prompts and feed settings.
+Save this as `stock_server.py` in the directory where you [start the server](/hosting#start-a-server). Supply the Alpaca credentials to the server process through the environment variables shown below. Keep credentials out of prompts and feed settings.
 
 ```python stock_server.py
 import os
@@ -55,7 +55,7 @@ feed_types = [stock_feed_type(reader)]
 Start Croncierge and pass both variables to the embedded Dagster workers by name.
 
 ```bash
-uv run --locked croncierge --db stocks.db \
+uvx croncierge --db stocks.db \
   --feed-module ./stock_server.py \
   --feed-env APCA_API_KEY_ID --feed-env APCA_API_SECRET_KEY
 ```

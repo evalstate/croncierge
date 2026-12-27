@@ -8,7 +8,7 @@ A clock makes a useful first test because its deadline is predictable. Within a 
 
 ## Test an agent with fast-agent
 
-[Start fast-agent with Croncierge](/quickstart#test-a-callback-with-fast-agent). The quickstart launches a fresh local server for each session. To test an existing deployment, [check its endpoint directly](#test-a-running-server).
+[Start fast-agent with Croncierge](/quickstart#try-it-in-a-terminal). The quickstart connects it to your running server. To test an existing deployment, [check its endpoint directly](#test-a-running-server).
 
 <Prompt description="Compare the scheduled time with the callback">
 Use Croncierge to wake me in 15 seconds. Subscribe to the bell feed, then create a clock named bell. Tell me the deadline and end your turn. When the callback arrives, report the event timestamp and how late it was relative to the deadline.
@@ -18,22 +18,22 @@ Leave the session open and the prompt idle. The first reply confirms that the ag
 
 The [event](/reference/event#clock-firing) carries both times. `data.payload.scheduled_for` is the deadline and `timestamp` is when Croncierge recorded the firing. Their difference measures how late the clock fired. Network delivery and model generation add to the time it takes for the reply to appear.
 
-To inspect the event without paying for a model call, use the [quickstart’s no-key instructions](/quickstart#test-a-callback-with-fast-agent). In `passthrough` mode, fast-agent displays the incoming event in a new turn. You supply the subscription and tool call yourself.
+To inspect the event without paying for a model call, use the [quickstart’s instructions for running without an API key](/quickstart#try-it-in-a-terminal). In `passthrough` mode, fast-agent displays the incoming event in a new turn. You supply the subscription and tool call yourself.
 
 ## Test a running server
 
-A separate listener makes it possible to close the caller and still observe the callback. Run these commands from a [Croncierge checkout](/hosting#start-a-server) with the HTTP server running. For another deployment, use its MCP URL in both terminals. The commands below assume a local server without authentication.
+A separate listener makes it possible to close the caller and still observe the callback. Run these commands with the [server](/hosting#start-a-server) running. For another deployment, use its MCP URL in both terminals. The commands below assume a local server without authentication.
 
 In the first terminal, subscribe to a fresh feed name.
 
 ```bash
-uv run --locked croncierge listen bell-test --once --url http://127.0.0.1:8765/mcp
+uvx croncierge listen bell-test --once --url http://127.0.0.1:8765/mcp
 ```
 
 Wait for **Listening**. A subscription can open before the feed exists. In the second terminal, set the clock.
 
 ```bash
-uv run --locked fastmcp call http://127.0.0.1:8765/mcp create_clock \
+uvx fastmcp call http://127.0.0.1:8765/mcp create_clock \
   --input-json '{"name":"bell-test","when":"in 8s","note":"Delivery check"}' --json
 ```
 
@@ -42,7 +42,7 @@ The caller prints a receipt and exits. The listener should receive a `clock.fire
 If the listener stays quiet past the deadline, look up the clock’s history.
 
 ```bash
-uv run --locked fastmcp call http://127.0.0.1:8765/mcp list_events feed=bell-test
+uvx fastmcp call http://127.0.0.1:8765/mcp list_events feed=bell-test
 ```
 
 - **The firing appears in history.** The clock worked. Check that the listener used the same server and exact feed name, and that the subscription opened before the firing. A [new subscription](/subscriptions#catch-the-first-alert) starts with future events.

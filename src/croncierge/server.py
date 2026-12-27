@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypeVar
 
+import fastmcp
 from fastmcp import FastMCP
 from fastmcp.server.auth import AuthProvider
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
@@ -430,6 +431,19 @@ class Croncierge(FastMCP):
                 method, annotations={"destructiveHint": True, "idempotentHint": True}
             )
         self.tool(self.update_feed)
+
+    async def run_http_async(self, *args: Any, **kwargs: Any) -> None:
+        """Serve over HTTP, and tell anyone who starts a second server where this is."""
+        host = kwargs.get("host") or fastmcp.settings.host
+        host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+        host = f"[{host}]" if ":" in host else host
+        port = kwargs.get("port") or fastmcp.settings.port
+        path = kwargs.get("path") or fastmcp.settings.streamable_http_path
+        self._broker.address = f"http://{host}:{port}{path}"
+        try:
+            await super().run_http_async(*args, **kwargs)
+        finally:
+            self._broker.address = None
 
     def add_amenity(self, amenity: Amenity) -> Amenity:
         """Offer an amenity's tools and events to agents, and run its timers."""

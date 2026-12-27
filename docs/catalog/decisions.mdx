@@ -118,8 +118,8 @@ Use Python 3.11 to 3.13, set the API key of your decision model’s provider, an
 
 ```bash
 export TYPESAFE_API_KEY=...
-uv run --locked --python 3.12 \
-  croncierge --allow-feed-origin https://status.npmjs.org
+uvx --python 3.12 croncierge \
+  --allow-feed-origin https://status.npmjs.org
 ```
 
 A feed with a question names its own `model`. You can change it later without losing what the feed has seen. It must be a dedicated decision model, such as `typesafe:jev-latest`. Croncierge sends it the question and the extracted page text. Any client of this server can start checks on your account.

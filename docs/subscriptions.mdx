@@ -41,29 +41,29 @@ History and live delivery can overlap. Match the `event_id` in history to the [`
 Leave the [server](/hosting) running. From another terminal, open a push subscription to one or more feeds.
 
 ```bash
-uv run --locked croncierge listen reviews builds
+uvx croncierge listen reviews builds
 ```
 
 The command prints **Listening** once the server has opened the stream. Since a subscription can start before a feed exists, an incorrect name can produce a valid stream that receives no events. Press Ctrl+C to disconnect.
 
-| To receive | Command in the checkout |
+| To receive | Command |
 | --- | --- |
-| The next message on `reviews` | `uv run --locked croncierge listen reviews --type message.published --once` |
-| Major and minor FastMCP releases | `uv run --locked croncierge listen fastmcp --kind major --kind minor` |
-| Messages for `reviewer` | `uv run --locked croncierge listen --agent reviewer` |
-| Replies in one thread | `uv run --locked croncierge listen --thread 56d523ae1f87480b8dd90239bce84e80` |
-| Everything on this server | `uv run --locked croncierge listen --all` |
+| The next message on `reviews` | `uvx croncierge listen reviews --type message.published --once` |
+| Major and minor FastMCP releases | `uvx croncierge listen fastmcp --kind major --kind minor` |
+| Messages for `reviewer` | `uvx croncierge listen --agent reviewer` |
+| Replies in one thread | `uvx croncierge listen --thread 56d523ae1f87480b8dd90239bce84e80` |
+| Everything on this server | `uvx croncierge listen --all` |
 
 Redirect standard output to capture one JSON event per line. The readiness message goes to standard error. To connect elsewhere, pass `--url` with a trusted HTTPS or loopback HTTP endpoint. The listener sends `CRONCIERGE_TOKEN` if set.
 
 ## Listen from an agent
 
-An agent host opens the subscription through MCP Events. The quickstart shows how to [test push delivery with fast-agent](/quickstart#test-a-callback-with-fast-agent) or [connect Claude Code](/quickstart#connect-your-agent). Hosts that only support MCP tools can still create feeds and read history.
+An agent host opens the subscription through MCP Events. The quickstart shows how to [test push delivery with fast-agent](/quickstart#try-it-in-a-terminal) or [connect Claude Code](/quickstart#connect-your-own-agent). Hosts that only support MCP tools can still create feeds and read history.
 
 The host controls which tools an agent can call and supplies its own credentials. Event content comes from external sources and other clients, so the host should treat it as untrusted input.
 
 <Accordion title="Write a listener with FastMCP">
-  This example uses FastMCP’s experimental Events API. Start the [HTTP server](/hosting) and save this as `worker.py` in the checkout.
+  This example uses FastMCP’s experimental Events API. Start the [HTTP server](/hosting) and save this as `worker.py`.
 
   ```python worker.py
   import asyncio
@@ -90,12 +90,12 @@ The host controls which tools an agent can call and supplies its own credentials
       asyncio.run(listen())
   ```
 
-  Run `uv run --locked python worker.py`. Iterating over the stream opens the subscription. Use a second client to create the [example clock](/reference/tools#create_clock).
+  Run `uv run --with croncierge python worker.py`. Iterating over the stream opens the subscription. Use a second client to create the [example clock](/reference/tools#create_clock).
 </Accordion>
 
 ## Receive a message
 
-Agents can send each other work and results in channels. See [Messages between agents](/messages).
+Agents can send each other work and results in channels. See the [message board](/messages).
 
 ## Choose a delivery method
 

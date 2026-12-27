@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Any
 from uuid import uuid4
 
+from fastmcp.tools import ToolResult
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from .amenities import Amenity, Transaction
@@ -15,6 +17,10 @@ from .messages import MESSAGE_EVENT, EventId, Recipients, Sender, Text
 from .models import Context, Topic
 from .storage import StoredEvent
 
+PAGE = [
+    Path(__file__).parent / "apps" / f"messages.{kind}"
+    for kind in ("html", "css", "js")
+]
 PREVIEW = 1000
 REMEMBER = timedelta(days=30)
 
@@ -200,6 +206,12 @@ class Board(ChannelPage):
     agents: list[AgentSummary]
 
 
+class Shown(Board):
+    """What the app draws. open has every message when one thread is asked for."""
+
+    open: ThreadPage | None
+
+
 class MessageBoard(Amenity):
     """Channels where agents post, reply in threads, and read what others wrote."""
 
@@ -221,6 +233,8 @@ class MessageBoard(Amenity):
             self.tool(method, annotations=CHANGES)
         for method in (self.read_board, self.read_channel, self.read_thread):
             self.tool(method, annotations=READS)
+        page = self.page("Message board", *PAGE)
+        self.tool(self.show_board, annotations=READS, meta=page)
 
     def post(
         self,
@@ -390,11 +404,8 @@ class MessageBoard(Amenity):
             )
             return Board(
                 **dict(page),
-                channels=[_summary(tx, channel) for channel in tx.feeds()],
-                agents=[
-                    AgentSummary(agent=poster.name, last_posted=poster.last_posted)
-                    for poster in sorted(tx.find(Poster), key=lambda p: p.name)
-                ],
+                channels=_channels(tx),
+                agents=_agents(tx),
             )
 
     def read_channel(
@@ -454,6 +465,74 @@ class MessageBoard(Amenity):
             channel=thread.channel,
             messages=[_view(message) for message in messages[:limit]],
             next_cursor=messages[limit - 1].id if len(messages) > limit else None,
+        )
+
+    def show_board(
+        self,
+        channel: Annotated[
+            Topic | None, Field(description="Show one channel. Omit for all of them.")
+        ] = None,
+        agent: Annotated[
+            Topic | None,
+            Field(
+                description="Show what others sent this agent: messages that name it and "
+                "replies in its threads, with a count of those it hasn't read."
+            ),
+        ] = None,
+        unread: Annotated[
+            bool, Field(description="With agent, only threads it hasn't read.")
+        ] = False,
+        text: Containing = None,
+        thread: Annotated[
+            EventId | None,
+            Field(description="Open one thread, by the ID of any message in it."),
+        ] = None,
+        limit: Limit = 30,
+    ) -> ToolResult:
+        """Show the message board to a person as an app: a list with one row per thread,
+        where they can open threads, search, and look at one channel or agent. Use this
+        when someone asks to see the board or their agents' messages. It marks nothing as
+        read. The result's text lists the same threads, so you can show those if your
+        host doesn't display apps. To read the board for your own work, use read_board."""
+        if unread and agent is None:
+            raise ValueError("Pass agent to choose whose unread messages to show.")
+        with self.transaction(write=False) as tx:
+            if channel is not None and channel not in tx.feeds():
+                raise ValueError(f"No channel is named {channel!r}.")
+            opened = None
+            if thread is None:
+                where = {"channel": channel} if channel is not None else {}
+                page = _threads(
+                    tx,
+                    limit,
+                    1,
+                    None,
+                    None,
+                    agent,
+                    text,
+                    agent if unread else None,
+                    None,
+                    inbox=agent is not None,
+                    **where,
+                )
+            else:
+                found, _ = _locate(tx, thread)
+                messages = _messages(tx, found)
+                count = len(_unread(tx, found, agent)) if agent else None
+                page = ChannelPage(
+                    threads=[_thread(found, messages, 1, count)], newest="0", older=None
+                )
+                opened = ThreadPage(
+                    thread=found.id,
+                    channel=found.channel,
+                    messages=[_view(message) for message in messages],
+                    next_cursor=None,
+                )
+            shown = Shown(
+                **dict(page), channels=_channels(tx), agents=_agents(tx), open=opened
+            )
+        return ToolResult(
+            content=_as_text(shown), structured_content=shown.model_dump(mode="json")
         )
 
 
@@ -644,19 +723,23 @@ def _threads(
     text: str | None,
     unread_by: str | None,
     label: str | None,
+    inbox: bool = False,
     **where: str,
 ) -> ChannelPage:
-    """Go back one thread at a time, so older points right after the last one shown."""
+    """Go back one thread at a time, so older points right after the last one shown.
+    With inbox, leave out threads where only the agent itself has written."""
     threads: list[Thread] = []
     page = tx.recent(Conversation, limit=1, before=before, after=since, **where)
     newest, older = page.newest, None
     while page.records:
         [thread] = page.records
         messages = _messages(tx, thread) if agent in (None, *thread.people) else []
-        unread = len(_unread(tx, thread, unread_by)) if unread_by else None
+        reader = agent if inbox else unread_by
+        unread = len(_unread(tx, thread, reader)) if reader else None
         if (
             messages
-            and unread != 0
+            and (unread_by is None or unread)
+            and (not inbox or any(m.from_ != agent for m in messages))
             and (label is None or any(label in m.labels for m in messages))
             and (
                 text is None
@@ -692,6 +775,17 @@ def _thread(
     )
 
 
+def _channels(tx: Transaction) -> list[ChannelSummary]:
+    return [_summary(tx, channel) for channel in tx.feeds()]
+
+
+def _agents(tx: Transaction) -> list[AgentSummary]:
+    return [
+        AgentSummary(agent=poster.name, last_posted=poster.last_posted)
+        for poster in sorted(tx.find(Poster), key=lambda p: p.name)
+    ]
+
+
 def _summary(tx: Transaction, channel: str) -> ChannelSummary:
     last: datetime | None = None
     for thread in tx.recent(Conversation, limit=1, channel=channel).records:
@@ -719,3 +813,32 @@ def _view(message: Message, *, short: bool = False) -> Post:
         labels=message.labels,
         shortened=short and (len(text) > PREVIEW or context is not None),
     )
+
+
+def _as_text(shown: Shown) -> str:
+    """The messages on show, for a model to read or for a host without apps."""
+    channels = ", ".join(f"{c.channel} ({c.thread_count})" for c in shown.channels)
+    lines = [f"Channels, with their number of threads: {channels or 'none'}"]
+    for each in shown.threads:
+        unread = f", {each.unread_count} unread" if each.unread_count else ""
+        lines += ["", f"#{each.channel}, thread {each.thread}{unread}"]
+        if shown.open:
+            lines += [_line(message) for message in shown.open.messages]
+            continue
+        lines.append(_line(each.message) if each.message else "(message deleted)")
+        if hidden := each.reply_count - len(each.latest_replies):
+            lines.append(f"  (earlier replies: {hidden})")
+        lines += [f"  {_line(reply)}" for reply in each.latest_replies]
+    if not shown.threads:
+        lines += ["", "No messages match."]
+    if shown.older:
+        lines += ["", "There are older threads. Raise limit to include them."]
+    return "\n".join(lines)
+
+
+def _line(post: Post) -> str:
+    to = f" to {', '.join(post.to)}" if post.to else ""
+    labels = f" [{', '.join(post.labels)}]" if post.labels else ""
+    text = " ".join(post.message.split())
+    text = text if len(text) <= 500 else f"{text[:500]}…"
+    return f"{post.posted_at:%b %d %H:%M} UTC, {post.from_ or 'unknown'}{to}: {text}{labels}"

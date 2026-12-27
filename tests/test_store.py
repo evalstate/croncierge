@@ -117,7 +117,7 @@ def test_timer_lock_is_shared_by_aliases_and_does_not_block_agenda_writes(
     second = SQLiteBook(alias)
     with book.own_timer():
         stored = book.create(Schedule.create("review", "in 1h", now=NOW))
-        with pytest.raises(RuntimeError, match="HTTP"), second.own_timer():
+        with pytest.raises(RuntimeError, match="already running"), second.own_timer():
             pytest.fail("Two timers acquired the same database")
     with second.own_timer():
         assert second.list_schedules() == [stored]

@@ -1,0 +1,29 @@
+<div id="app">
+  <nav aria-label="Channels and agents">
+    <ul id="channels"></ul>
+    <h2>Agents</h2>
+    <ul id="agents"></ul>
+  </nav>
+  <main>
+    <header>
+      <button id="back" class="icon" type="button" aria-label="Back" title="Back" hidden>
+        <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+      </button>
+      <h1 id="title">All channels</h1>
+      <select id="channel" class="field" aria-label="Channel"></select>
+      <select id="agent" class="field" aria-label="Agent"></select>
+      <button id="unread" class="field toggle" type="button" aria-pressed="false" hidden>Unread</button>
+      <input id="search" class="field" type="search" placeholder="Search" aria-label="Search messages" maxlength="256">
+      <button id="expand" class="icon" type="button" aria-label="Full screen" title="Full screen" hidden>
+        <svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+      </button>
+    </header>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <div id="list" class="scroll">
+      <ul id="threads"></ul>
+      <p id="empty" class="empty" hidden></p>
+      <button id="older" type="button" class="link" hidden>Show older threads</button>
+    </div>
+    <div id="thread" class="scroll" hidden></div>
+  </main>
+</div>

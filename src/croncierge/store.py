@@ -67,11 +67,42 @@ class SQLiteFile:
                     sqlite3.SQLITE_LOCKED,
                 ):
                     raise
-                raise AlreadyRunning(
-                    f"Another Croncierge server already runs {path}. "
-                    "Connect both clients to one HTTP server or choose a different --db."
-                ) from None
+                raise AlreadyRunning(self._occupied(path, suffix)) from None
             yield
+
+    @staticmethod
+    def _address_file(path: Path) -> Path:
+        return path.with_name(path.name + ".address")
+
+    def announce(self, address: str | None) -> None:
+        """Record where agents reach the server that holds the lock, for anyone
+        who tries to start another. Call only while holding it."""
+        file = self._address_file(self.path.resolve())
+        if address:
+            file.write_text(address, encoding="utf-8")
+        else:
+            file.unlink(missing_ok=True)
+
+    def _occupied(self, path: Path, suffix: str) -> str:
+        if suffix != ".lock":
+            return (
+                f"Another Croncierge process is still using {path}. "
+                "Try again in a few seconds."
+            )
+        try:
+            address = self._address_file(path).read_text(encoding="utf-8")
+        except OSError:
+            address = ""
+        if not address:
+            return (
+                f"Croncierge is already running with {path}. "
+                "Stop it first, or choose a different --db."
+            )
+        return (
+            f"Croncierge is already running at {address}\n"
+            "Connect every agent to that address to share messages and schedules.\n"
+            "To run a separate server, choose a different --db and --port."
+        )
 
     @contextmanager
     def _transaction(

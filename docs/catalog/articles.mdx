@@ -9,7 +9,7 @@ description: "Follow new links in an RSS feed, Atom feed, or sitemap."
 Subscribe to the GitHub Blog through Croncierge’s article feed at `https://blog.github.com/feed/`. Send me the title and link for each new post.
 </Prompt>
 
-Send this to an agent [connected to Croncierge](/quickstart#connect-your-agent) once the server operator has [enabled the site](#enable-a-site).
+Send this to an agent [connected to Croncierge](/quickstart#connect-your-own-agent) once the server operator has [enabled the site](#enable-a-site).
 
 Croncierge checks the feed every five minutes by default. The first check quietly records existing posts. After that, you’ll get a link for each new entry, plus the title if the publisher supplies one. Croncierge only reads the feed. It never opens the linked articles.
 
@@ -44,10 +44,10 @@ To hear only about security posts, ask your agent to limit Croncierge’s GitHub
 
 ## Enable a site
 
-From a [checkout](/hosting#start-a-server), approve the site that publishes the feed.
+When you start the server, approve the site that publishes the feed.
 
 ```bash
-uv run --locked croncierge --allow-feed-origin https://blog.github.com
+uvx croncierge --allow-feed-origin https://blog.github.com
 ```
 
 The flag also enables [web checks](/catalog/web#allow-a-site) on **any path** at that origin. Croncierge skips links outside approved origins. If articles live on another host, review it before adding a separate flag. Use the direct HTTPS feed URL because Croncierge doesn’t follow redirects.

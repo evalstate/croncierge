@@ -3,21 +3,19 @@ title: "Self-hosting"
 description: "Run a shared server with persistent feeds, events and optional authentication."
 ---
 
-To get started, run one Croncierge server with SQLite. Use HTTP when a caller might exit before the callback. The server owns the timer, so it needs to be running when the deadline arrives.
+Run one Croncierge server and connect every agent to its address. The server owns the timers, so it needs to be running when a deadline arrives.
 
 ## Start a server
 
-With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, clone the repository and run the server.
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, run the server.
 
 ```bash
-git clone https://github.com/jlowin/croncierge.git
-cd croncierge
-uv run --locked croncierge
+uvx croncierge
 ```
 
 The default Streamable HTTP endpoint is `http://127.0.0.1:8765/mcp`.
 
-Run `uv run --locked croncierge feeds` to see [external feed examples](/catalog) and supported status pages. Pass `--feed` once per source at startup, for example `--feed pypi/fastmcp --feed status/github`. These feeds use the source’s default interval.
+Run `uvx croncierge feeds` to see [external feed examples](/catalog) and supported status pages. Pass `--feed` once per source at startup, for example `--feed pypi/fastmcp --feed status/github`. These feeds use the source’s default interval.
 
 On a fresh server with no startup feeds, checks begin when a client creates a feed. Clients can choose public packages, repositories, and [check intervals](/catalog#change-the-interval). Add [`--disable feeds`](/amenities#turn-one-off) to turn off the built-in feeds that watch a source, including [US rain forecasts](/catalog/rain) and [AI feeds](/catalog/ai). Sources selected with `--feed` still run.
 
@@ -32,7 +30,7 @@ If a host can see the tools but never responds to an alarm, check that it also s
 The default database is `~/.croncierge/schedules.db`. Choose another location with `--db`. Croncierge creates the parent directory and database if needed. Keep the whole directory on a persistent volume so SQLite can manage its journal files. Embedded Dagster keeps its run history alongside the database, in `schedules.db.dagster/` for the default path.
 
 ```bash
-uv run --locked croncierge --db ./data/releases.db --port 8765
+uvx croncierge --db ./data/releases.db --port 8765
 ```
 
 Run one Croncierge server per database. Croncierge holds a lock beside the database while the timer runs. A second server using the same file fails at startup. The operating system releases the lock when the process exits. Leave the `.lock` file in place.
@@ -51,13 +49,13 @@ The timer marks an unreadable clock as invalid in the `feeds` table and logs its
 
 ## Protect access
 
-Anyone who can access this server can inspect and manage shared feeds, including inboxes. Filters select events and provide no access control. Run separate instances with separate data directories and credentials for people who should have independent access. The [managed preview](/managed) handles separate accounts on one service.
+Anyone who can access this server can inspect and manage shared feeds, including inboxes. Filters select events and provide no access control. Run separate instances with separate data directories and credentials for people who should have independent access.
 
 Set `CRONCIERGE_TOKEN` before launching the server. With OpenSSL installed, this example generates a temporary token without printing it. For a persistent service, store a stable token securely and supply it to both server and client.
 
 ```bash
 export CRONCIERGE_TOKEN="$(openssl rand -hex 32)"
-uv run --locked croncierge
+uvx croncierge
 ```
 
 Configure the MCP host to send the same token in the `Authorization: Bearer <token>` header. The CLI requires this token for an external bind such as `--host 0.0.0.0`. Terminate TLS before sending bearer credentials outside the machine. Reverse proxies must allow streaming responses and long-lived requests.
@@ -66,7 +64,7 @@ Configure the MCP host to send the same token in the `Authorization: Bearer <tok
   The [`Croncierge`](https://github.com/jlowin/croncierge/blob/main/src/croncierge/server.py) class accepts a [FastMCP auth provider](https://gofastmcp.com/docs/servers/auth/authentication). This example gives one trusted operator access to all feeds. Save it as `private_server.py`, set `CRONCIERGE_TOKEN`, and run it from the checkout.
 
   ```bash
-  uv run --locked python private_server.py
+  uv run --with croncierge python private_server.py
   ```
 
   ```python private_server.py
@@ -88,26 +86,3 @@ Configure the MCP host to send the same token in the `Authorization: Bearer <tok
       server.run(transport="http", host="127.0.0.1", port=8765)
   ```
 </Accordion>
-
-## Run with one host
-
-A desktop host can launch Croncierge over standard input and output. In hosts that read an `mcpServers` object, substitute the absolute path to the checkout. A separate database avoids conflicts with a running HTTP server.
-
-```json
-{
-  "mcpServers": {
-    "croncierge": {
-      "command": "uv",
-      "args": [
-        "--directory", "/absolute/path/to/croncierge",
-        "run", "--locked", "croncierge", "--stdio",
-        "--db", "~/.croncierge/desktop.db"
-      ]
-    }
-  }
-}
-```
-
-For two hosts sharing feeds, run a single HTTP server and connect both clients to its URL. Give independent stdio hosts separate `--db` paths.
-
-The stdio process normally exits with the host. Its database survives, but no timer runs while it is closed. Use HTTP for bearer authentication or webhooks. Leave `CRONCIERGE_TOKEN` unset for stdio.

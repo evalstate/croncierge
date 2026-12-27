@@ -13,21 +13,21 @@ Croncierge handles clocks, channels, inboxes, [MCP relays](/feeds#forward-an-mcp
 
 ## Try it locally
 
-From a [checkout](/hosting#start-a-server), start Croncierge with one [PyPI feed](/catalog/pypi). This example uses a separate SQLite database.
+Start Croncierge with one [PyPI feed](/catalog/pypi). This example uses a separate SQLite database.
 
 ```bash
-uv run --locked croncierge --db .croncierge/feeds.db --feed pypi/fastmcp
+uvx croncierge --db .croncierge/feeds.db --feed pypi/fastmcp
 ```
 
 In another terminal, ask for the feed’s latest check.
 
 ```bash
-uv run --locked fastmcp call \
+uvx fastmcp call \
   http://127.0.0.1:8765/mcp \
   get_feed name=pypi/fastmcp --json
 ```
 
-Look under `structured_content.check`. If the first check is still `pending`, repeat the command after a short wait. When `status` is `ok` and `last_success_at` has a timestamp, Croncierge has read PyPI. The first check records existing versions silently. To hear about the next release, run `uv run --locked croncierge listen pypi/fastmcp`.
+Look under `structured_content.check`. If the first check is still `pending`, repeat the command after a short wait. When `status` is `ok` and `last_success_at` has a timestamp, Croncierge has read PyPI. The first check records existing versions silently. To hear about the next release, run `uvx croncierge listen pypi/fastmcp`.
 
 ## When checks run
 
@@ -49,7 +49,7 @@ Use a dedicated code location if you want to inspect runs in the Dagster UI or r
 On one machine you can share a local SQLite file. Stop the embedded example if it’s still running. Start the broker first so it creates the database. It will retry the connection until Dagster starts.
 
 ```bash
-uv run --locked croncierge \
+uvx croncierge \
   --db "$PWD/.croncierge/feeds.db" --feed pypi/fastmcp \
   --scheduler dagster \
   --dagster-url http://127.0.0.1:3000/graphql \
@@ -84,7 +84,7 @@ Use a dedicated PostgreSQL database with direct connections or session pooling. 
 Set `DAGSTER_GRAPHQL_URL` to your deployment’s full GraphQL endpoint. Start the broker with `--postgres` so it can create the tables before any workers start.
 
 ```bash
-uv run --locked --extra postgres croncierge \
+uvx 'croncierge[postgres]' \
   --postgres --feed pypi/fastmcp \
   --scheduler dagster \
   --dagster-url "$DAGSTER_GRAPHQL_URL" \
@@ -102,7 +102,7 @@ Dagster+ manages [versioned component state](https://docs.dagster.io/guides/buil
 3. On the broker, set `DAGSTER_GRAPHQL_URL` to the deployment’s full HTTPS GraphQL endpoint. Supply `CRONCIERGE_DAGSTER_TOKEN` through your secret manager. The token needs permission to inspect the location, launch and inspect runs, and refresh definitions.
 
 ```bash
-uv run --locked --extra postgres croncierge \
+uvx 'croncierge[postgres]' \
   --postgres --feed pypi/fastmcp --scheduler dagster-plus \
   --dagster-url "$DAGSTER_GRAPHQL_URL" --dagster-location croncierge
 ```
