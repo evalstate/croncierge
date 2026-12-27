@@ -67,7 +67,7 @@ async def test_standalone_tool_surface(client):
             "when",
             "timezone",
             "start",
-            "until",
+            "stop_at",
             "note",
             "context",
             "inbox",
@@ -127,7 +127,7 @@ async def test_preview_is_read_only_and_matches_anchored_creation(client):
     config = {
         "when": "every 15m",
         "start": start.isoformat(),
-        "until": (start + timedelta(minutes=15)).isoformat(),
+        "stop_at": (start + timedelta(minutes=15)).isoformat(),
     }
     args = {"name": "release-review", **config}
     preview = await call(client, "create_clock", **args, preview=True)
@@ -310,7 +310,7 @@ async def test_reject_invalid_page_bounds(client, page):
 
 
 async def test_receipt_clock_matches_relative_start_end_and_snooze(client):
-    initial = await clock(client, when="every 5m", start="in 10m", until="in 20m")
+    initial = await clock(client, when="every 5m", start="in 10m", stop_at="in 20m")
     now = datetime.fromisoformat(initial["now"])
     assert [datetime.fromisoformat(t) for t in initial["upcoming"]] == [
         now + timedelta(minutes=offset) for offset in (10, 15, 20)

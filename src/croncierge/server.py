@@ -208,7 +208,7 @@ def _declare(
             "when": feed.when,
             "timezone": feed.timezone,
             "start": feed.start,
-            "until": feed.until,
+            "stop_at": feed.stop_at,
             "note": feed.note,
             "context": feed.context,
         }
@@ -546,7 +546,7 @@ class Croncierge(FastMCP):
         Omit type for a publishable topic. Use type="clock"
         with config={"when":"in 20m","note":"Review results"}, "every 5m", an ISO
         datetime or five-field cron. Cron and local times require an IANA timezone.
-        Recurring clocks accept start and until as times or delays. For an aggregate
+        Recurring clocks accept start and stop_at as times or delays. For an aggregate
         supply config={"sources":["a","b"]} with existing feed names.
         Retention defaults to 24h (s, m, h, d). Set inbox=true instead to keep
         events until deletion. A feed that watches a source accepts stop_n

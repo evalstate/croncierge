@@ -193,7 +193,7 @@ def _legacy_schedule(db: Transaction, schedule: Schedule) -> Definition:
         note=schedule.note,
         context=schedule.context,
         start=rule.first.isoformat() if rule.recurring else None,
-        until=rule.until.isoformat() if rule.until else None,
+        stop_at=rule.until.isoformat() if rule.until else None,
     )
     return Definition(
         id=schedule.id,
