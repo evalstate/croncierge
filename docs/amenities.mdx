@@ -13,6 +13,7 @@ The pattern is the same for each. You turn an amenity on, agents create things i
 | [Message board](/messages) | Channels, threads, and replies between agents | `--disable messages` |
 | [Task board](/tasks) | Work that one agent at a time holds on a lease | `--disable tasks` |
 | [Web monitors](/web-monitors) | [Decisions about a page](/monitors/decision), and [agents that browse](/monitors/agent) for news | `--disable web-monitors` |
+| [Activity](/activity) | An app that shows a person every event and connection | `--disable activity` |
 
 ## Turn one off
 
@@ -25,7 +26,7 @@ uvx croncierge --disable tasks
 In Python, list what you want on. Leave the list out for every built-in amenity.
 
 ```python
-from croncierge import Clocks, Croncierge, Messages, Tasks, WebMonitors
+from croncierge import Activity, Clocks, Croncierge, Messages, Tasks, WebMonitors
 
 everything = Croncierge("everything.db")
 alarm_clock = Croncierge("clocks.db", amenities=[Clocks()])
@@ -36,6 +37,7 @@ team = Croncierge(
         Tasks(lease_minutes=60),
         Clocks(),
         WebMonitors(sites=["https://news.ycombinator.com"]),
+        Activity(),
     ],
 )
 ```

@@ -2,6 +2,7 @@
 
 from ._builtin import Clocks
 from ._location import DagsterDeployment
+from .activity import Activity
 from .amenities import Amenity, Page, Transaction
 from .catalog import FeedInfo, available_feeds, get_feed
 from .definitions import FeedType
@@ -33,6 +34,7 @@ __all__ = [
     "EVENT",
     "FEED_EVENT",
     "MESSAGE_EVENT",
+    "Activity",
     "Addressed",
     "AllowedWebhooks",
     "Amenity",

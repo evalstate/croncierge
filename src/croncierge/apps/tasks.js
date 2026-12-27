@@ -13,17 +13,6 @@ let seen = null; // Each task's last known status and holder, to mark what chang
 let columns = true; // Used when there is room.
 let reads = 0;
 
-function svg(className, ...shapes) {
-  const make = (tag, attributes) => {
-    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
-    return node;
-  };
-  const node = make("svg", { class: className, viewBox: "0 0 16 16", "aria-hidden": "true" });
-  node.append(...shapes.map(([tag, attributes]) => make(tag, attributes)));
-  return node;
-}
-
 // While an agent holds a task, the pie is the part of the lease that is left.
 function mark({ status, cancelled, blocker }, left) {
   const ring = ["circle", { cx: 8, cy: 8, r: 6.25 }];
@@ -143,12 +132,6 @@ function entry(agent, at, note, text) {
   const byline = el("div", "byline", el("strong", "", agent), ...note, clock(at));
   return el("div", "post", face(agent), el("div", "", byline, ...(text ? [prose(text)] : [])));
 }
-
-function property(name, ...value) {
-  return el("div", "", el("dt", "", name), el("dd", "", ...value));
-}
-
-const person = (agent) => [face(agent), agent];
 
 function page(task) {
   const { status, cancelled, holder, assignee, blocker, labels, time } = task;

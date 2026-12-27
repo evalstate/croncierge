@@ -22,6 +22,7 @@ Choose a tool by [what the agent should respond to](/use-cases).
 | Offer work that one agent should do | [`create_task`](#create_task) |
 | Find work to do | [`list_tasks`](#list_tasks) |
 | Show the tasks to a person | [`show_tasks`](#show_tasks) |
+| Show a person everything that happens | [`show_activity`](#show_activity) |
 | Follow several feeds as one | [`create_aggregate`](#create_aggregate) |
 | Catch up on what you missed | [`list_events`](#list_events) |
 
@@ -477,6 +478,16 @@ Show the tasks to a person, as an [app in the conversation](/tasks#see-the-board
 ```
 
 Every argument is optional. `board`, `label`, and `agent` choose the tasks to start with, where `agent` means who holds the task or should do it. Pass a `task_id` as `task` to open that task. The app shows every unfinished task, and up to 50 that finished lately.
+
+## show_activity
+
+Show a person every event, feed, subscription, and client on the server, as an [app in the conversation](/activity). In a host without MCP Apps, the agent gets the same as text.
+
+```json show_activity
+{"feed": "tests"}
+```
+
+Every argument is optional. `feed` shows one feed, and `amenity` shows all the feeds of one, such as `messages`. An `event_id` returns that event with its whole payload, since long text is shortened in the list. `limit` accepts 1–200 and defaults to 50. Pass `older` from the result as `before` to go further back, or a `position` as `after` to get only later events. Calling it wakes nobody and marks nothing as read.
 
 ## list_events
 

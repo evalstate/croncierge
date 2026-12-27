@@ -47,7 +47,7 @@ function row({ thread, unread }) {
         el("span", "side end", count(reply_count, "reply", "replies")),
       ),
     );
-  const node = button("row", "", () => enter(thread));
+  const node = button("row line", "", () => enter(thread));
   node.append(face(from), lines);
   if (unread) {
     node.classList.add("unread");
