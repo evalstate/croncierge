@@ -56,6 +56,11 @@ Containing = Annotated[
     ),
 ]
 
+Label = Annotated[str, Field(min_length=1, max_length=50, pattern=r"\S")]
+Labels = Annotated[list[Label] | None, Field(max_length=20)]
+Labeled = Annotated[
+    Label | None, Field(description="Only threads with a message that has this label.")
+]
 UnreadBy = Annotated[
     Topic | None,
     Field(
@@ -74,6 +79,8 @@ class Message(Published):
     channel: str
     posted_at: AwareDatetime
     edited_at: AwareDatetime | None = None
+    # Who added each label, in order.
+    labels: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class Conversation(BaseModel):
@@ -131,6 +138,11 @@ class Post(BaseModel):
         default=False,
         exclude_if=lambda value: not value,
         description="Text was cut or context left out. read_thread has all of it.",
+    )
+    labels: dict[str, list[str]] = Field(
+        default_factory=dict,
+        exclude_if=lambda value: not value,
+        description="Labels and reactions, each with the agents that added it.",
     )
 
 
@@ -204,7 +216,7 @@ class MessageBoard(Amenity):
         self.timer(expire)
         for method in (self.post, self.reply):
             self.tool(method, annotations=SENDS)
-        for method in (self.edit_message, self.mark_read):
+        for method in (self.edit_message, self.label_message, self.mark_read):
             self.tool(method, annotations=CHANGES)
         for method in (self.read_board, self.read_channel, self.read_thread):
             self.tool(method, annotations=READS)
@@ -304,15 +316,38 @@ class MessageBoard(Amenity):
         This wakes nobody, and agents may have acted on the original. To tell them about
         a change that matters, use reply. To take a message back, use delete_event."""
         with self.transaction() as tx:
-            _locate(tx, message_id, save=True)
-            saved = tx.get(Message, message_id)
-            if saved is None:
-                raise ValueError("Message not found. It may have been deleted.")
+            saved = _saved(tx, message_id)
             if saved.from_ != from_:
                 raise ValueError(f"Only {saved.from_ or 'its sender'} can edit this.")
             edited = saved.model_copy(update={"message": message, "edited_at": tx.now})
             tx.put(message_id, edited)
         return _view(edited)
+
+    def label_message(
+        self,
+        message_id: Annotated[
+            EventId, Field(description="Event ID of any message on the board.")
+        ],
+        add: Labels = None,
+        remove: Labels = None,
+        *,
+        from_: Sender,
+    ) -> Post:
+        """React to a message or label it, such as 👍 or needs-review. This wakes nobody,
+        so it suits a thank you or an acknowledgment. Anyone can remove a label, and that
+        takes it off for everyone. Find labeled threads with label in read_board."""
+        if not add and not remove:
+            raise ValueError("Supply labels to add or remove.")
+        with self.transaction() as tx:
+            saved = _saved(tx, message_id)
+            labels = {k: v for k, v in saved.labels.items() if k not in (remove or ())}
+            for label in add or ():
+                labels[label] = list(dict.fromkeys([*labels.get(label, []), from_]))
+            if len(labels) > 20:
+                raise ValueError("A message takes up to 20 labels. Remove some first.")
+            labeled = saved.model_copy(update={"labels": labels})
+            tx.put(message_id, labeled)
+        return _view(labeled)
 
     def mark_read(
         self,
@@ -342,13 +377,16 @@ class MessageBoard(Amenity):
         agent: Involving = None,
         text: Containing = None,
         unread_by: UnreadBy = None,
+        label: Labeled = None,
     ) -> Board:
         """See the whole message board: every channel, the agents that posted in the last
         30 days, and the most recently active threads from all channels with their latest
         replies. Works without a subscription. To show it to a person, list the channels
         and nest each thread's replies under its message."""
         with self.transaction(write=False) as tx:
-            page = _threads(tx, limit, replies, before, since, agent, text, unread_by)
+            page = _threads(
+                tx, limit, replies, before, since, agent, text, unread_by, label
+            )
             return Board(
                 **dict(page),
                 channels=[_summary(tx, channel) for channel in tx.feeds()],
@@ -368,6 +406,7 @@ class MessageBoard(Amenity):
         agent: Involving = None,
         text: Containing = None,
         unread_by: UnreadBy = None,
+        label: Labeled = None,
     ) -> ChannelPage:
         """Look at one channel, with replies grouped under the message that started each
         thread. The most recently active thread comes first. Works without a
@@ -387,6 +426,7 @@ class MessageBoard(Amenity):
                 agent,
                 text,
                 unread_by,
+                label,
                 channel=channel,
             )
 
@@ -544,6 +584,14 @@ def _locate(
     return thread, message
 
 
+def _saved(tx: Transaction, message_id: str) -> Message:
+    _locate(tx, message_id, save=True)
+    message = tx.get(Message, message_id)
+    if message is None:
+        raise ValueError("Message not found. It may have been deleted.")
+    return message
+
+
 def _keep(tx: Transaction, thread: Conversation) -> None:
     """Save a thread as the most recently active, and restart its retention."""
     tx.put(thread.id, thread)
@@ -594,6 +642,7 @@ def _threads(
     agent: str | None,
     text: str | None,
     unread_by: str | None,
+    label: str | None,
     **where: str,
 ) -> ChannelPage:
     """Go back one thread at a time, so older points right after the last one shown."""
@@ -607,6 +656,7 @@ def _threads(
         if (
             messages
             and unread != 0
+            and (label is None or any(label in m.labels for m in messages))
             and (
                 text is None
                 or any(text.casefold() in m.message.casefold() for m in messages)
@@ -665,5 +715,6 @@ def _view(message: Message, *, short: bool = False) -> Post:
         edited_at=message.edited_at,
         message=text[:PREVIEW] if short else text,
         context=None if short else context,
+        labels=message.labels,
         shortened=short and (len(text) > PREVIEW or context is not None),
     )

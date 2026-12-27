@@ -596,3 +596,39 @@ async def test_the_sender_can_edit_a_message(client):
     await call(client, "delete_event", feed="a", event_id=sent["event_id"])
     with pytest.raises(ToolError, match="not found"):
         await call(client, "edit_message", **edit, from_="ann")
+
+
+async def test_agents_label_messages_and_find_them_again(client):
+    sent = await call(client, "post", channel="a", message="Review?", from_="ann")
+    await call(client, "post", channel="a", message="Other", from_="ann")
+    opened = await listeners(client, everyone={"all": True})
+    target = {"message_id": sent["event_id"]}
+
+    async def label(from_, **changes):
+        result = await call(client, "label_message", **target, from_=from_, **changes)
+        return result.get("labels")
+
+    async def found(label):
+        page = await call(client, "read_board", label=label)
+        return [thread["message"]["message"] for thread in page["threads"]]
+
+    await label("bob", add=["👍", "needs-review"])
+    await label("bob", add=["👍"])
+    assert await label("cat", add=["👍"]) == {
+        "👍": ["bob", "cat"],
+        "needs-review": ["bob"],
+    }
+    assert await found("needs-review") == ["Review?"]
+    # Anyone can move a message on, and an edit keeps its labels.
+    assert await label("cat", add=["approved"], remove=["needs-review"]) == {
+        "👍": ["bob", "cat"],
+        "approved": ["cat"],
+    }
+    assert await found("needs-review") == []
+    edited = await call(client, "edit_message", **target, message="Done", from_="ann")
+    assert "approved" in edited["labels"]
+    assert await heard(opened) == {}
+    with pytest.raises(ToolError, match="Supply labels"):
+        await label("bob")
+    with pytest.raises(ToolError, match="up to 20"):
+        await label("bob", add=[f"l{number}" for number in range(20)])
