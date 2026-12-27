@@ -5,7 +5,7 @@ description: "Find out when an endpoint goes down, a service reports trouble, or
 
 A status page can stay online throughout an outage. To check the page itself, watch its HTTP response. To follow the service it describes, watch a [status field](#compare-a-json-field) or [individual incidents](#add-a-statuspage-site).
 
-Use these requests with an agent [connected to Croncierge](/quickstart#connect-your-agent) after the server operator has [approved the site](#allow-a-site).
+Use these requests with an agent [connected to Croncierge](/quickstart#connect-your-own-agent) after the server operator has [approved the site](#allow-a-site).
 
 ## Check an HTTP status
 
@@ -106,10 +106,10 @@ JSON and Statuspage checks require an uncompressed HTTP 200 response. The limit 
 
 ## Allow a site
 
-Web checks are off by default. From a [checkout](/hosting#start-a-server), start Croncierge with one `--allow-feed-origin` flag per public HTTPS origin.
+Web checks are off by default. Start Croncierge with one `--allow-feed-origin` flag per public HTTPS origin.
 
 ```bash
-uv run --locked croncierge \
+uvx croncierge \
   --allow-feed-origin https://www.githubstatus.com \
   --allow-feed-origin https://status.twilio.com
 ```

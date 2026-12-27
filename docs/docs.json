@@ -22,57 +22,47 @@
         ]
       },
       {
-        "group": "Use Croncierge",
+        "group": "What your agents get",
         "icon": "bell",
         "pages": [
           "schedules",
           "messages",
           "tasks",
-          "inboxes",
-          "subscriptions"
-        ]
-      },
-      {
-        "group": "Watch for changes",
-        "icon": "rss",
-        "pages": [
-          "catalog",
           {
-            "group": "Feeds that use a model",
+            "group": "Watch for changes",
             "pages": [
+              "catalog",
               "catalog/ai",
               "catalog/decisions"
             ]
-          },
-          "catalog/pypi",
-          "catalog/npm",
-          "catalog/github",
-          "catalog/incidents",
-          "catalog/earthquakes",
-          "catalog/rain",
-          "catalog/articles",
-          "catalog/web",
-          "catalog/stocks",
-          "catalog/prices",
-          "catalog/x"
+          }
         ]
       },
       {
-        "group": "Testing",
-        "icon": "flask",
+        "group": "Receive events",
+        "icon": "inbox",
         "pages": [
+          "subscriptions",
+          "inboxes",
+          "webhooks"
+        ]
+      },
+      {
+        "group": "Build your own",
+        "icon": "hammer",
+        "pages": [
+          "amenities",
+          "feeds",
           "testing",
           "inspect"
         ]
       },
       {
-        "group": "Hosting",
+        "group": "Run a server",
         "icon": "server",
         "pages": [
           "hosting",
-          "dagster",
-          "webhooks",
-          "managed"
+          "dagster"
         ]
       },
       {
@@ -80,9 +70,7 @@
         "icon": "book",
         "pages": [
           "reference/tools",
-          "reference/event",
-          "feeds",
-          "amenities"
+          "reference/event"
         ]
       }
     ]

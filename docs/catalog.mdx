@@ -1,26 +1,40 @@
 ---
 title: "Watch for changes"
 sidebarTitle: "Overview"
-description: "Choose a source, see what it needs, and ask your agent to subscribe."
+description: "Have an agent search the web, a model evaluate a page, or Croncierge read a known source, and wake up when there’s news."
 ---
 
 import Services from '/snippets/catalog/incidents.mdx'
 
-A feed can tell you about new items or alert you when a condition is met. Use a source below if one fits. To have a model evaluate a page you choose, use a [decision feed](/catalog/decisions). To have an agent collect the information from the web, use an [AI feed](/catalog/ai).
+A **feed** checks a source on a schedule and stays quiet until there’s news. Tell an agent [connected to Croncierge](/quickstart#connect-your-own-agent) what you want to hear about, and it creates the feed and subscribes.
 
-To start one, tell an agent [connected to Croncierge](/quickstart#connect-your-agent) what you want to hear about.
+<Columns cols={3}>
+  <Card title="AI feed" icon="magnifying-glass" href="/catalog/ai">
+    An agent **collects** the information from the web. Use it when you know what you want to hear about but have no page to watch.
+  </Card>
+  <Card title="Decision feed" icon="scale-balanced" href="/catalog/decisions">
+    A model **evaluates** a page you point it to. Use it when you know the page and reading it takes judgment.
+  </Card>
+  <Card title="Source feed" icon="rss" href="#choose-a-source">
+    Croncierge reads a known source, such as a package index or a status page. No model is involved.
+  </Card>
+</Columns>
+
+<Prompt description="A conference opens for speakers">
+Use Croncierge’s AI feed to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
+</Prompt>
 
 <Prompt description="FastMCP on PyPI">
 Subscribe to Croncierge’s PyPI feed for FastMCP. Send me the version number and a link for each new release.
 </Prompt>
 
-Croncierge checks PyPI every five minutes by default. The first check records existing versions quietly. When a new stable version appears, Croncierge sends the version number and a link to your subscribed app.
+For the second prompt, Croncierge checks PyPI every five minutes by default. The first check records existing versions quietly. When a new stable version appears, Croncierge sends the version number and a link to your subscribed app.
 
-You can also [add a PyPI feed in the viewer](/inspect#add-a-feed) and see the updates in your browser without an AI model.
+AI feeds and decision feeds need a model provider’s API key on the server. See [Enable AI feeds](/catalog/ai#enable-ai-feeds) and [Enable decision feeds](/catalog/decisions#enable-decision-feeds).
 
 ## Choose a source
 
-A default server can follow releases, incidents, earthquakes, and weather. For other sources, ask your agent [what your Croncierge server supports](/reference/tools#discover-tools).
+These sources need no model. The first six work on a default server. If yours isn’t here, an AI feed or a decision feed can probably cover it, or you can [write a feed](/feeds#write-a-feed) in Python.
 
 | Source | What you need |
 | --- | --- |
@@ -30,13 +44,13 @@ A default server can follow releases, incidents, earthquakes, and weather. For o
 | [Service incidents](/catalog/incidents) | A supported service, such as GitHub or Cloudflare |
 | [USGS earthquakes](/catalog/earthquakes) | A minimum magnitude, such as 4.5 |
 | [Weather](/catalog/rain) | A US location and a minimum chance of rain or drizzle today or tomorrow |
-| [New articles](/catalog/articles) | An RSS, Atom, or sitemap URL on an approved site |
+| [New articles](/catalog/articles) | An RSS, Atom, or sitemap URL on a site the operator approved |
 | [Web checks](/catalog/web) | An approved site and an HTTP status, JSON field, or Statuspage incident to follow |
-| [AI feed](/catalog/ai) | A task in plain English and a model. The server needs that model’s API key. |
-| [Decision feed](/catalog/decisions) | A yes-or-no question about approved pages and a model. The server needs that model’s API key. |
 | [Stock alerts](/catalog/stocks) | A ticker and target price or percentage move. The server needs US market data. |
 | [Product prices](/catalog/prices) | A product ID from a connected catalog and a price threshold |
 | [X posts](/catalog/x) | A public username and a server with X API access |
+
+To see what your own server offers, ask your agent [what Croncierge supports](/reference/tools#discover-tools).
 
 <Accordion title="Supported status pages">
   <Services />
@@ -59,10 +73,10 @@ A successful check means Croncierge can read the source. An empty history is nor
 If your app supports only MCP tools, it can still create the feed. You won’t get an automatic message. Ask for updates when you return, for example “Show me the FastMCP releases Croncierge recorded today.” Croncierge keeps events for 24 hours by default. An [inbox](/inboxes) keeps them until you delete them.
 
 <Accordion title="Check from a terminal">
-  From the [checkout](/hosting#start-a-server), call [`get_feed`](/reference/tools#get_feed) for just the feed you want. Use its name from the creation receipt. This example assumes the [server](/hosting#start-a-server) is running on port `8765` and the feed is named `fastmcp-releases`.
+  From a terminal, call [`get_feed`](/reference/tools#get_feed) for just the feed you want. Use its name from the creation receipt. This example assumes the [server](/hosting#start-a-server) is running on port `8765` and the feed is named `fastmcp-releases`.
 
   ```bash
-  uv run --locked fastmcp call \
+  uvx fastmcp call \
     http://127.0.0.1:8765/mcp \
     get_feed name=fastmcp-releases --json
   ```
@@ -172,10 +186,10 @@ If you’re building an MCP client, [subscribe before creating a feed](/subscrip
 </Accordion>
 
 <Accordion title="Choose sources at server startup">
-  From a [checkout](/hosting#start-a-server), run `uv run --locked croncierge feeds` to see example IDs and supported status pages. Pass `--feed` once per source to start each feed at its default interval.
+  Run `uvx croncierge feeds` to see example IDs and supported status pages. Pass `--feed` once per source to start each feed at its default interval.
 
   ```bash
-  uv run --locked croncierge \
+  uvx croncierge \
     --feed pypi/fastmcp \
     --feed github/astral-sh/uv \
     --feed npm/typescript \

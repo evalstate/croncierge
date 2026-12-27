@@ -47,7 +47,7 @@ Set `PRODUCT_PRICES` to the absolute path of the file. For a local test, save th
 {"item-1": {"price": 50, "currency": "USD"}}
 ```
 
-Save this as `price_server.py` in the [checkout](/hosting#start-a-server).
+Save this as `price_server.py` in the directory where you [start the server](/hosting#start-a-server).
 
 ```python price_server.py
 import asyncio
@@ -72,7 +72,7 @@ feed_types = [price_feed_type(read_price)]
 Start Croncierge and pass the file path to the embedded Dagster workers.
 
 ```bash
-uv run --locked croncierge --db prices.db \
+uvx croncierge --db prices.db \
   --feed-module ./price_server.py --feed-env PRODUCT_PRICES
 ```
 

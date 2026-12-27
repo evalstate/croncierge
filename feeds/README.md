@@ -1,6 +1,6 @@
 # External feeds
 
-Ask an agent [connected to Croncierge](../docs/quickstart.mdx#connect-your-agent) to follow a package, repository, or service.
+Ask an agent [connected to Croncierge](../docs/quickstart.mdx#connect-your-own-agent) to follow a package, repository, or service.
 
 > Subscribe to Croncierge’s PyPI feed for FastMCP. Send me the version number and a link for each new release.
 
@@ -47,11 +47,11 @@ To follow [FastMCP on GitHub](../docs/catalog.mdx#configure-a-feed) too, call `c
 
 ## Choose feeds at startup
 
-From a checkout, use source IDs to select feeds at their default intervals. For example, `pypi/fastmcp` and its short form [`fastmcp`](fastmcp_releases/) both refer to the FastMCP package. Use `status/github` for service incidents or `earthquakes/2.5` to set a minimum magnitude of 2.5.
+Use source IDs to select feeds at their default intervals. For example, `pypi/fastmcp` and its short form [`fastmcp`](fastmcp_releases/) both refer to the FastMCP package. Use `status/github` for service incidents or `earthquakes/2.5` to set a minimum magnitude of 2.5.
 
 ```bash
-uv run --locked croncierge feeds
-uv run --locked croncierge --feed github/astral-sh/uv --feed status/github
+uvx croncierge feeds
+uvx croncierge --feed github/astral-sh/uv --feed status/github
 ```
 
 The server uses each selected source ID as the feed name. For a scoped package like `@modelcontextprotocol/sdk`, use [the npm tool example](../docs/catalog/npm.mdx#subscribe-to-a-package) to choose a local name without `@`.
