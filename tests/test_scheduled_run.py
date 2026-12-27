@@ -135,7 +135,7 @@ async def find_run(instance: DagsterInstance, event: EventOccurrence) -> Dagster
         async with asyncio.timeout(20):
             while True:
                 runs = instance.get_runs(
-                    filters=RunsFilter(tags={"croncierge/feed": name})
+                    filters=RunsFilter(tags={"croncierge/monitor": name})
                 )
                 for run in runs:
                     if run.status != DagsterRunStatus.SUCCESS:
