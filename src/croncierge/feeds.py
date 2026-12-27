@@ -135,6 +135,8 @@ class FeedActions:
         paused: bool | None = None,
         snooze_until: str | None = None,
         retention: str | None = None,
+        stop_n: int | None = None,
+        stop_at: str | None = None,
     ) -> FeedDetails:
         server = self._server
         broker = server._broker
@@ -148,6 +150,8 @@ class FeedActions:
             paused=paused,
             snooze_until=snooze_until,
             retention=retention,
+            stop_n=stop_n,
+            stop_at=stop_at,
             now=now,
         )
         result = await server._describe(updated, now)
@@ -385,9 +389,18 @@ class Clock(_Source):
     when: str
     timezone: str | None = None
     start: str | None = None
-    until: str | None = None
+    stop_at: str | None = None
     note: str = ""
     context: Context = field(default_factory=dict)
+    # The earlier name of stop_at.
+    until: str | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.until is not None:
+            if self.stop_at is not None:
+                raise ValueError("Supply stop_at only. until is its old name.")
+            object.__setattr__(self, "stop_at", self.until)
 
 
 _FORWARDED = "io.croncierge/forwarded"

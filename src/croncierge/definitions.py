@@ -31,10 +31,12 @@ from .catalog import (
 from .feeds import Feed, MCPFeed
 from .models import Context, Note, Schedule, Topic
 from .npm import NpmPackage
+from .timing import instant
 
 Producer = Feed | MCPFeed
 Settings = TypeVar("Settings", bound=BaseModel)
 Retention = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,8}[smhd]$")]
+EventCount = Annotated[int, Field(ge=1)]
 DEFAULT_RETENTION = "24h"
 
 
@@ -48,6 +50,12 @@ class ClockConfig(BaseModel):
     """Emit at a particular time or on a recurring schedule."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def old_name(cls, data: Any) -> Any:
+        return _renamed(data)
+
     when: str = Field(
         description="A delay (in 1h), interval (every 5m), ISO time or five-field cron"
     )
@@ -55,9 +63,22 @@ class ClockConfig(BaseModel):
         default=None, description="IANA zone for cron and local times"
     )
     start: str | None = None
-    until: str | None = None
+    stop_at: str | None = Field(
+        default=None,
+        description="The last time a recurring clock may fire, as a delay such as 'in 1h' or an ISO time.",
+    )
     note: Note = ""
     context: Context = Field(default_factory=dict)
+
+
+def _renamed(config: Any) -> Any:
+    """Accept until, the earlier name of a clock's stop_at, including in saved feeds."""
+    if not isinstance(config, dict) or "until" not in config:
+        return config
+    if config.get("stop_at") is not None:
+        raise ValueError("Supply stop_at only. until is its old name.")
+    renamed = {k: v for k, v in config.items() if k != "until"}
+    return renamed | {"stop_at": config["until"]}
 
 
 class AggregateConfig(BaseModel):
@@ -233,6 +254,24 @@ def _settings(models: ConfigModels, kind: str, config: dict[str, Any]) -> BaseMo
     return model.model_validate(config, extra="forbid")
 
 
+# Clocks have stop_at in their own settings. The others only pass on messages.
+UNSTOPPABLE = frozenset({"topic", "clock", "aggregate"})
+
+
+def _schedule(name: str, settings: BaseModel, now: datetime) -> Schedule:
+    values = settings.model_dump()
+    return Schedule.create(name, now=now, until=values.pop("stop_at"), **values)
+
+
+def _end(stop_at: str | None, now: datetime) -> datetime | None:
+    if stop_at is None:
+        return None
+    end = instant(stop_at, None, now=now)
+    if end <= now:
+        raise ValueError("Choose an end time in the future.")
+    return end
+
+
 class Definition(BaseModel):
     """Durable feed settings and clock state. Producers are rebuilt on startup."""
 
@@ -250,8 +289,22 @@ class Definition(BaseModel):
     inbox: bool = False
     retention: Retention | None = DEFAULT_RETENTION
     paused: bool = False
+    # Clocks end by their own rule. Omit unset stops so older bodies stay the same.
+    stop_n: EventCount | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    stop_at: AwareDatetime | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     clock: Schedule | None = None
     completed_at: AwareDatetime | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def saved_clock(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("type") == "clock":
+            return data | {"config": _renamed(data.get("config"))}
+        return data
 
     @model_validator(mode="after")
     def consistent(self) -> Definition:
@@ -266,6 +319,11 @@ class Definition(BaseModel):
                 raise ValueError("Inconsistent clock state.")
         elif self.clock:
             raise ValueError("Only clock feeds have a deadline.")
+        for stop in ("stop_n", "stop_at"):
+            if getattr(self, stop) and stop in self.config:
+                raise ValueError(f"Set {stop} inside config for this type of feed.")
+        if self.type in UNSTOPPABLE and (self.stop_n or self.stop_at):
+            raise ValueError(f"A {self.type} feed does not take stop conditions.")
         if self.type == "aggregate" and self.name in self.sources:
             raise ValueError("A feed cannot collect itself.")
         return self
@@ -336,13 +394,15 @@ class Definition(BaseModel):
         publishable: bool | None = None,
         cadence_field: str | tuple[str, ...] | None = None,
         retention: str | None = None,
+        stop_n: int | None = None,
+        stop_at: str | None = None,
         now: datetime,
         models: ConfigModels = BUILTINS,
     ) -> Definition:
         settings = _settings(models, type, {} if config is None else config)
         clock = None
         if type == "clock":
-            clock = Schedule.create(name, now=now, **settings.model_dump())
+            clock = _schedule(name, settings, now)
         return cls(
             name=name,
             type=type,
@@ -351,6 +411,8 @@ class Definition(BaseModel):
             inbox=inbox,
             publishable=type == "topic" if publishable is None else publishable,
             clock=clock,
+            stop_n=stop_n,
+            stop_at=_end(stop_at, now),
             retention=retention
             if inbox or retention is not None
             else DEFAULT_RETENTION,
@@ -363,14 +425,19 @@ class Definition(BaseModel):
         paused: bool | None = None,
         snooze_until: str | None = None,
         retention: str | None = None,
+        stop_n: int | None = None,
+        stop_at: str | None = None,
         now: datetime,
         models: ConfigModels = BUILTINS,
     ) -> Definition:
-        if all(v is None for v in (config, paused, snooze_until, retention)):
-            raise ValueError("Supply config, paused, snooze_until or retention.")
+        stops = (stop_n, stop_at)
+        if all(v is None for v in (config, paused, snooze_until, retention, *stops)):
+            raise ValueError(
+                "Supply config, paused, snooze_until, retention, stop_n or stop_at."
+            )
         if self.completed_at:
             raise ValueError("This feed has completed. Create a new feed.")
-        if self.type == "installed" and config is not None:
+        if self.type == "installed" and (config is not None or any(stops)):
             raise ValueError("The server operator configures this feed.")
         if snooze_until is not None and self.clock is None:
             raise ValueError("Only clock feeds support snoozing.")
@@ -380,19 +447,25 @@ class Definition(BaseModel):
         changes: dict[str, Any] = {"revision": self.revision + 1}
         if retention is not None:
             changes["retention"] = retention
+        if stop_n is not None:
+            changes["stop_n"] = stop_n
+        if stop_at is not None:
+            changes["stop_at"] = _end(stop_at, now)
         if paused is not None:
             changes["paused"] = paused
         clock = self.clock
         if config is not None:
+            if self.type == "clock":
+                config = _renamed(config)
             settings = _settings(models, self.type, self.config | config)
             values = settings.model_dump(mode="json")
             changes["config"] = values
             if clock and isinstance(settings, ClockConfig):
                 if any(
                     values[k] != self.config.get(k)
-                    for k in ("when", "start", "until", "timezone")
+                    for k in ("when", "start", "stop_at", "timezone")
                 ):
-                    clock = Schedule.create(self.name, now=now, **settings.model_dump())
+                    clock = _schedule(self.name, settings, now)
                     paused = (
                         self.paused
                         if paused is None and snooze_until is None
