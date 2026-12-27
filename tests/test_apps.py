@@ -10,6 +10,7 @@ from croncierge import Croncierge
 
 APPS = {
     "show_board": "ui://messages/messages.html",
+    "show_activity": "ui://activity/activity.html",
     "show_tasks": "ui://tasks/tasks.html",
 }
 
@@ -55,7 +56,7 @@ async def test_apps_leave_with_their_amenity(tmp_path):
     async with Client(server) as client:
         assert "show_board" not in {tool.name for tool in await client.list_tools()}
         uris = {str(resource.uri) for resource in await client.list_resources()}
-        assert uris == {APPS["show_tasks"]}
+        assert uris == {APPS["show_activity"], APPS["show_tasks"]}
 
 
 async def test_a_mounted_server_still_serves_the_page(tmp_path):

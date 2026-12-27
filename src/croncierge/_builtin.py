@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 
+from .activity import Activity
 from .amenities import Amenity
 from .definitions import PUBLIC_TYPES
 from .events import CLOCK_FIRED, ClockFired
@@ -32,6 +33,7 @@ class Feeds(Amenity):
 
 
 AMENITIES: dict[str, Callable[[], Amenity]] = {
+    "activity": Activity,
     "clocks": Clocks,
     "feeds": Feeds,
     "messages": MessageBoard,

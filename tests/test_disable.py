@@ -17,6 +17,7 @@ from croncierge._builtin import AMENITIES
 from croncierge.broker import datetime as real_datetime
 
 OWNED = {
+    "activity": ({"show_activity"}, set()),
     "clocks": ({"create_clock"}, {"clock.fired"}),
     "feeds": (
         {
@@ -64,7 +65,8 @@ async def test_one_amenity_leaves_with_its_tools_and_events(tmp_path, name):
 
 
 async def test_only_an_alarm_clock(tmp_path):
-    server = Croncierge(tmp_path / "b.db", disable=["feeds", "messages", "tasks"])
+    off = ["activity", "feeds", "messages", "tasks"]
+    server = Croncierge(tmp_path / "b.db", disable=off)
     tools, events = await surface(server)
     assert events == {"feed.event", "clock.fired"}
     assert tools == {

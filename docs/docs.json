@@ -62,6 +62,7 @@
         "icon": "server",
         "pages": [
           "hosting",
+          "activity",
           "dagster"
         ]
       },
