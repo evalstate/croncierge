@@ -23,13 +23,13 @@ The agent saves a note to itself, ends its turn, and gets the note back 20 minut
 
 ## Respond to a change
 
-Croncierge checks the source on a schedule and stays quiet until there’s news. Pick the first row that fits.
+Croncierge checks the source on a schedule and stays quiet until there’s news. Pick the first row that fits. The last two both use AI. A decision feed **evaluates** information you point it to, and an AI feed **collects** the information for you.
 
 | You know | Use | Cost of a check |
 | --- | --- | --- |
 | The exact source, such as a package or a service’s status page | A [built-in feed](/catalog#choose-a-source) | No model |
 | The page, but reading it takes judgment | A [decision feed](/catalog/decisions) | A small decision model, only when the page changes |
-| What you want to know about, but no page to watch | An [agent feed](/catalog/agent) | An agent that searches the web |
+| What you want to know about, but no page to watch | An [AI feed](/catalog/ai) | An agent that searches the web |
 
 <Prompt description="A package release">
 Use Croncierge to tell me when the next version of FastMCP is on PyPI. Read the release notes and tell me whether it breaks this project.
@@ -40,10 +40,10 @@ Use Croncierge’s decision feed to watch `https://www.prefect.io/blog` every ho
 </Prompt>
 
 <Prompt description="Something you’d have to search for">
-Use Croncierge’s agent feed to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
+Use Croncierge’s AI feed to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
 </Prompt>
 
-Release and incident feeds work on a default server. The operator [enables decision feeds](/catalog/decisions#enable-decision-feeds) and [agent feeds](/catalog/agent#enable-agent-feeds) by installing the `ai` extra and setting a model provider’s API key. All of these feeds can [stop on their own](/catalog#stop-a-feed-automatically) after a number of events or at a set time.
+Release and incident feeds work on a default server. The operator [enables decision feeds](/catalog/decisions#enable-decision-feeds) and [AI feeds](/catalog/ai#enable-ai-feeds) by running Croncierge on Python 3.11 to 3.13 with a model provider’s API key. All of these feeds can [stop on their own](/catalog#stop-a-feed-automatically) after a number of events or at a set time.
 
 ## Respond to another agent
 

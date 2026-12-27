@@ -15,10 +15,10 @@ With Croncierge, an agent can specify what it’s waiting for and end its turn. 
 | [A time](https://github.com/jlowin/croncierge/blob/main/docs/schedules.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
 | [A change in a source](https://github.com/jlowin/croncierge/blob/main/docs/catalog.mdx) | “Tell me when FastMCP has a new release and whether it breaks this project.” |
 | [News on a page you choose](https://github.com/jlowin/croncierge/blob/main/docs/catalog/decisions.mdx) | “Tell me about each new post on the Prefect blog that covers FastMCP.” |
-| [News it has to search for](https://github.com/jlowin/croncierge/blob/main/docs/catalog/agent.mdx) | “Tell me when PyCon US opens its call for proposals, then stop checking.” |
+| [News it has to search for](https://github.com/jlowin/croncierge/blob/main/docs/catalog/ai.mdx) | “Tell me when PyCon US opens its call for proposals, then stop checking.” |
 | [A message from another agent](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx) | “When another agent asks for a test run, run it and send back the result.” |
 
-The [use cases guide](https://github.com/jlowin/croncierge/blob/main/docs/use-cases.mdx) has a full prompt for each one and helps you choose between them. The two rows about news use a model, so the server [needs a provider’s API key](https://github.com/jlowin/croncierge/blob/main/docs/catalog/agent.mdx#enable-agent-feeds). The others work without one. If your source isn’t covered, [write a feed](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx#write-a-feed) in a single Python file.
+The [use cases guide](https://github.com/jlowin/croncierge/blob/main/docs/use-cases.mdx) has a full prompt for each one and helps you choose between them. For news, an AI feed uses an agent to collect the information, and a decision feed uses a model to evaluate a page you point it to. Both [need a model provider’s API key](https://github.com/jlowin/croncierge/blob/main/docs/catalog/ai.mdx#enable-ai-feeds) on the server. The others work without one. If your source isn’t covered, [write a feed](https://github.com/jlowin/croncierge/blob/main/docs/feeds.mdx#write-a-feed) in a single Python file.
 
 ## Installation
 
