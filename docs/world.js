@@ -1,5 +1,5 @@
 // The live picture on the welcome page. News arrives from outside, the bell rings, and the
-// agents that follow that kind of news wake up and start talking to each other.
+// agents that follow that kind of news wake up. Then they message each other.
 (() => {
   const SHEET = "/images/agents.webp";
   // Where each painted piece is in the sheet: x, y, width, height.
@@ -35,7 +35,7 @@
     { at: 12.2, text: "new release", ink: 0, from: 0.36 },
     { at: 13.4, text: "it’s 9:00", ink: 3, from: -0.24 },
   ];
-  const TALK = ["review?", "on it", "2 bugs", "fixed!"];
+  const TALK = [["review?", "2 bugs", "fixed!"], ["review?", "on it"]];
   const ROUND = 23, REST = 16.5, FALL = 1.5, SPEED = 300;
 
   const clamp = (x) => Math.min(1, Math.max(0, x));
@@ -53,8 +53,8 @@
 
   let W = 0, H = 0, bell, agents = [], cells, pixels, cell = 4;
   let clock = 0, before = 0, frame, seen = false, night = false;
-  let rings = [], sparks = [], cards = [], words = [], struck = -9, dawn = 0, random = dice(7);
-  let queue = [...NEWS], chat = 0;
+  let rings = [], chats = [], cards = [], words = [], struck = -9, chimed = -9, dawn = 0, random = dice(7);
+  let queue = [...NEWS], ready = 0, hush = 0;
 
   const horizon = (x) => bell.y + ((x - W / 2) / W) ** 2 * H * 0.24;
   // Rings lie flat on the ground and stand up in the sky.
@@ -79,7 +79,7 @@
         const x = W / 2 + (i - (count - 1) / 2 + (pick() - 0.5) * 0.3) * step;
         const y = horizon(x) + H * (narrow ? [0.05, 0.18, 0.34][row] : [0.03, 0.12, 0.235, 0.365][row]) + (pick() - 0.5) * 6;
         if (y < bell.y + size * 1.5 + 4 && Math.abs(x - bell.x) < bell.size * 0.62 + size * 0.6) continue;
-        agents.push({ x, y, size, ink: Math.floor(pick() * 4), far: reach(x, y), awake: 0, on: false, hop: 9, nap: REST + pick() * 4.5, beat: pick() * 6 });
+        agents.push({ x, y, size, ink: Math.floor(pick() * 4), far: reach(x, y), awake: 0, on: false, lean: 0, chat: null, hop: 9, nap: REST + pick() * 4.5, beat: pick() * 6 });
       }
     });
     const cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
@@ -102,35 +102,80 @@
     rings.push({ at: clock, ink, everyone });
     if (rings.length > 7) rings.shift();
   }
-  // A message travels to the bell, and the bell passes it on.
-  function send(from) {
-    sparks.push({ at: clock, from, to: bell, ink: from.ink, last: 0.75 });
+  // A click stops every conversation, and one big ring goes out to the whole crowd.
+  function call() {
+    for (const c of chats) c.over ||= clock;
+    for (const a of agents) a.chat = null;
+    words = [];
+    rings = [];
+    hush = 2;
+    ring(Math.floor(random() * 4), true);
   }
-  function pass(ink, from) {
-    const others = agents.filter((a) => a !== from && a.on);
-    for (let i = 0; i < Math.min(3, others.length); i++) {
-      sparks.push({ at: clock, from: bell, to: others[Math.floor(random() * others.length)], ink, last: 0.7 });
+  // Two or three agents talk. Each message goes from one agent to the others and back.
+  function talk(from) {
+    const free = agents.filter((a) => a !== from && !a.chat && Math.abs(a.x - from.x) > from.size * 1.6);
+    const near = free.filter((a) => Math.hypot(a.x - from.x, a.y - from.y) < W * 0.3);
+    const pool = random() < 0.6 && near.length ? near : free;
+    // Most messages go to agents that are up. The others wake somebody.
+    const up = pool.filter((a) => a.on), list = up.length && random() < 0.6 ? up : pool;
+    if (!list.length) return;
+    const others = [list[Math.floor(random() * list.length)]];
+    if (random() < 0.3) {
+      const third = near.find((a) => a !== others[0] && Math.abs(a.x - others[0].x) > a.size * 1.5);
+      if (third) others.push(third);
+    }
+    const c = { ink: from.ink, from, to: others, at: clock, turn: 0, turns: 3 + Math.floor(random() * 3), born: clock, over: 0 };
+    if (from.size > 30 && !chats.some((o) => o.lines)) c.lines = TALK[Math.floor(random() * TALK.length)];
+    for (const a of [from, ...others]) a.chat = c;
+    chats.push(c);
+    speak(c);
+  }
+  function speak(c) {
+    c.at = clock;
+    c.landed = false;
+    c.last = 0.5 + Math.min(0.5, Math.abs(c.from.x - c.to[0].x) / 900);
+    c.from.hop = Math.min(c.from.hop, 0.3);
+    const text = c.lines?.[c.turn];
+    if (text) words.push({ who: c.from, at: clock, text });
+  }
+  function hear(c) {
+    c.landed = true;
+    for (const a of c.to) {
+      if (!a.on) a.on = true;
+      a.hop = 0;
+      a.nap = Math.max(a.nap, clock + 2.5);
     }
   }
-  const spot = (o) => (o === bell ? [bell.x, bell.y - bell.size * 0.45] : [o.x, o.y - o.size * 0.6]);
-  function along(s, k) {
-    const [ax, ay] = spot(s.from), [bx, by] = spot(s.to);
-    return [ax + (bx - ax) * k, ay + (by - ay) * k - Math.sin(Math.PI * k) * (18 + Math.abs(bx - ax) * 0.16)];
+  const spot = (a) => [a.x, a.y - a.size * 0.75];
+  // Messages that cross the middle fly past the top of the bell.
+  function along(a, b, k) {
+    const [ax, ay] = spot(a), [bx, by] = spot(b), wide = Math.abs(bx - ax);
+    const lift = Math.min(ay, by) - 16 - wide * 0.2, over = bell.y - bell.size * 1.25;
+    const top = passes(a, b) ? Math.min(lift, over) : lift, q = 1 - k;
+    const my = 2 * top - (ay + by) / 2;
+    return [ax + (bx - ax) * k, q * q * ay + 2 * q * k * my + k * k * by];
   }
+  const passes = (a, b) => (a.x - bell.x) * (b.x - bell.x) < 0 && Math.min(a.y, b.y) < bell.y + H * 0.2;
 
   function step(dt) {
     clock += dt;
-    if (clock > ROUND) {
+    if (hush > 0) {
+      // The news waits too.
+      hush -= dt;
+      for (const c of cards) c.at += dt;
+      queue = queue.map((n) => ({ ...n, at: n.at + dt }));
+    }
+    if (clock > ROUND && hush <= 0) {
       clock -= ROUND;
       rings = [];
-      sparks = [];
+      chats = [];
       cards = [];
       words = [];
-      struck -= ROUND;
+      struck = chimed = -9;
       queue = [...NEWS];
-      for (const a of agents) a.on = false;
+      for (const a of agents) ((a.on = false), (a.chat = null), (a.nap = REST + ((a.beat * 7) % 4.5)));
     }
-    while (queue.length && queue[0].at <= clock) cards.push(queue.shift());
+    while (queue.length && queue[0].at <= clock) cards.push({ ...queue.shift() });
     cards = cards.filter((c) => {
       if (clock < c.at + FALL) return true;
       ring(c.ink);
@@ -139,40 +184,50 @@
     for (const r of rings) {
       const now = (clock - r.at) * SPEED, was = now - dt * SPEED;
       for (const a of agents) {
-        if (a.on || a.far > now || a.far <= was - 1 || !(r.everyone || a.ink === r.ink) || clock > REST) continue;
+        if (a.far > now || a.far <= was - 1 || !(r.everyone || (a.ink === r.ink && !a.on && clock < REST))) continue;
+        if (r.everyone) a.nap = Math.max(a.nap, clock + 3 + a.beat * 0.4);
         a.on = true;
         a.hop = 0;
-        if (random() < 0.5) a.speak = clock + 0.3 + random() * 1.4;
       }
     }
     rings = rings.filter((r) => clock - r.at < 3.2);
     const up = agents.filter((a) => a.on), share = agents.length ? up.length / agents.length : 0;
-    // The more agents are up, the more they talk.
-    chat += dt * (clock < REST - 1 ? share * 13 : 0);
-    while (chat > 1 && up.length) {
-      chat--;
-      send(up[Math.floor(random() * up.length)]);
+    // The more agents are up, the more conversations there are.
+    ready += dt * (hush <= 0 && clock < REST - 1.5 ? 0.6 + share * 5 : 0);
+    if (ready > 1) {
+      ready = 0;
+      const free = up.filter((a) => !a.chat && a.hop > 0.5), most = Math.max(1, Math.round((W < 520 ? 5 : 8) * share + 0.8));
+      if (free.length && chats.length < most) talk(free[Math.floor(random() * free.length)]);
     }
-    for (const a of agents) {
-      if (a.speak && a.speak < clock) {
-        a.speak = 0;
-        if (a.on) send(a);
-        if (a.on && a.size > 30 && words.length < 3 && words.every((w) => Math.abs(w.who.x - a.x) > 130)) words.push({ who: a, at: clock, text: TALK[Math.floor(random() * 4)] });
+    for (const c of chats) {
+      const age = clock - c.at;
+      if (!c.landed && age > c.last) hear(c);
+      if (!c.rung && age > c.last * 0.45 && passes(c.from, c.to[0])) ((c.rung = true), (chimed = clock));
+      if (c.landed && !c.over && age > c.last + 0.55) {
+        c.turn++;
+        if (c.turn >= c.turns || clock > REST + 0.5) {
+          c.over = clock;
+          for (const a of [c.from, ...c.to]) a.chat = null;
+        } else {
+          // Somebody who got the message answers all the others.
+          const i = Math.floor(random() * c.to.length), next = c.to[i];
+          c.to = [c.from, ...c.to.filter((a) => a !== next)];
+          c.from = next;
+          c.rung = false;
+          speak(c);
+        }
       }
-      if (a.on && clock > a.nap) a.on = false;
+    }
+    chats = chats.filter((c) => !c.over || clock - c.over < 0.5);
+    for (const a of agents) {
+      if (a.on && clock > a.nap && !a.chat) a.on = false;
+      // Lean towards whoever is on the other end.
+      const c = a.chat, other = hush > 0 ? bell : c && (c.from === a ? c.to[0] : c.from);
+      a.lean += ((other ? Math.sign(other.x - a.x) * 0.11 : 0) - a.lean) * Math.min(1, dt * 7);
       a.awake += (Number(a.on) - a.awake) * Math.min(1, dt * 9);
       a.hop += dt;
     }
-    words = words.filter((w) => clock - w.at < 1.9);
-    if (clock < REST - 2 && share > 0.4 && words.length < 2 && random() < dt * 1.6) up[Math.floor(random() * up.length)].speak = clock;
-    sparks = sparks.filter((s) => {
-      if (clock - s.at < s.last) return true;
-      if (s.to === bell) {
-        pass(s.ink, s.from);
-        if (clock - struck > 0.45) ring(s.ink);
-      } else if (s.to.on) s.to.hop = Math.min(s.to.hop, 0.25);
-      return false;
-    });
+    words = words.filter((w) => clock - w.at < 1.5);
     dawn += (0.16 + share * 0.84 - dawn) * Math.min(1, dt * 1.3);
   }
 
@@ -187,8 +242,8 @@
   }
 
   function paint() {
-    const scale = canvas.width / W, data = pixels.data, wide = cell * 1.9;
-    const waves = rings.map((r) => ({ d: (clock - r.at) * SPEED, ink: INKS[r.ink], amp: 1.15 * Math.exp(-(clock - r.at) * 1.1) }));
+    const scale = canvas.width / W, data = pixels.data;
+    const waves = rings.map((r) => ({ d: (clock - r.at) * SPEED, ink: INKS[r.ink], amp: (r.everyone ? 2.2 : 1.15) * Math.exp(-(clock - r.at) * 1.1), wide: cell * (r.everyone ? 3.4 : 1.9) }));
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
       let best = 0, ink = SKY[0];
@@ -201,7 +256,7 @@
       for (const w of waves) {
         // Three thin circles, like the ones around the bells in the header.
         let v = 0;
-        for (let k = 0; k < 3; k++) v = Math.max(v, w.amp * (1 - 0.25 * k) * Math.exp(-(((c.far - w.d + k * 17) / wide) ** 2)));
+        for (let k = 0; k < 3; k++) v = Math.max(v, w.amp * (1 - 0.25 * k) * Math.exp(-(((c.far - w.d + k * 17) / w.wide) ** 2)));
         if (w.d - 34 < 0 && c.far < 4) v = 0;
         if (v > best) ((best = v), (ink = w.ink));
       }
@@ -213,17 +268,6 @@
       data[p + 3] = best > c.t * 0.92 ? (night ? 90 + 140 * clamp(best) : 120 + 135 * clamp(best)) : 0;
     }
     f.putImageData(pixels, 0, 0);
-    // Sparks are drawn in the same cells.
-    for (const s of sparks) {
-      const k = (clock - s.at) / s.last;
-      for (let i = 0; i < 9; i++) {
-        const q = k - i * 0.035;
-        if (q < 0) break;
-        const [x, y] = along(s, ease(q));
-        f.fillStyle = `rgba(${INKS[s.ink]}, ${1 - i / 9})`;
-        f.fillRect(Math.floor(x / cell), Math.floor(y / cell), 1, 1);
-      }
-    }
     g.setTransform(scale, 0, 0, scale, 0, 0);
     g.clearRect(0, 0, W, H);
     g.globalAlpha = 1;
@@ -240,12 +284,13 @@
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = "high";
 
-    const shake = clock - struck, swing = shake < 1 ? Math.sin(shake * 34) * 0.05 * Math.exp(-shake * 5) : 0;
+    const sway = (at, most) => (clock - at < 1 ? Math.sin((clock - at) * 34) * most * Math.exp((at - clock) * 5) : 0);
+    const swing = sway(struck, hush > 0 ? 0.11 : 0.05) + sway(chimed, 0.022);
     sprite("bell", bell.x, bell.y + bell.size * 0.12, bell.size, 1, swing);
     for (const a of agents) {
       const jump = Math.abs(Math.sin(a.hop * 7.5)) * Math.exp(-a.hop * 2.6) * a.size * 0.5;
       const busy = a.awake * Math.sin(clock * 5 + a.beat) * a.size * 0.02;
-      sprite(`${a.awake > 0.5 ? "awake" : "asleep"}${a.ink}`, a.x, a.y + a.size * 0.6 - jump + busy, a.size, 0.62 + 0.38 * a.awake);
+      sprite(`${a.awake > 0.5 ? "awake" : "asleep"}${a.ink}`, a.x, a.y + a.size * 0.6 - jump + busy, a.size, 0.62 + 0.38 * a.awake, a.lean);
       if (a.awake < 0.3 && a.size > 30) {
         const k = (clock * 0.45 + a.beat) % 1;
         g.globalAlpha = Math.sin(Math.PI * k) * 0.75 * (1 - a.awake * 3);
@@ -254,8 +299,27 @@
         g.fillText("z", a.x + a.size * (0.42 + 0.2 * k), a.y - a.size * (0.45 + 0.45 * k));
       }
     }
+    for (const c of chats) {
+      const show = ease((clock - c.born) / 0.25) * (c.over ? 1 - ease((clock - c.over) / 0.45) : 1), k = ease((clock - c.at) / c.last), rgb = INKS[c.ink];
+      for (const to of c.to) {
+        // The path between them, in the same cells as the sky.
+        const steps = Math.ceil(Math.hypot(to.x - c.from.x, to.y - c.from.y) / (cell * 2.2)) + 6;
+        g.fillStyle = `rgb(${rgb})`;
+        for (let i = 1; i < steps; i++) {
+          const q = i / steps, [x, y] = along(c.from, to, q), tail = q <= k ? Math.exp((q - k) * 7) : 0;
+          g.globalAlpha = show * (0.3 + 0.7 * tail * (c.landed ? Math.exp((c.at + c.last - clock) * 5) : 1));
+          g.fillRect(Math.floor(x / cell) * cell + cell * 0.16, Math.floor(y / cell) * cell + cell * 0.16, cell * 0.84, cell * 0.84);
+        }
+        if (!c.landed) {
+          const [x, y] = along(c.from, to, k);
+          bubble(x, y, W < 520 ? 0.8 : 1, rgb, show);
+        }
+      }
+      // Whoever answers next is typing.
+      if (c.landed && !c.over && c.turn + 1 < c.turns) for (const a of c.to) if (!words.some((w) => w.who === a)) typing(a);
+    }
     for (const w of words) {
-      const age = clock - w.at, size = ease(age / 0.2) * (1 - ease((age - 1.65) / 0.25)), width = PIECES[w.text][2] * 0.43;
+      const age = clock - w.at, size = ease(age / 0.2) * (1 - ease((age - 1.25) / 0.25)), width = PIECES[w.text][2] * 0.43;
       if (size > 0.02) sprite(w.text, w.who.x, w.who.y - w.who.size * 0.72 - 4 * ease(age / 0.3), width * size, 1);
     }
     for (const c of cards) {
@@ -268,12 +332,42 @@
     g.globalAlpha = 1;
   }
 
+  // A small speech bubble with three dots, on its way to somebody.
+  function bubble(x, y, size, rgb, alpha) {
+    const w = 19 * size, h = 13 * size;
+    g.globalAlpha = alpha;
+    g.fillStyle = `rgb(${rgb})`;
+    g.strokeStyle = night ? "#202021" : "#fff";
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.roundRect(x - w / 2, y - h / 2, w, h, 4 * size);
+    g.stroke();
+    g.fill();
+    g.beginPath();
+    g.moveTo(x - 4 * size, y + h / 2 - 1);
+    g.lineTo(x - 3 * size, y + h / 2 + 4 * size);
+    g.lineTo(x + 2 * size, y + h / 2 - 1);
+    g.fill();
+    g.fillStyle = "#0f3f57";
+    for (let i = -1; i < 2; i++) g.fillRect(x + i * 4.6 * size - 1.1 * size, y - 1.1 * size, 2.2 * size, 2.2 * size);
+  }
+  function typing(a) {
+    g.fillStyle = night ? "#f4f4f5" : "#3f3f46";
+    for (let i = 0; i < 3; i++) {
+      g.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.sin(clock * 11 - i * 0.9));
+      g.fillRect(a.x + (i - 1) * 5 - 1.5, a.y - a.size * 0.95, 3, 3);
+    }
+  }
+
   function still() {
     // For people who prefer less motion, one moment from the middle of the day.
     clock = 0;
     queue = [...NEWS];
     rings = [];
+    chats = [];
+    words = [];
     random = dice(7);
+    for (const a of agents) a.chat = null;
     for (let i = 0; i < 640; i++) step(1 / 60);
     paint();
   }
@@ -304,7 +398,7 @@
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
   sheet.onload = render;
   // A click rings the bell for everyone.
-  canvas.addEventListener("click", () => ring(Math.floor(random() * 4), true));
+  canvas.addEventListener("click", call);
 
   // Mintlify can replace the page on navigation.
   function mount() {
