@@ -2,7 +2,7 @@
 
 import asyncio
 import sys
-from contextlib import aclosing
+from contextlib import aclosing, asynccontextmanager
 
 import httpx
 import pytest
@@ -20,7 +20,7 @@ from mcp.shared.exceptions import MCPError
 from pydantic import BaseModel
 from support import EVENT_NAMES, serve
 
-from croncierge import Croncierge, Plugin
+from croncierge import Croncierge, Messages, Pings, Plugin, Tasks
 from croncierge.cli import main
 
 
@@ -183,17 +183,12 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
 @pytest.mark.parametrize(
     "arguments",
     [
-        [],
-        ["--all", "--type", "message.published"],
-        ["--all", "--kind", "release"],
-        ["--agent", "Claude Code"],
-        ["messages", "--url", "http://user:secret@127.0.0.1:8765/mcp"],
-        ["messages", "--url", "http://example.invalid/mcp"],
+        ["messages"],
+        ["--url", "http://user:secret@127.0.0.1:8765/mcp"],
+        ["--url", "http://example.invalid/mcp"],
     ],
 )
-def test_listen_rejects_unsafe_or_missing_selectors_before_connecting(
-    monkeypatch, capsys, arguments
-):
+def test_listen_rejects_bad_arguments_before_connecting(monkeypatch, capsys, arguments):
     async def unexpected_connection(*args, **kwargs):
         pytest.fail("Invalid arguments must be rejected before connecting")
 
@@ -205,67 +200,59 @@ def test_listen_rejects_unsafe_or_missing_selectors_before_connecting(
     assert "error" in capsys.readouterr().err.lower()
 
 
-async def test_listen_waits_for_authenticated_stream_then_prints_one_matching_event(
-    authenticated_endpoint,
-):
+@asynccontextmanager
+async def listening(endpoint, *arguments):
+    """Run croncierge listen, and wait until its subscriptions are active."""
+    listener = await asyncio.create_subprocess_exec(
+        sys.executable,
+        *("-m", "croncierge.cli", "listen", *arguments, "--url", endpoint),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    assert listener.stderr is not None
+    said = b""
+    try:
+        while line := await listener.stderr.readline():
+            said += line
+            if line.startswith(b"Listening"):
+                break
+        else:
+            pytest.fail(f"Listener exited before it was ready: {said.decode()}")
+        yield listener, said.decode()
+    finally:
+        if listener.returncode is None:
+            listener.terminate()
+            await listener.wait()
+
+
+async def test_listen_prints_one_event_of_the_chosen_type(authenticated_endpoint):
     endpoint = authenticated_endpoint
-    async with asyncio.timeout(15), Client(endpoint, auth="operator") as caller:
-        for name in ("reviews", "builds", "ignored"):
-            await caller.call_tool("create_channel", {"name": name})
-        listener = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "croncierge.cli",
-            "listen",
-            "messages",
-            "reviews",
-            "builds",
-            "--agent",
-            "reviewer",
-            "--url",
-            endpoint,
-            "--type",
-            "message.published",
-            "--once",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+    async with (
+        asyncio.timeout(15),
+        Client(endpoint, auth="operator") as caller,
+        listening(endpoint, "--type", "message.published", "--once") as (listener, _),
+    ):
+        await caller.call_tool("send_ping", {"name": "ci", "text": "Not this one"})
+        expected = await caller.call_tool(
+            "post",
+            {
+                "from": "ci",
+                "channel": "builds",
+                "message": "Ready",
+                "context": {"branch": "main"},
+            },
         )
-        assert listener.stderr is not None
-        try:
-            while line := await listener.stderr.readline():
-                if line.startswith(b"Listening"):
-                    break
-            else:
-                pytest.fail("Listener exited before its push stream was ready")
-            await caller.call_tool(
-                "post",
-                {"from": "ci", "channel": "ignored", "message": "Should never print"},
-            )
-            expected = await caller.call_tool(
-                "post",
-                {
-                    "from": "ci",
-                    "channel": "builds",
-                    "message": "Ready",
-                    "context": {"branch": "main"},
-                },
-            )
-            output, errors = await listener.communicate()
-            assert listener.returncode == 0, errors.decode()
-            event = EventOccurrence.model_validate_json(output)
-            receipt = expected.structured_content
-            assert receipt is not None
-            assert event.name == "messages"
-            assert event.event_id == receipt["event_id"]
-            assert event.data == receipt["data"]
-        finally:
-            if listener.returncode is None:
-                listener.terminate()
-                await listener.wait()
+        output, errors = await listener.communicate()
+        assert listener.returncode == 0, errors.decode()
+        event = EventOccurrence.model_validate_json(output)
+        receipt = expected.structured_content
+        assert receipt is not None
+        assert event.name == "messages"
+        assert event.event_id == receipt["event_id"]
+        assert event.data == receipt["data"]
 
 
-@pytest.fixture
-async def builds_endpoint(tmp_path):
+async def test_listen_prints_events_from_every_plugin(tmp_path):
     builds = Plugin("builds", follow="branches")
 
     class Broke(BaseModel):
@@ -273,47 +260,48 @@ async def builds_endpoint(tmp_path):
 
     builds.event("build.broke")(Broke)
 
+    @builds.filter
+    def matching(event, prefix: str | None = None) -> bool | None:
+        return None if prefix is None or event.name.startswith(prefix) else False
+
     @builds.tool
     def fail(branch: str) -> str:
         with builds.transaction() as tx:
             tx.emit(branch, Broke(branch=branch))
         return "Recorded."
 
-    server = Croncierge(tmp_path / "builds.db", plugins=[builds])
-    async with serve(server.http_app()) as (url, _):
-        yield url + "/mcp"
+    picky = Plugin("picky")
+    picky.event("picky.event")(type("Picky", (BaseModel,), {}))
 
+    @picky.filter
+    def only(event, secret: str) -> bool | None:
+        return None
 
-async def _start_listening(endpoint, *arguments):
-    return await asyncio.create_subprocess_exec(
-        sys.executable,
-        *("-m", "croncierge.cli", "listen", *arguments, "--url", endpoint),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    server = Croncierge(
+        tmp_path / "all.db", plugins=[Messages(), Tasks(), Pings(), builds, picky]
     )
-
-
-async def test_listen_follows_names_in_a_custom_plugin(builds_endpoint):
-    async with asyncio.timeout(15), Client(builds_endpoint) as caller:
-        listener = await _start_listening(builds_endpoint, "builds", "main", "--once")
-        try:
-            assert listener.stderr is not None
-            ready = await listener.stderr.readline()
-            assert ready.startswith(b"Listening"), ready.decode()
-            for branch in ("other", "main"):
-                await caller.call_tool("fail", {"branch": branch})
-            output, errors = await listener.communicate()
-            assert listener.returncode == 0, errors.decode()
-            assert EventOccurrence.model_validate_json(output).data["name"] == "main"
-        finally:
-            if listener.returncode is None:
-                listener.terminate()
-                await listener.wait()
-
-
-async def test_listen_prints_why_the_server_refused(builds_endpoint):
-    async with asyncio.timeout(15):
-        listener = await _start_listening(builds_endpoint, "builds")
-        _, errors = await listener.communicate()
-    assert listener.returncode == 1
-    assert "List branches by name" in errors.decode()
+    calls = [
+        ("post", {"from": "a", "to": ["b"], "channel": "reviews", "message": "Hi"}),
+        ("create_task", {"from": "a", "assignee": "b", "board": "t", "title": "Fix"}),
+        ("send_ping", {"name": "b", "text": "Done"}),
+        ("fail", {"branch": "main"}),
+    ]
+    async with asyncio.timeout(15), serve(server.http_app()) as (url, _):
+        endpoint = url + "/mcp"
+        async with (
+            Client(endpoint) as caller,
+            listening(endpoint) as (listener, said),
+        ):
+            assert "Skipping picky" in said
+            for tool, arguments in calls:
+                await caller.call_tool(tool, arguments)
+            found = [
+                EventOccurrence.model_validate_json(await listener.stdout.readline())
+                for _ in calls
+            ]
+    assert {(event.name, event.data["type"]) for event in found} == {
+        ("messages", "message.published"),
+        ("tasks", "task.available"),
+        ("pings", "ping.sent"),
+        ("builds", "build.broke"),
+    }

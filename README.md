@@ -109,7 +109,7 @@ if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 
-CI calls `report_build` after every build, and agents subscribe to `builds` with `{"branches": ["main"]}`. [Writing a plugin](docs/plugins.mdx) covers the rest of the API, and [Testing](docs/testing.mdx) shows how to try one out.
+CI calls `report_build` after every build, and agents subscribe to `builds` with `{"branches": ["main"]}`. [`uvx croncierge listen`](docs/subscriptions.mdx#from-a-terminal) prints every event on the server in a terminal, including the ones from custom plugins. [Writing a plugin](docs/plugins.mdx) covers the rest of the API, and [Testing](docs/testing.mdx) shows how to try one out.
 
 A new source for web monitors takes less code. A [code monitor](docs/monitors/code.mdx) is one function that reads the source and returns what has changed.
 

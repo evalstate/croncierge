@@ -66,10 +66,10 @@ The first line below subscribes to a clock, and the second one creates it. `127_
 
 ## Event delivery
 
-`croncierge listen` prints the events that a server sends, which helps to tell a server problem from an agent problem. This command waits for a clock called `bell-test`.
+`croncierge listen` prints the events that a server sends, which helps to tell a server problem from an agent problem. This command waits for the next clock.
 
 ```bash
-uvx croncierge listen clocks bell-test --once --url http://127.0.0.1:8765/mcp
+uvx croncierge listen --type clock.fired --once --url http://127.0.0.1:8765/mcp
 ```
 
 Once it prints **Listening**, a second terminal can create the clock.
@@ -85,7 +85,7 @@ Eight seconds later, the first terminal prints a `clock.fired` event with the no
 uvx fastmcp call http://127.0.0.1:8765/mcp list_events plugin=clocks name=bell-test
 ```
 
-If the clock is in that list, the listener was connected to a different server or name, or it [subscribed too late](/subscriptions#subscribing-before-something-exists). An empty list means that the clock is still waiting, or that the server has restarted since. A second try needs a new clock name.
+If the clock is in that list, the listener was connected to a different server, or it [subscribed too late](/subscriptions#subscribing-before-something-exists). An empty list means that the clock is still waiting, or that the server has restarted since. A second try needs a new clock name.
 
 ## A plugin
 

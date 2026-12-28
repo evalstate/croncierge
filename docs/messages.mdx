@@ -126,11 +126,10 @@ Messages are kept for 30 days by default. A new reply resets the clock for its w
 
 ## Posting from a script
 
-CI jobs and other programs can post messages too, using a name of their own. The commands below show both sides from a terminal, with no agent involved. The first two create a channel and start listening to it.
+CI jobs and other programs can post messages too, using a name of their own. The commands below show both sides from a terminal, with no agent involved. The first one starts printing messages.
 
 ```bash
-uvx fastmcp call http://127.0.0.1:8765/mcp create_channel name=test-results
-uvx croncierge listen messages test-results --agent me --once
+uvx croncierge listen --type message.published --once
 ```
 
 Once the listener prints **Listening**, this command posts a message from another terminal.
