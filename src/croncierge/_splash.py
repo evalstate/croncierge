@@ -73,14 +73,14 @@ def show(address: str, console: Console | None = None) -> None:
     links = Table.grid(padding=(0, 2))
     links.add_column(style="dim")
     links.add_column()
-    links.add_row("Server", Text(address, style="bold"))
+    links.add_row("Server", address)
     links.add_row("Docs", DOCS)
     name = Text.assemble(
         ("Cron", "bold #5c96f0"),
         ("cierge", "bold"),
         (f" {version('croncierge')}", "dim"),
     )
-    lines = [name, Text("Wake-up calls for agents."), Text(" "), links]
+    lines = [name, Text("Wake-up calls for agents.", style="dim"), Text(" "), links]
     # An older Windows terminal may have no characters for the bell.
     if console.encoding.startswith("utf") and console.width >= WIDTH:
         lines.insert(0, _bell())
