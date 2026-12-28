@@ -3,7 +3,6 @@
 import asyncio
 import json
 import re
-import sys
 from collections import deque
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
@@ -13,7 +12,7 @@ import pytest
 from fastmcp import Client
 from support import build_server, sent
 
-from croncierge import Monitor, MonitorError, SQLiteStore, cli, create_server
+from croncierge import Monitor, MonitorError, SQLiteStore, create_server
 from croncierge._ai import PROVIDER_KEYS
 from croncierge._producers import check
 from croncierge.agent_monitors import AgentMonitorConfig, agent_monitor_type
@@ -86,7 +85,7 @@ def local(monkeypatch):
 
     monkeypatch.setattr(models, "infer_model", fake)
 
-    def bind(*, max_turns=20, min_every="15m", **settings):
+    def bind(*, max_turns=None, min_every=None, **settings):
         ai = Local(**{"generator": "local", "allow_external": True} | settings)
         return agent_monitor_type(ai, max_turns=max_turns, min_every=min_every)
 
@@ -290,7 +289,7 @@ async def test_each_feed_uses_its_own_model_and_settings(local, monkeypatch):
 
     # Context is data, and an agent without the web has no tools.
     replies.extend([report(), "radar"])
-    config = agent(task=TASK, context={"home": "Ballard"}, web=False, agent_retries=0)
+    config = agent(task=TASK, context={"home": "Ballard"}, web=False)
     feed = kind.build(config)
     await feed.read(None)
     assert turns[-1][1]["background"] == {"home": "Ballard"}
@@ -319,9 +318,9 @@ def test_operator_can_set_a_default_and_limit_models(local):
             {},
             "reported a problem: Search is down",
         ),
-        (2.0, {"timeout": 0.05}, {}, "ran out of time"),
-        ("radar", {}, {"max_turns": 1}, "used all its turns"),
-        (RuntimeError("sk-secret"), {}, {}, "The model or a tool failed"),
+        (2.0, {"timeout": 0.05}, {}, "Dagster AI: temporary prompt failure"),
+        ("radar", {"max_turns": 1}, {}, "Dagster AI: prompt turn or tool limit"),
+        (RuntimeError("sk-secret"), {}, {}, "Dagster AI: prompt model or tool failed"),
     ],
 )
 async def test_agent_failures_are_explained_without_provider_details(
@@ -337,7 +336,7 @@ async def test_agent_failures_are_explained_without_provider_details(
 
 async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
     bind, _, replies = local
-    kind = bind()
+    kind = bind(min_every="15m")
     path = tmp_path / "agents.db"
     server = build_server(path, types=[kind], scheduler="local")
     replies.append(report("Storm watch"))
@@ -377,23 +376,35 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
 
 def test_operator_policy(local):
     bind, _, _ = local
-    for bad in (
+    with pytest.raises(ValueError):
+        bind(min_every="5s")
+    # Everything else is up to Dagster AI and whoever sets it up.
+    for allowed in (
         {"allow_external": None},
-        {"fallbacks": {"local": "remote"}},
-        {"timeout": 901},
-        {"max_turns": 0},
-        {"min_every": "5s"},
+        {"fallbacks": {"decide": "remote"}},
+        {"timeout": 3600},
     ):
-        with pytest.raises(ValueError):
-            bind(**bad)
-    with pytest.raises(ValueError, match="at most 2 turns"):
-        bind(max_turns=2).build(agent(task=TASK))
+        assert bind(**allowed).build(agent(task=TASK, every="1m"))
     # Without a client, any provider the server has a key for works.
     kind = agent_monitor_type()
     source = kind.build(agent(task=TASK, model="openai:gpt-4o"))
     assert isinstance(source, Monitor) and source.timeout > 40
     with pytest.raises(ValueError, match="provider:model"):
         kind.build(agent(task=TASK, model="gpt"))
+
+
+async def test_only_the_operator_sets_turns(local):
+    bind, turns, replies = local
+    for operator, used in ((None, 8), (3, 3), (15, 15)):
+        kind = bind(max_turns=operator)
+        with pytest.raises(ValueError, match="max_turns"):
+            kind.config_model(task=TASK, max_turns=12)
+        feed = kind.build(kind.config_model(task=TASK))
+        turns.clear()
+        replies.extend(["radar"] * used)
+        with pytest.raises(MonitorError, match="turn or tool limit"):
+            await feed.read(None)
+        assert len(turns) == used
 
 
 async def test_agent_guide_example(tmp_path, local):
@@ -438,21 +449,23 @@ async def test_saved_question_explains_the_replacement(tmp_path, local):
 
 
 @pytest.mark.parametrize("extra", [False, True])
-def test_cli_passes_provider_keys_only_with_dagster_ai(monkeypatch, extra):
-    seen = {}
-
-    class Fake:
-        def __init__(self, *args, **kwargs):
-            seen.update(kwargs)
-
-        def run(self, **kwargs):
-            pass
-
-    monkeypatch.setattr(cli, "Croncierge", Fake)
-    monkeypatch.setattr(cli, "installed_ai", lambda: extra)
+def test_embedded_workers_get_provider_keys_only_with_dagster_ai(
+    tmp_path, monkeypatch, extra
+):
+    monkeypatch.setattr("croncierge._ai.installed", lambda: extra)
     for key in PROVIDER_KEYS:
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
-    monkeypatch.setattr(sys, "argv", ["croncierge"])
-    cli.main()
-    assert seen["dagster_env"] == ({"ANTHROPIC_API_KEY": "key"} if extra else None)
+    monkeypatch.setenv("OPENAI_API_KEY", "ambient")
+
+    def workers(name, **settings):
+        server = create_server(tmp_path / name, **settings)
+        assert server._broker.embedded
+        env = server._broker.embedded._environment()
+        return {key: env[key] for key in PROVIDER_KEYS if key in env}
+
+    found = {"ANTHROPIC_API_KEY": "key", "OPENAI_API_KEY": "ambient"} if extra else {}
+    assert workers("default.db") == found
+    chosen = {"OPENAI_API_KEY": "chosen"}
+    assert workers("own.db", dagster_env=chosen) == found | chosen
+    assert workers("off.db", plugins=[]) == {}

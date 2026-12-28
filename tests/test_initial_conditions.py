@@ -19,10 +19,11 @@ FILTER = {"monitors": ["ready"]}
 async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
     ready = True
 
-    async def fetch(url, *, status_only):
-        assert url == URL and not status_only
-        return (
+    async def fetch(url, **options):
+        assert url == URL
+        return site_checks._Page(
             200,
+            url,
             "application/json",
             b'{"ready":true}' if ready else b'{"ready":false}',
         )
