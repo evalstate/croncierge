@@ -18,6 +18,7 @@ from fastmcp_events.extension import Event as LogEvent
 from fastmcp_events.log import LogRead
 from pydantic import TypeAdapter
 
+from .catalog import saved_id
 from .definitions import ClockConfig, Definition, plugin_of
 from .events import CLOCK_FIRED, ClockFired, Event, Published
 from .messages import MESSAGE_EVENT
@@ -115,10 +116,11 @@ def _lookup(
         ).fetchall()
         feeds = [_parse(name, *row) for row in rows]
     if not feeds:
+        source = saved_id(name)
         alias = db.execute(
             "SELECT title FROM feeds WHERE state!='invalid' AND "
             "(catalog=? OR substr(catalog,1,?)=?) ORDER BY title LIMIT 1",
-            (name, len(name) + 1, name + ":"),
+            (source, len(source) + 1, source + ":"),
         ).fetchone()
         if alias:
             raise ValueError(
@@ -156,23 +158,23 @@ def _save(
     state = "complete" if feed.completed_at else "paused" if feed.paused else "active"
     # Keep the original unique key at the default interval, including for
     # databases created before configurable feeds. ':' is never a source character.
-    catalog = None
+    source = catalog = None
     # A finished feed frees its source for a new one.
     if not feed.completed_at and (public := feed.public_source):
         source, seconds = public
-        catalog = source.id
+        catalog = saved_id(source.id)
         if seconds != source.default_seconds:
             catalog += f":{float(seconds)}"
     fields = (feed.id, feed.model_dump_json(), state, deadline, ttl, catalog)
     # Writers are serialized on both backends. Check catalog collisions before
     # updating, since an integrity error aborts the transaction on PostgreSQL.
-    if catalog is not None:
+    if source is not None:
         existing = db.execute(
             "SELECT title,id FROM feeds WHERE catalog=?", (catalog,)
         ).fetchone()
         if existing and (new or existing[1] != feed.id):
             raise ValueError(
-                f"A monitor already watches {catalog.partition(':')[0]!r}. It is named "
+                f"A monitor already watches {source.id!r}. It is named "
                 f"{existing[0]!r}. Call get_monitor for its subscription."
             )
     if new:

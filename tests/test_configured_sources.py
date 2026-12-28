@@ -10,6 +10,7 @@ from support import build_server
 from croncierge import (
     CodeMonitors,
     Monitor,
+    SQLiteStore,
     catalog,
     public_monitor,
     public_sources,
@@ -29,8 +30,8 @@ async def test_public_forms_are_offline_and_operator_controlled(tmp_path, monkey
         tools = {tool.name: tool.input_schema for tool in await client.list_tools()}
         services = tools["create_statuspage_monitor"]["properties"]["service"]
         services = services["anyOf"][0]["enum"]
-        assert {"status/" + service for service in services} == {
-            item.id for item in public_sources() if item.id.startswith("status/")
+        assert {"statuspage/" + service for service in services} == {
+            item.id for item in public_sources() if item.id.startswith("statuspage/")
         }
         magnitude = tools["create_earthquake_monitor"]["properties"]["min_magnitude"]
         assert (
@@ -117,6 +118,28 @@ async def test_legacy_duplicate_and_cursor_semantics(
 
 
 @pytest.mark.parametrize(
+    ("old", "new"),
+    [("status/github", "statuspage/github"), ("earthquakes/4.5", "earthquake/4.5")],
+)
+def test_old_source_names_keep_their_name_and_progress(tmp_path, old, new):
+    path = tmp_path / "db"
+    store = SQLiteStore(path)
+    # What earlier versions saved for --monitor.
+    before = Definition(name=old, type="installed", config={"source": old})
+    store.install([before])
+    assert store.record(store.get(old), {}, previous=None, position="one", now=NOW)
+
+    server = build_server(path, items=[public_monitor(old)])
+    saved = server._broker.store.get(old)
+    assert saved.id == before.id and saved.config["source"] == new
+    assert saved.checkpoint_config == before.checkpoint_config == {"source": old}
+    assert server._broker.store.position(saved) == "one"
+    assert public_monitor(new).name == new
+    with pytest.raises(ValueError, match=f"{new}.*named {old!r}"):
+        build_server(path, items=[public_monitor(new)])
+
+
+@pytest.mark.parametrize(
     ("threshold", "summary"), [(0, "all"), (2.5, "all"), (5, "4.5"), (10, "4.5")]
 )
 async def test_threshold_baseline_null_magnitudes_and_revisions(
@@ -159,7 +182,7 @@ async def test_threshold_baseline_null_magnitudes_and_revisions(
     )
     source = server._broker.producer(server._broker.store.get("quakes"))
     assert isinstance(source, Monitor) and source.every == 60
-    assert source.source_id == f"earthquakes/{threshold:.1f}"
+    assert source.source_id == f"earthquake/{threshold:.1f}"
     baseline = await source.read(None)
     assert baseline and not baseline.events
     first = await source.read(baseline.cursor)

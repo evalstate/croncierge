@@ -49,7 +49,7 @@ monitor_types = [x_monitor_type(allowed_accounts=["nasa"], max_pages=5)]
 ```
 
 ```bash
-uvx croncierge --monitor-module ./x_server.py
+uvx croncierge --plugin ./x_server.py
 ```
 
 With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), the workers need the token, and the file if there is one.

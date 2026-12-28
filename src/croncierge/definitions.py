@@ -27,6 +27,7 @@ from .catalog import (
     Source,
     interval_seconds,
     resolve_source,
+    saved_id,
 )
 from .models import Context, Note, Schedule, Topic
 from .monitors import MCPMonitor, Monitor
@@ -145,7 +146,7 @@ class EarthquakeConfig(BaseModel):
 
     @property
     def source(self) -> str:
-        return f"earthquakes/{self.min_magnitude or 0:.1f}"
+        return f"earthquake/{self.min_magnitude or 0:.1f}"
 
 
 class IncidentsConfig(BaseModel):
@@ -170,7 +171,7 @@ class IncidentsConfig(BaseModel):
 
     @property
     def source(self) -> str:
-        return f"status/{self.service}"
+        return f"statuspage/{self.service}"
 
 
 class CatalogConfig(BaseModel):
@@ -179,7 +180,7 @@ class CatalogConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: str = Field(
         description="Public source ID, such as pypi/<package>, npm/<package> or github/<owner>/<repo>.",
-        examples=["status/github", "earthquakes/4.5", "pypi/fastmcp"],
+        examples=["statuspage/github", "earthquake/4.5", "pypi/fastmcp"],
     )
     every: Interval | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -234,7 +235,7 @@ _PLUGINS = {
 }
 MONITORS = ("decision-monitors", "agent-monitors", "code-monitors")
 # Catalog sources whose first part differs from the type for them.
-_FAMILIES = {"status": "incidents", "earthquakes": "earthquake"}
+_FAMILIES = {"statuspage": "incidents"}
 # Saved types that nobody can use as a name.
 RESERVED = frozenset({*_PLUGINS, *PUBLIC_TYPES, "rain", "installed", "feed"})
 
@@ -400,7 +401,7 @@ class Definition(BaseModel):
     def checkpoint_config(self) -> dict[str, JsonValue]:
         """Checkpoints and event IDs survive interval edits and equivalent aliases."""
         if public := self.public_source:
-            return {"source": public[0].id}
+            return {"source": saved_id(public[0].id)}
         if self.cadence_field is not None:
             ignored = _names(self.cadence_field)
             return {k: v for k, v in self.config.items() if k not in ignored}

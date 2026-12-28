@@ -49,7 +49,7 @@ If a saved clock can’t be read, the server logs its name, marks it as invalid 
 Agents usually create the monitors they need. A server can also start with some of its own, using `--monitor` once for each.
 
 ```bash
-uvx croncierge --monitor pypi/fastmcp --monitor status/github
+uvx croncierge --monitor pypi/fastmcp --monitor statuspage/github
 ```
 
 Agents can create more monitors like these if [`--enable`](/monitors/code#included-monitors) turns that kind on.

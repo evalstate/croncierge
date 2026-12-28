@@ -235,14 +235,14 @@ async def test_disabled_sources_are_revoked_before_serving(tmp_path, monkeypatch
     from croncierge import public_monitor
 
     original = build_server(
-        path, scheduler="dagster", items=[public_monitor("status/github")]
+        path, scheduler="dagster", items=[public_monitor("statuspage/github")]
     )
     async with Client(original):
         await original.get_plugin(CodeMonitors).create_monitor(
             "saved", type="pypi", config={"package": "demo"}
         )
         await wait_due(store, "saved")
-        await wait_due(store, "status/github")
+        await wait_due(store, "statuspage/github")
     assert len(due_polls(store, time.time())) == 2
     server = build_server(path, scheduler="dagster", monitors=False)
     async with Client(server):

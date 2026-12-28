@@ -59,7 +59,7 @@ Croncierge calls `poll` at every interval. The **cursor** is a string that `poll
 This command starts a server with the monitor installed. Agents can subscribe to `code-monitors` with `{"monitors":["local-wheels"]}` as soon as it’s running.
 
 ```bash
-uvx croncierge --monitor-module ./wheels.py --db wheels.db --port 8766
+uvx croncierge --plugin ./wheels.py --db wheels.db --port 8766
 ```
 
 To see it work, leave a listener running in a second terminal and then add a wheel to `dist`, for example with `uv build --wheel`.
@@ -85,12 +85,12 @@ uvx croncierge --enable pypi --enable articles
 | [PyPI releases](/monitors/pypi) | `pypi` | The name of a Python package |
 | [npm releases](/monitors/npm) | `npm` | The name of a package, with its scope if it has one |
 | [GitHub releases](/monitors/github) | `github` | The owner and name of a repository |
-| [Service incidents](/monitors/incidents) | `statuspage` | A service such as GitHub or Cloudflare, or the address of its Statuspage site |
-| [Earthquakes](/monitors/earthquakes) | `earthquake` | A minimum magnitude, such as 4.5 |
-| [Weather](/monitors/rain) | `weather` | A place in the US and a chance of rain |
+| [Service incidents](/monitors/statuspage) | `statuspage` | A service such as GitHub or Cloudflare, or the address of its Statuspage site |
+| [Earthquakes](/monitors/earthquake) | `earthquake` | A minimum magnitude, such as 4.5 |
+| [Weather](/monitors/weather) | `weather` | A place in the US and a chance of rain |
 | [New articles](/monitors/articles) | `articles` | The address of an RSS feed, Atom feed or sitemap |
 | [Web checks](/monitors/web) | `uptime`, `json` | A site, and the HTTP status or JSON field to watch |
-| [Stock alerts](/monitors/stocks) | `stock` | A ticker and a price, on a server with keys for Alpaca |
+| [Stock alerts](/monitors/stock) | `stock` | A ticker and a price, on a server with keys for Alpaca |
 | [X posts](/monitors/x) | `x` | A public username, on a server with a token for the X API |
 
 <Accordion title="Supported status pages">
@@ -106,8 +106,8 @@ uvx croncierge \
   --monitor pypi/fastmcp \
   --monitor github/astral-sh/uv \
   --monitor npm/typescript \
-  --monitor status/github \
-  --monitor earthquakes/2.5
+  --monitor statuspage/github \
+  --monitor earthquake/2.5
 ```
 
 A monitor started this way is named after its source, such as `pypi/fastmcp`. The flags have to be there on every start for the monitors to stay available. There can be one monitor for each source and interval, and `1h` and `60m` count as the same interval.
@@ -175,7 +175,7 @@ A monitor becomes `unavailable` if a new version of the code doesn’t accept it
 
 ## Monitor modules
 
-`--monitor-module` takes a Python file or the name of an installed module, such as `my_package.monitors`. The module can define `monitors`, `monitor_types` or both. `monitors` can include an [`MCPMonitor`](#events-from-another-mcp-server) too. In Python, the module is an argument of the plugin.
+`--plugin` loads monitors as well as [plugins](/plugins). It takes a Python file or the name of an installed module, such as `my_package.monitors`, and can be used more than once. The module can define `monitors`, `monitor_types` or both. `monitors` can include an [`MCPMonitor`](#events-from-another-mcp-server) too. In Python, the module is an argument of the plugin.
 
 ```python
 from croncierge import CodeMonitors, Croncierge

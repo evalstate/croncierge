@@ -35,7 +35,17 @@ _STATUS = {
     "vercel": "https://www.vercel-status.com",
 }
 STATUS_SERVICES = tuple(_STATUS)
+# The families that 0.1.0a1 called something else. Saved progress and event IDs keep
+# the old name, so that an upgrade loses nothing.
+_RENAMED = {"status": "statuspage", "earthquakes": "earthquake"}
+_ORIGINAL = {new: old for old, new in _RENAMED.items()}
 _QUAKES = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary"
+
+
+def saved_id(name: str) -> str:
+    """The form of a source's ID that the database uses."""
+    family, slash, target = name.partition("/")
+    return f"{_ORIGINAL.get(family, family)}{slash}{target}"
 
 
 def _package(value: str) -> str:
@@ -137,6 +147,7 @@ def resolve_source(name: str) -> Source:
     # 0.1.0a1 saved this source without its family.
     name = "pypi/fastmcp" if name == "fastmcp" else name
     family, _, target = name.partition("/")
+    family = _RENAMED.get(family, family)
     if family == "pypi":
         project = _PYPI.validate_python(target)
         return Source(
@@ -158,21 +169,21 @@ def resolve_source(name: str) -> Source:
         return Source(
             f"github/{repo}", f"Published {repo} releases", 1200, ("release",)
         )
-    if family == "status" and target in _STATUS:
+    if family == "statuspage" and target in _STATUS:
         return Source(
-            name,
+            f"statuspage/{target}",
             f"Incident updates from {_STATUS[target]}",
             120,
             ("investigating", "identified", "monitoring", "resolved", "postmortem"),
         )
-    if family == "earthquakes":
+    if family == "earthquake":
         if not re.fullmatch(r"(?:[0-9](?:\.[0-9])?|10(?:\.0)?)", target):
             raise ValueError(
-                "Use earthquakes/<magnitude> from 0 to 10 with at most one decimal place."
+                "Use earthquake/<magnitude> from 0 to 10 with at most one decimal place."
             )
         minimum = f"{float(target):.1f}"
         return Source(
-            f"earthquakes/{minimum}",
+            f"earthquake/{minimum}",
             f"USGS earthquakes of magnitude {minimum} or greater",
             120,
             ("earthquake",),
@@ -188,8 +199,8 @@ def public_sources() -> tuple[SourceInfo, ...]:
         "pypi/fastmcp",
         "github/astral-sh/uv",
         "npm/typescript",
-        *(f"status/{service}" for service in _STATUS),
-        "earthquakes/4.5",
+        *(f"statuspage/{service}" for service in _STATUS),
+        "earthquake/4.5",
     )
     return tuple(
         SourceInfo(
@@ -218,7 +229,11 @@ def public_monitor(name: str, *, every: str | None = None) -> Monitor:
     seconds = (
         interval_seconds(_EVERY.validate_python(every)) if every is not None else None
     )
-    return source.producer(seconds=seconds)
+    # Agents may already subscribe to a monitor by its old name.
+    old = saved_id(source.id)
+    return source.producer(
+        name=old if name.partition("/")[0] in _RENAMED else None, seconds=seconds
+    )
 
 
 @dataclass(frozen=True)
@@ -236,8 +251,8 @@ class _CatalogMonitor(PublicMonitor):
             return {"pypi.release": PackageRelease}
         kinds = {
             "github": "github.release",
-            "status": "status.incident",
-            "earthquakes": "usgs.earthquake",
+            "statuspage": "status.incident",
+            "earthquake": "usgs.earthquake",
         }
         return {kinds[family]: SourceUpdate}
 
@@ -281,7 +296,7 @@ class _CatalogMonitor(PublicMonitor):
             previous = _snapshots.position(cursor)
             if family == "github":
                 url = f"https://api.github.com/repos/{source}/releases?per_page=15"
-            elif family == "status":
+            elif family == "statuspage":
                 url = f"{_STATUS[source]}/api/v2/incidents.json"
             else:
                 summary = "4.5" if float(source) >= 4.5 else "all"
@@ -295,7 +310,7 @@ class _CatalogMonitor(PublicMonitor):
             items = await asyncio.to_thread(
                 _snapshots.github, self.target, source, body
             )
-        elif family == "status":
+        elif family == "statuspage":
             items = await asyncio.to_thread(
                 _snapshots.incidents, self.target, _STATUS[source], body
             )
@@ -308,7 +323,7 @@ class _CatalogMonitor(PublicMonitor):
             etag,
             items,
             generated=generated,
-            chronological=family in {"github", "status"},
+            chronological=family in {"github", "statuspage"},
         )
 
 

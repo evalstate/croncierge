@@ -47,7 +47,7 @@ from croncierge.sqlite import SQLiteStore
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
-CATALOG_FAMILIES = ("pypi", "npm", "github", "incidents", "earthquakes")
+CATALOG_FAMILIES = ("pypi", "npm", "github", "statuspage", "earthquake")
 
 
 def blocks(path, language):
@@ -222,17 +222,19 @@ def test_docs_list_the_fixed_incident_services():
         line for line in readme.splitlines() if line.startswith("**Service incidents**")
     ]
     github_inventory = [
-        f"status/{name}" for name in re.findall(r"`([^`]+)`", status_line)
+        f"statuspage/{name}" for name in re.findall(r"`([^`]+)`", status_line)
     ]
-    expected = {info.id for info in public_sources() if info.id.startswith("status/")}
+    expected = {
+        info.id for info in public_sources() if info.id.startswith("statuspage/")
+    }
     assert Counter(documented) == Counter(expected)
     assert Counter(github_inventory) == Counter(expected)
     assert snippet in (DOCS / "monitors/code.mdx").read_text()
-    assert snippet in (DOCS / "monitors/incidents.mdx").read_text()
+    assert snippet in (DOCS / "monitors/statuspage.mdx").read_text()
 
 
 async def test_earthquake_example_matches_the_public_threshold_schema(tmp_path):
-    examples = dict(arguments("monitors/earthquakes.mdx"))
+    examples = dict(arguments("monitors/earthquake.mdx"))
     request = examples["create_earthquake_monitor"]
     minimum = request["min_magnitude"]
     assert minimum <= examples["data"]["payload"]["details"]["magnitude"]
@@ -262,7 +264,7 @@ async def test_docs_catalog_family_examples_work_through_mcp(
     request = examples[tool]
     filters = examples["code-monitors"]
     sample = catalog_snapshots[page]
-    if page == "incidents":
+    if page == "statuspage":
         assert request["service"] == "github"
 
     def snapshot(http_request):
@@ -312,7 +314,7 @@ async def test_docs_catalog_family_examples_work_through_mcp(
 async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
     tmp_path, monkeypatch
 ):
-    examples = dict(arguments("monitors/rain.mdx"))
+    examples = dict(arguments("monitors/weather.mdx"))
     request = examples["create_weather_monitor"]
     filters = examples["code-monitors"]
     zone = ZoneInfo("America/Los_Angeles")

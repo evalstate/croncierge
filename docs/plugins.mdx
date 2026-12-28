@@ -66,7 +66,7 @@ uvx croncierge --plugin ./reservations.py
 
 Agents can now call `reserve`, and subscribe to `reservations` with `{"places":["staging"]}` to hear when the staging server is free. [Testing](/testing) shows how to try a plugin with an agent or with pytest.
 
-`--plugin` takes a Python file or the name of an installed module, and can be used more than once. In Python, `server.add_plugin(reservations)` does the same.
+`--plugin` takes a Python file or the name of an installed module, and can be used more than once. It loads [code monitors](/monitors/code) too. In Python, `server.add_plugin(reservations)` does the same.
 
 ## Environment variables
 
