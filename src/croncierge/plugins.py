@@ -53,12 +53,15 @@ logger = logging.getLogger(__name__)
 Record = TypeVar("Record", bound=BaseModel)
 Handler = TypeVar("Handler", bound=Callable[["Transaction", str], None])
 DeleteHandler = TypeVar("DeleteHandler", bound=Callable[["Transaction", str], None])
+Other = TypeVar("Other", bound="Plugin")
 FilterHandler = TypeVar("FilterHandler", bound=Filter)
 
 RETRY = timedelta(minutes=1)
 # An escaped NUL in JSON, as opposed to an escaped backslash before u0000.
 _NUL = re.compile(r"(?<!\\)(?:\\\\)*\\u0000")
-_open: ContextVar[bool] = ContextVar("croncierge_transaction", default=False)
+_open: ContextVar[Transaction | None] = ContextVar(
+    "croncierge_transaction", default=None
+)
 
 
 @dataclass(frozen=True)
@@ -460,22 +463,55 @@ class Plugin(LocalProvider):
             raise RuntimeError(f"Add {self.name!r} to a Croncierge server first.")
         return self._broker.store
 
+    def get_plugin(self, kind: type[Other]) -> Other:
+        """Another plugin of the same server by its class, such as Messages, to call its
+        methods. Raises ValueError if it's turned off."""
+        if self._broker is None:
+            raise RuntimeError(f"Add {self.name!r} to a Croncierge server first.")
+        return self._broker.server.get_plugin(kind)
+
     @contextmanager
     def transaction(self, *, write: bool = True) -> Generator[Transaction, None, None]:
         """Read and change this plugin's data. Writers take turns, so what you read
         can't change before you save. Use it in a plain def, without waiting for
-        anything else inside. Pass write=False to only read."""
+        anything else inside. Pass write=False to only read. Methods of another plugin
+        that are called inside save their changes together with yours."""
         store = self._store
-        if _open.get():
-            raise RuntimeError("Use the transaction that is already open.")
-        token = _open.set(True)
-        try:
-            with store._transaction(write=write) as db:
-                yield Transaction(self, db, datetime.now(UTC), write=write)
-        finally:
-            _open.reset(token)
+        if outer := _open.get():
+            with self._join(outer, write=write) as tx:
+                yield tx
+            return
+        with store._transaction(write=write) as db:
+            tx = Transaction(self, db, datetime.now(UTC), write=write)
+            token = _open.set(tx)
+            try:
+                yield tx
+            finally:
+                _open.reset(token)
         if write and self._broker is not None:
             self._broker.committed()
+
+    @contextmanager
+    def _join(
+        self, outer: Transaction, *, write: bool
+    ) -> Generator[Transaction, None, None]:
+        """Use another plugin's transaction. An error undoes only what was done here."""
+        if outer._plugin is self or outer._plugin._broker is not self._broker:
+            raise RuntimeError("Use the transaction that is already open.")
+        tx = Transaction(
+            self, outer._writable() if write else outer._db, outer.now, write=write
+        )
+        if not write:
+            yield tx
+            return
+        tx._db.execute("SAVEPOINT joined")
+        try:
+            yield tx
+        except BaseException:
+            tx._db.execute("ROLLBACK TO SAVEPOINT joined")
+            raise
+        finally:
+            tx._db.execute("RELEASE SAVEPOINT joined")
 
     def _timer_name(self, handler: Callable[[Transaction, str], None]) -> str:
         name = _plain(handler)

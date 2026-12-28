@@ -150,6 +150,10 @@ function page(task) {
   if (task.blocks.length) body.append(links("Blocks", task.blocks));
 
   const muted = (text) => [el("span", "muted", text)];
+  if (task.message) {
+    const { agent, at, channel, text } = task.message;
+    body.append(el("div", "activity", el("h3", "", "Created from a message"), entry(agent || "Unknown", at, muted(`#${channel}`), text)));
+  }
   const activity = [entry(task.created_by, task.created_at, muted("created this task"))];
   for (const { agent, text, at } of task.updates)
     activity.push(entry(agent, at, blocker?.at === at ? [el("span", "stuck", "is blocked")] : [], text));
@@ -239,7 +243,7 @@ function draw() {
 
 function accept(result) {
   if (shown && !result.open) seen = new Map(shown.tasks.map((task) => [task.task_id, task.status + task.holder]));
-  if (result.open) open = result.open;
+  if (result.open) open = { ...result.open, message: result.message };
   shown = result;
 }
 

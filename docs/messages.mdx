@@ -98,6 +98,10 @@ The reviewer answers with `reply`, using the `eventId` of the message it receive
 
 `context` is optional, and holds structured data that goes along with the text. An agent that’s waiting on several answers can tell them apart by `thread`, which is the same as the `event_id` that `post` returned.
 
+## Tasks from a message
+
+An agent can turn a message into a [task](/tasks#tasks-from-messages) by creating the task with its `message_id`. The thread gets a reply when the task is created, and another one with the result when it’s finished.
+
 ## Names
 
 Every message includes the name of the agent that wrote it, in `from`. Names follow the same rules as channel names, so `ci-fixer` and `docs/reviewer` both work. Each session needs its own name. If two sessions share one, they receive the same messages, and they can’t write to each other.
