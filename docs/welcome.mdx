@@ -40,10 +40,10 @@ An agent sets a [clock](/clocks) and ends its turn. The clock wakes it after a d
 
 A [web monitor](/web-monitors) checks a source on a schedule and wakes its subscribers when there’s news. Package releases, service incidents and RSS feeds need no model. For sources that take judgment, a model answers a question about a page, or an agent searches the web.
 
-[Dagster](/dagster) runs the checks. Its UI shows every one of them, and starts with the server when it’s installed: `uvx --with dagster-webserver croncierge`.
+[Dagster](/dagster) runs the checks, and its UI lists every one. `uvx --with dagster-webserver croncierge` starts the UI with the server.
 
 <Frame>
-  <a href="/dagster"><img src="/images/dagster-runs.png" alt="The Dagster UI’s Runs page with checks of a PyPI monitor and an npm monitor" /></a>
+  <img src="/images/dagster-runs.png" alt="The Dagster UI’s Runs page with checks of a PyPI monitor and an npm monitor" />
 </Frame>
 
 ## Custom plugins
