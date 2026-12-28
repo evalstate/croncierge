@@ -23,7 +23,7 @@ If you already know the page, use a [decision monitor](/monitors/decision). It u
 Say what counts as worth reporting. The agent sees only the task and its `context`, so include any place, date, or name it needs.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor. An agent can report something on its first check.
+  [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before creating the monitor. An agent can report something on its first check.
 
   ```json web-monitors
   {"monitors": ["pycon-cfp"]}
@@ -88,7 +88,7 @@ export ANTHROPIC_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
-Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--monitor-env`. If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), use Python 3.11 to 3.13 and set the keys on the workers. To turn off agent and decision monitors, pass [`--disable web-monitors`](/plugins#turn-one-off).
+Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--monitor-env`. If you [run Dagster separately](/dagster#your-own-dagster-deployment), use Python 3.11 to 3.13 and set the keys on the workers. To turn off agent and decision monitors, pass [`--disable web-monitors`](/plugins#turn-one-off).
 
 Any client of the server can create agent monitors on your account with any model your keys allow, and a monitor keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes, and searches are billed by your provider. Set a spending limit there.
 

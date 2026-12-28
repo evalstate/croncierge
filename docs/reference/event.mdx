@@ -3,7 +3,7 @@ title: "Events"
 description: "Identify what sent a callback, read its data, and handle retries and gaps."
 ---
 
-Each callback has the name of its [subscription](/subscriptions#choose-a-filter), such as `clocks` or `messages`. `data.name` says which clock or channel sent it, and `data.type` what happened. The corresponding note, message, or release details are in `data.payload`.
+Each callback has the name of its [subscription](/subscriptions#filters), such as `clocks` or `messages`. `data.name` says which clock or channel sent it, and `data.type` what happened. The corresponding note, message, or release details are in `data.payload`.
 
 | Field | Meaning |
 | --- | --- |
@@ -108,4 +108,4 @@ Deduplicate by `eventId` before taking an action with side effects. Each deadlin
 
 Croncierge advances a clock in the same transaction that sends its event. It does the same for a source batch and its checkpoint. After downtime, each overdue clock fires once and skips to its next future slot.
 
-A fresh subscription starts at the current position. [Reconnect with a saved cursor](/subscriptions#reconnect) to receive what you missed. A truncated stream or webhook gap means part of the range may be unavailable. After a restart, that’s true for [clocks and monitors](/subscriptions#what-is-kept). Read what the server has with [`list_events`](/reference/tools#list_events) and check the upstream source if needed. Neither replay nor a webhook response guarantees that an agent completed its work.
+A fresh subscription starts at the current position. [Reconnect with a saved cursor](/subscriptions#reconnecting) to receive what you missed. A truncated stream or webhook gap means part of the range may be unavailable. After a restart, that’s true for [clocks and monitors](/subscriptions#what-is-kept). Read what the server has with [`list_events`](/reference/tools#list_events) and check the upstream source if needed. Neither replay nor a webhook response guarantees that an agent completed its work.

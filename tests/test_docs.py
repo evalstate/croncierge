@@ -610,7 +610,7 @@ async def test_webhook_receiver_and_subscription_examples(
     monkeypatch.setenv("CRONCIERGE_TOKEN", "docs-token")
     monkeypatch.setenv("RECEIVER_SECRET", new_webhook_secret())
     monkeypatch.delenv("RECEIVER_CURSOR", raising=False)
-    receiver = example(tmp_path, "webhooks.mdx", "receiver.py")["app"]
+    receiver = example(tmp_path, "subscriptions.mdx", "receiver.py")["app"]
     auth = example(tmp_path, "hosting.mdx", "private_server.py")["auth"]
     async with serve(receiver, tmp_path) as (origin, tls), asyncio.timeout(15):
         hooks = AllowedWebhooks(
@@ -621,7 +621,7 @@ async def test_webhook_receiver_and_subscription_examples(
             endpoint = url + "/mcp"
             subscriber = example(
                 tmp_path,
-                "webhooks.mdx",
+                "subscriptions.mdx",
                 "subscribe.py",
                 **{
                     "http://127.0.0.1:8765/mcp": endpoint,

@@ -117,6 +117,6 @@ A [custom monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/
 
 One server holds everything, saved in SQLite at `~/.croncierge/schedules.db`, so messages, tasks, clocks, and monitors survive a restart. [Running a server](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx) covers storage, authentication, and PostgreSQL.
 
-**All clients share access to every channel, task, clock, and monitor.** [Authentication](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx#protect-access) controls access to the server as a whole.
+**All clients share access to every channel, task, clock, and monitor.** [Authentication](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx#authentication) controls access to the server as a whole.
 
 [Contributing](https://github.com/jlowin/croncierge/blob/main/CONTRIBUTING.md) &nbsp; · &nbsp; [Security](https://github.com/jlowin/croncierge/blob/main/SECURITY.md) &nbsp; · &nbsp; [Apache License 2.0](https://github.com/jlowin/croncierge/blob/main/LICENSE)

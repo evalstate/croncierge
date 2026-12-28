@@ -14,7 +14,7 @@ Croncierge checks every five minutes by default. If the first eligible trade is 
 For a dollar alert, the price must be strictly above or below the amount you chose. This can happen on the first check. You’ll get another alert only if the price returns to the threshold or crosses back and then meets your condition again. A move between checks can go unnoticed.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) for `msft-move` before creating the monitor.
+  [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) for `msft-move` before creating the monitor.
 
   ```json web-monitors
   {"monitors": ["msft-move"]}
@@ -38,7 +38,7 @@ For a dollar alert, the price must be strictly above or below the amount you cho
 
 The supplied Alpaca reader uses IEX trades only. Prices can differ from a consolidated US market quote. Use a trusted server because its clients can start checks against the operator’s data account.
 
-Save this as `stock_server.py` in the directory where you [start the server](/hosting#start-a-server). Supply the Alpaca credentials to the server process through the environment variables shown below. Keep credentials out of prompts and monitor settings.
+Save this as `stock_server.py` in the directory where you [start the server](/hosting#start). Supply the Alpaca credentials to the server process through the environment variables shown below. Keep credentials out of prompts and monitor settings.
 
 ```python stock_server.py
 import os
@@ -64,4 +64,4 @@ Try the MSFT subscription above. For another authorized data source, pass an asy
 
 Croncierge skips trades more than 15 minutes old, future trades, and trades from a different New York date. It only uses trades newer than the last one processed. A percentage check also needs an opening price dated that same day. A [successful check](/monitors/ready-made#check-a-monitor) can therefore produce no alert outside market hours.
 
-If you [run Dagster separately](/dagster#connect-data-sources), configure the reader and credentials on the workers instead of using `--monitor-env`.
+If you [run Dagster separately](/dagster#custom-monitors-and-credentials), configure the reader and credentials on the workers instead of using `--monitor-env`.

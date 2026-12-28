@@ -21,7 +21,7 @@ To inspect the event without paying for a model call, use the [quickstart’s in
 
 ## Test a running server
 
-A separate listener makes it possible to close the caller and still observe the callback. Run these commands with the [server](/hosting#start-a-server) running. For another deployment, use its MCP URL in both terminals. The commands below assume a local server without authentication.
+A separate listener makes it possible to close the caller and still observe the callback. Run these commands with the [server](/hosting#start) running. For another deployment, use its MCP URL in both terminals. The commands below assume a local server without authentication.
 
 In the first terminal, subscribe to a fresh clock name.
 
@@ -44,7 +44,7 @@ If the listener stays quiet past the deadline, look up the clock’s recent even
 uvx fastmcp call http://127.0.0.1:8765/mcp list_events plugin=clocks name=bell-test
 ```
 
-- **The firing is listed.** The clock worked. Check that the listener used the same server and exact clock name, and that the subscription opened before the firing. A [new subscription](/subscriptions#catch-the-first-alert) starts with future events.
+- **The firing is listed.** The clock worked. Check that the listener used the same server and exact clock name, and that the subscription opened before the firing. A [new subscription](/subscriptions#subscribing-before-something-exists) starts with future events.
 - **Nothing is listed.** The list starts empty each time the server does. Check the deadline in the receipt and confirm the scheduler was running. For a polling monitor, inspect `check.status` with [`get_monitor`](/reference/tools#get_monitor) to see whether the last check succeeded.
 
 Use a new name in all three commands for each run. A completed clock stays listed for a day.

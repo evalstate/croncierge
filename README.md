@@ -136,6 +136,6 @@ A [custom monitor](docs/monitors/custom.mdx#write-a-monitor) watches a source of
 
 One server holds everything, saved in SQLite at `~/.croncierge/schedules.db`, so messages, tasks, clocks, and monitors survive a restart. [Running a server](docs/hosting.mdx) covers storage, authentication, and PostgreSQL.
 
-**All clients share access to every channel, task, clock, and monitor.** [Authentication](docs/hosting.mdx#protect-access) controls access to the server as a whole.
+**All clients share access to every channel, task, clock, and monitor.** [Authentication](docs/hosting.mdx#authentication) controls access to the server as a whole.
 
 [Contributing](CONTRIBUTING.md) &nbsp; · &nbsp; [Security](SECURITY.md) &nbsp; · &nbsp; [Apache License 2.0](LICENSE)

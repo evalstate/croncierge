@@ -55,7 +55,7 @@ A successful check means Croncierge can read the source. No events is normal unt
 If your app supports only MCP tools, it can still create the monitor. You won’t get an automatic message. Ask for updates when you return, for example “Show me the FastMCP releases Croncierge has seen.” It can list [recent events](/subscriptions#what-is-kept) since the server last started.
 
 <Accordion title="Check from a terminal">
-  From a terminal, call [`get_monitor`](/reference/tools#get_monitor) for just the monitor you want. Use its name from the creation receipt. This example assumes the [server](/hosting#start-a-server) is running on port `8765` and the monitor is named `fastmcp-releases`.
+  From a terminal, call [`get_monitor`](/reference/tools#get_monitor) for just the monitor you want. Use its name from the creation receipt. This example assumes the [server](/hosting#start) is running on port `8765` and the monitor is named `fastmcp-releases`.
 
   ```bash
   uvx fastmcp call \
@@ -76,7 +76,7 @@ Set up two PyPI monitors in Croncierge, one for FastMCP every ten minutes and on
 
 Everyone following a monitor shares its check interval. To keep a separate schedule for the same source, ask for another monitor with a different interval.
 
-On a default server, [Dagster](/dagster#when-checks-run) checks both packages as soon as it can. It then checks FastMCP at ten-minute marks on the UTC clock and waits three days between checks of Dagster.
+On a default server, [Dagster](/dagster#schedules) checks both packages as soon as it can. It then checks FastMCP at ten-minute marks on the UTC clock and waits three days between checks of Dagster.
 
 ## Stop a monitor automatically
 
@@ -108,7 +108,7 @@ An [agent monitor](/monitors/agent#turn-itself-off) can also stop on a condition
 
 ## Configure a monitor
 
-If you’re building an MCP client, [subscribe before creating a monitor](/subscriptions#catch-the-first-alert) that could alert on its first check.
+If you’re building an MCP client, [subscribe before creating a monitor](/subscriptions#subscribing-before-something-exists) that could alert on its first check.
 
 <Accordion title="Follow two packages and a GitHub repository over MCP">
   Call [`create_pypi_monitor`](/reference/tools#create_pypi_monitor) once for each package. Reuse an existing monitor if it already checks the same source at that interval.

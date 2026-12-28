@@ -51,7 +51,7 @@ Run the server to start clocks, periodic checks, upstream subscriptions and deli
 
 This monitor watches `dist/` for new or rebuilt Python wheels. The first check records the files already there. Each later check returns a `WheelBuilt` payload for every file that appeared or changed.
 
-Declare the event name and its Pydantic model in `event_models`. Here, `wheel.built` identifies the event and `WheelBuilt` describes the fields a subscriber receives. Save the example as `wheels.py` in the [checkout](/hosting#start-a-server). Use the file’s location to find `dist/` because a worker can run in a different directory.
+Declare the event name and its Pydantic model in `event_models`. Here, `wheel.built` identifies the event and `WheelBuilt` describes the fields a subscriber receives. Save the example as `wheels.py` in the [checkout](/hosting#start). Use the file’s location to find `dist/` because a worker can run in a different directory.
 
 ```python wheels.py
 import asyncio
@@ -111,7 +111,7 @@ When a monitor declares one event type, return the Pydantic payload directly. If
 
 ## Producer checkpoints
 
-`poll` receives `None` on its first run, then the last saved string cursor. Use `every` to specify the [check interval](/dagster#when-checks-run) in seconds. A new worker can run each check, so keep the information you need for the next check in the cursor.
+`poll` receives `None` on its first run, then the last saved string cursor. Use `every` to specify the [check interval](/dagster#schedules) in seconds. A new worker can run each check, so keep the information you need for the next check in the cursor.
 
 | Return value | Result |
 | --- | --- |
@@ -120,7 +120,7 @@ When a monitor declares one event type, return the Pydantic payload directly. If
 | `Batch(cursor=next_cursor, events=items)` | Send the events and save the new checkpoint together. |
 | `Batch(cursor=next_cursor, events=items, done=True)` | Send the last events and turn the monitor off for good. |
 
-Use a stable string key for each upstream item. It becomes part of the event ID, so a client can recognize a repeat. Croncierge sends every item you return, so use the cursor to leave out what you already reported. The wheel monitor combines the filename and modification time so a rebuild gets a new key. Croncierge validates the whole batch before recording it. If a read fails, raise an exception so the next check uses the last good cursor. Clients see the exception’s type in `check.error`. Raise `croncierge.MonitorError` to show them its message, and keep secrets out of it. A check in Dagster can take 40 seconds. Pass a larger `timeout` when you create the monitor if yours needs longer. The producer’s checkpoint is independent of each receiving host’s [replay cursor](/subscriptions#reconnect).
+Use a stable string key for each upstream item. It becomes part of the event ID, so a client can recognize a repeat. Croncierge sends every item you return, so use the cursor to leave out what you already reported. The wheel monitor combines the filename and modification time so a rebuild gets a new key. Croncierge validates the whole batch before recording it. If a read fails, raise an exception so the next check uses the last good cursor. Clients see the exception’s type in `check.error`. Raise `croncierge.MonitorError` to show them its message, and keep secrets out of it. A check in Dagster can take 40 seconds. Pass a larger `timeout` when you create the monitor if yours needs longer. The producer’s checkpoint is independent of each receiving host’s [replay cursor](/subscriptions#reconnecting).
 
 Keep credentials out of saved configuration, checkpoints and payloads.
 
@@ -222,7 +222,7 @@ from croncierge import Croncierge, WebMonitors
 server = Croncierge("checks.db", plugins=[WebMonitors(module="./wheels.py")])
 ```
 
-Embedded workers start with a limited environment. Use `--monitor-env PRODUCT_PRICES` to pass an existing variable by name, as in the [price monitor](/monitors/prices#connect-a-price-source). In Python, import `os` and pass `dagster_env={"PRODUCT_PRICES": os.environ["PRODUCT_PRICES"]}` to `Croncierge`. For [external workers](/dagster#connect-data-sources), install the module and set the variables there too.
+Embedded workers start with a limited environment. Use `--monitor-env PRODUCT_PRICES` to pass an existing variable by name, as in the [price monitor](/monitors/prices#connect-a-price-source). In Python, import `os` and pass `dagster_env={"PRODUCT_PRICES": os.environ["PRODUCT_PRICES"]}` to `Croncierge`. For [external workers](/dagster#custom-monitors-and-credentials), install the module and set the variables there too.
 
 For tests that need an in-memory fixture, use `Croncierge("test.db", plugins=[WebMonitors([monitor])], scheduler="local")`. This runs polling code in the broker process without starting Dagster.
 

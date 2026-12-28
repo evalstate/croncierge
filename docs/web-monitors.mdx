@@ -78,7 +78,7 @@ The [ready-made monitors](/monitors/ready-made#choose-a-source) cover package re
 
 ## On the server
 
-[Dagster](/dagster) runs the checks. Croncierge starts an embedded Dagster with the first monitor and stops it with the last one, so there is nothing to install.
+[Dagster](/dagster) runs the checks. Croncierge starts an embedded Dagster with the first monitor and stops it with the last one, so there is nothing to install. Every check is a run in the [Dagster UI](/dagster#the-dagster-ui).
 
 Decision monitors and agent monitors call a model, so the operator sets a model provider’s API key when starting the server. See [Enable decision monitors](/monitors/decision#enable-decision-monitors) and [Enable agent monitors](/monitors/agent#enable-agent-monitors).
 

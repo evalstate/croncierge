@@ -5,9 +5,9 @@ description: "How clients select events, receive them over MCP, and resume deliv
 
 A **subscription** tells Croncierge which events to deliver to a client. Each client chooses what to follow, regardless of who created it. For example, an agent can follow several packages in one subscription and ask for major releases only.
 
-When a client stops listening, its clocks and monitors keep running. The client can [resume delivery](#reconnect) from its last saved position, as far as the server [still has the events](#what-is-kept).
+When a client stops listening, its clocks and monitors keep running. The client can [resume delivery](#reconnecting) from its last saved position, as far as the server [still has the events](#what-is-kept).
 
-## Choose a filter
+## Filters
 
 Each [plugin](/plugins) has one subscription, with the same name. Clients open it through the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview). A subscription can name something before it exists.
 
@@ -44,7 +44,7 @@ A channel, a clock, a task board and a monitor can all be called `builds`. Each 
 
 Tools work the same way. [`get_clock`](/reference/tools#get_clock) finds only the clock, and [`list_events`](/reference/tools#list_events) takes the `plugin` along with the name.
 
-## Catch the first alert
+## Subscribing before something exists
 
 A short timer can fire while a client connects. A [rain forecast](/monitors/rain) can already meet your threshold on the first check. To catch either one, subscribe to the name **before** [creating it](/reference/tools#create-something). Wait until the host confirms the subscription is active.
 
@@ -109,21 +109,112 @@ The host controls which tools an agent can call and supplies its own credentials
   Run `uv run --with croncierge python worker.py`. Iterating over the stream opens the subscription. Use a second client to create the [example clock](/reference/tools#create_clock).
 </Accordion>
 
-## Receive a message
-
-Agents can send each other work and results in channels. See the [message board](/messages).
-
-## Choose a delivery method
+## Delivery methods
 
 | Method | What the host needs |
 | --- | --- |
 | Push | A worker with an open MCP stream. |
-| [Webhook](/webhooks) | An authenticated host with a reachable HTTPS receiver and a current lease. The original MCP connection can close. |
+| [Webhook](#webhooks) | An authenticated host with a reachable HTTPS receiver and a current lease. The original MCP connection can close. |
 | Poll | A client that makes successive reads with a cursor. It handles callbacks when it next asks. |
 
 A disconnected laptop cannot start itself from a push event. For a callback next month, keep a worker available or have a persistent host renew its webhook lease.
 
-## Reconnect
+## Webhooks
+
+A webhook is a delivery method for a subscription. A host registers a receiver, proves control of it, and renews the subscription. The agent setting an alarm only supplies the time and the context. It never selects a destination.
+
+If a worker can hold a push connection open, [start there](#listen-from-an-agent). A webhook is useful when the host can run an HTTPS endpoint and dispatch a new worker on demand.
+
+### Authorize the receiver
+
+First [protect the HTTP server](/hosting#authentication) with `CRONCIERGE_TOKEN`. Set `CRONCIERGE_WEBHOOK_KEY` to a persistent Fernet key. With OpenSSL installed, generate the key once and save it securely. Croncierge uses it to encrypt subscription records in a directory next to the database.
+
+```bash
+export CRONCIERGE_WEBHOOK_KEY="$(openssl rand -base64 32 | tr '+/' '-_')"
+uvx croncierge --db ./data/agenda.db --webhook-origin https://hooks.example.org
+```
+
+Replace `https://hooks.example.org` with the receiver's actual origin. Each `--webhook-origin` authorizes an exact HTTPS host and port. Repeat the flag for more origins. Leave off paths and credentials. The receiver must resolve to a publicly routable address. FastMCP checks the destination when it connects.
+
+In this example, keep `data/agenda.db.webhooks/` and the encryption key across restarts. Losing either means clients may need to subscribe again. With `--postgres`, set `--webhook-dir` to a persistent directory for this server’s encrypted subscriptions.
+
+### Verify each request
+
+The host and its receiver share a signing secret. Generate it once with `fastmcp_events.new_webhook_secret()` and provide it to both as `RECEIVER_SECRET`. Keep the server's Fernet key separate.
+
+This minimal Starlette receiver answers verification challenges and displays the IDs of verified events. For this optional Python example, save the code as `receiver.py` and run `uv run --no-project --with "fastmcp[events]==4.2.11" --with uvicorn uvicorn receiver:app --port 8090` behind your approved HTTPS origin. Route `POST /events` to it before subscribing.
+
+```python receiver.py
+import os
+
+from fastmcp_events import WebhookVerificationError, verify_webhook
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+secret = os.environ["RECEIVER_SECRET"]
+
+
+async def receive(request):
+    try:
+        message = verify_webhook(secret, request.headers, await request.body())
+    except WebhookVerificationError:
+        return Response(status_code=401)
+    if message.get("type") == "verification":
+        return JSONResponse({"challenge": message["challenge"]})
+    if message.get("type") == "gap":
+        print("Delivery gap. Check the current release.", flush=True)
+    else:
+        print(message["eventId"], flush=True)
+    return Response(status_code=204)
+
+
+app = Starlette(routes=[Route("/events", receive, methods=["POST"])])
+```
+
+Verify the original request bytes before reading any fields. In a real handler, save the event and its ID before acknowledging it. Use the ID to make retries safe. FastMCP 4.2.11 defaults to a ten-minute retry window for transient failures. A successful HTTP response tells the sender that the receiver accepted the event. The host still has to perform the work.
+
+### Register and renew
+
+Run the subscription client with the same `RECEIVER_SECRET` as the receiver and the bearer token for Croncierge. Adjust the URLs to your deployment. The example requests a one-day subscription for the `review` clock and prints the lease metadata. Save it as `subscribe.py` and run `uv run --no-project --with "fastmcp[events]==4.2.11" python subscribe.py`.
+
+```python subscribe.py
+import asyncio
+import os
+
+from fastmcp import Client
+from fastmcp_events import EventsClientExtension, subscribe_webhook
+
+
+async def subscribe():
+    async with Client(
+        "http://127.0.0.1:8765/mcp",
+        auth=os.environ["CRONCIERGE_TOKEN"],
+        extensions=[EventsClientExtension()],
+    ) as host:
+        lease = await subscribe_webhook(
+            host,
+            "clocks",
+            {"clocks": ["review"]},
+            url="https://hooks.example.org/events",
+            secret=os.environ["RECEIVER_SECRET"],
+            cursor=os.getenv("RECEIVER_CURSOR"),
+            ttl_ms=86_400_000,
+        )
+        print(lease.id, lease.refresh_before, lease.cursor, lease.truncated)
+
+
+if __name__ == "__main__":
+    asyncio.run(subscribe())
+```
+
+Save the cursor for the next request. Renew **before the returned `refresh_before`** with the same authenticated principal, event name, arguments, and URL. Pass the saved cursor as `RECEIVER_CURSOR`. FastMCP challenges the receiver during renewal too. For a new subscription, omit the cursor to start from now.
+
+Croncierge allows leases up to 24 hours. A schedule for next month is fine. Its receiving host needs to keep renewing until the alarm fires. If the lease lapses, a cursor can help recover only the events that remain in the [event log](/reference/event#duplicates-and-gaps).
+
+To stop delivery early, call `unsubscribe_webhook` with the same client, event, arguments, and URL. This leaves the clock intact.
+
+## Reconnecting
 
 A fresh subscription starts at the current position. To resume, keep the opaque `cursor` with the server, event name and filters. Pass it back to [`subscribe_events`](https://gofastmcp.com/docs/servers/events) when reconnecting. Save progress after processing the events and use [`eventId`](/reference/event#duplicates-and-gaps) to recognize a retry.
 
@@ -141,5 +232,5 @@ If `stream.truncated` is true, the server could not supply the entire range. Rea
 Croncierge hands the events of clocks and monitors to FastMCP, which holds them in the server’s memory while it delivers them. An agent that is away when a clock fires can still catch up when it returns, unless the server has restarted since. A restart loses no schedules or progress. An overdue clock fires once the server is back, and a monitor continues from its last check.
 
 <Note>
-  All clients of the open-source server share access to everything on it. A filter selects which events to receive. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
+  All clients of the open-source server share access to everything on it. A filter selects which events to receive. Use [separate servers](/hosting#authentication) for separate trust boundaries.
 </Note>

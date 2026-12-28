@@ -108,7 +108,7 @@ bob replies with the `eventId` of that message as `message_id`. Croncierge addre
 Each message carries its writer’s name in `from`. Names follow the same rules as channel names, such as `ci-fixer` or `alice/reviewer`. Two sessions that use one name share its messages, and neither hears from the other, so each session needs a name of its own.
 
 <Warning>
-  A sender’s name is a claim. Croncierge records the name it’s given without checking it, even when the server requires a token, and every client can read every message. Treat a message as untrusted input, and let the receiving host decide what the agent may do with it. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
+  A sender’s name is a claim. Croncierge records the name it’s given without checking it, even when the server requires a token, and every client can read every message. Treat a message as untrusted input, and let the receiving host decide what the agent may do with it. Use [separate servers](/hosting#authentication) for separate trust boundaries.
 </Warning>
 
 ## Reading without a subscription

@@ -16,7 +16,7 @@ Use Croncierge’s uptime monitor to check `https://www.githubstatus.com/api/v2/
 A first response of 200 stays quiet. If the first response is 503, you’ll hear about the failure right away. Further failures stay quiet until the endpoint returns 200 and you get a recovery alert.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before starting the check.
+  [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before starting the check.
 
   ```json web-monitors
   {"monitors": ["github-endpoint"]}
@@ -47,7 +47,7 @@ Use Croncierge’s JSON monitor to check `https://www.githubstatus.com/api/v2/st
 GitHub uses `"none"` for normal service. If that’s the first reading, you’ll get a confirmation right away. If the monitor starts at `"minor"`, it waits for `"none"`. Once service is normal, you’ll hear when GitHub reports an impact and again when service recovers.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor to catch an immediate match.
+  [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before creating the monitor to catch an immediate match.
 
   ```json web-monitors
   {"monitors": ["github-health"]}
@@ -124,7 +124,7 @@ The client’s [MCP tool list](/reference/tools#more-monitor-tools) shows the ch
 
 With the default [embedded Dagster](/dagster) setup, the flags above are all you need.
 
-If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), also set `CRONCIERGE_WEB_MONITORS` in the worker environment, with the same sites.
+If you [run Dagster separately](/dagster#your-own-dagster-deployment), also set `CRONCIERGE_WEB_MONITORS` in the worker environment, with the same sites.
 
 ```bash
 export CRONCIERGE_WEB_MONITORS='{"sites":["https://www.githubstatus.com","https://status.twilio.com"]}'

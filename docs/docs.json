@@ -46,7 +46,6 @@
         "pages": [
           "hosting",
           "subscriptions",
-          "webhooks",
           "activity",
           "dagster"
         ]
@@ -113,6 +112,10 @@
     {
       "source": "/amenities",
       "destination": "/plugins"
+    },
+    {
+      "source": "/webhooks",
+      "destination": "/subscriptions#webhooks"
     }
   ]
 }

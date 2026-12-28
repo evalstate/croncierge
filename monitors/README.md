@@ -25,7 +25,7 @@ The first check skips existing versions. On later checks, Croncierge sends each 
 
 **Service incidents** · `atlassian`, `claude`, `cloudflare`, `discord`, `docker`, `figma`, `github`, `hashicorp`, `netlify`, `npm`, `openai`, `python`, `reddit`, `render`, `supabase`, `vercel`
 
-A rain monitor can alert on the first check if the forecast already qualifies. To [catch the first alert](../docs/subscriptions.mdx#catch-the-first-alert), subscribe to the monitor name before you create it.
+A rain monitor can alert on the first check if the forecast already qualifies. To [catch the first alert](../docs/subscriptions.mdx#subscribing-before-something-exists), subscribe to the monitor name before you create it.
 
 Releases, service incidents, earthquakes, US weather, articles, and web checks work on a default server. Your agent’s [MCP tool list](../docs/reference/tools.mdx#discover-tools) shows the other sources your operator has enabled.
 

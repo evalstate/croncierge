@@ -21,7 +21,7 @@ Croncierge reads the page you specify. It asks a decision model about the text o
 If the model finds an active incident on the first check, you’ll get an alert with the page link. Otherwise, the monitor waits for a “yes.” You’ll hear again when the incident clears. An uncertain answer leaves the last definite answer in place.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor.
+  [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before creating the monitor.
 
   ```json web-monitors
   {"monitors": ["npm-publishing"]}
@@ -92,7 +92,7 @@ With a `prompt` monitor, a model chooses which approved pages to read and can re
 You’ll get the first “yes” and a link to the cited page, even if the incident was already active. The model must quote a page it read during that check. Croncierge verifies that the quote appears in the text. Check the source before acting because the model can still misinterpret it.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor.
+  [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before creating the monitor.
 
   ```json web-monitors
   {"monitors": ["npm-provenance"]}
@@ -136,7 +136,7 @@ Run this example from the root of a current [Croncierge checkout](https://github
 
 The tests use [an offline decision adapter](https://github.com/jlowin/croncierge/blob/main/tests/test_site_checks.py) and [a local model fixture](https://github.com/jlowin/croncierge/blob/main/tests/test_prompts.py). They don’t verify live inference providers.
 
-The example exports `monitor_types` from a trusted Python file. When a client creates a monitor, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--monitor-env`. For [external workers](/dagster#connect-data-sources), install the module and configure the key there too.
+The example exports `monitor_types` from a trusted Python file. When a client creates a monitor, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--monitor-env`. For [external workers](/dagster#custom-monitors-and-credentials), install the module and configure the key there too.
 
 External inference requires `allow_external=True` and can send the question and extracted page text to the provider. Only enable it if you can share those inputs and pay for checks started by any client of this server.
 

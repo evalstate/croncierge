@@ -14,7 +14,7 @@ Croncierge checks every five minutes by default. If the first price is 49 USD, y
 A price can change and return to its original value between checks. Croncierge can only report prices the source supplies in the requested currency.
 
 <Accordion title="MCP request and subscription for the local test">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the price alert.
+  [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before creating the price alert.
 
   ```json web-monitors
   {"monitors": ["item-price"]}
@@ -47,7 +47,7 @@ Set `PRODUCT_PRICES` to the absolute path of the file. For a local test, save th
 {"item-1": {"price": 50, "currency": "USD"}}
 ```
 
-Save this as `price_server.py` in the directory where you [start the server](/hosting#start-a-server).
+Save this as `price_server.py` in the directory where you [start the server](/hosting#start).
 
 ```python price_server.py
 import asyncio
@@ -78,4 +78,4 @@ uvx croncierge --db prices.db \
 
 Subscribe to `item-price`, then create the example monitor. The starting price of `50` produces no alert. After the [first successful check](/monitors/ready-made#check-a-monitor), change the file’s price to `49`. The next check sends `price.below`.
 
-A missing product or currency mismatch fails the check and preserves the previous price comparison. If you [run Dagster separately](/dagster#connect-data-sources), give workers access to the file and set `PRODUCT_PRICES` there instead of using `--monitor-env`.
+A missing product or currency mismatch fails the check and preserves the previous price comparison. If you [run Dagster separately](/dagster#custom-monitors-and-credentials), give workers access to the file and set `PRODUCT_PRICES` there instead of using `--monitor-env`.
