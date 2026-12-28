@@ -23,17 +23,26 @@ def bind(ai: Any, role: str, model: str) -> tuple[Any, Any]:
     """Return a client for exactly this model, and its adapter. Makes no requests.
     The operator's allowed_models and allow_external still apply."""
     sdk = import_module("dagster_ai")
-    if not isinstance(ai, sdk.AI) or ai.fallbacks:
-        raise ValueError("Bind a Dagster AI client without fallbacks.")
-    client = type(ai)(**(ai.model_dump() | {role: model}))
+    if not isinstance(ai, sdk.AI):
+        raise TypeError("Pass a Dagster AI client, dagster_ai.AI(...).")
+    roles = {role: model} | ({"llm": None} if role == "generator" else {})
+    client = type(ai)(**(ai.model_dump() | roles))
     work = ("generate", "prompt") if role == "generator" else ("decide", "decide")
     try:
         adapter = client.route(model, *work)
     except sdk.ConfigurationError as error:
         raise ValueError(f"Cannot use this model. {error}") from None
-    if adapter.external and client.allow_external is not True:
-        raise ValueError("External inference requires explicit allow_external=True.")
     return client, adapter
+
+
+def explain(error: Exception, model: str) -> str:
+    """Say what went wrong with a model, in Dagster AI's own words."""
+    errors = import_module("dagster_ai.types")
+    if not isinstance(error, errors.ContextError):
+        # Anything else can contain request details, such as an API key.
+        return f"The model or a tool failed ({type(error).__name__})."
+    key = isinstance(error, errors.ConfigurationError) and missing_key(model)
+    return f"Dagster AI: {error}." + (f" {key}" if key else "")
 
 
 def missing_key(model: str) -> str | None:
@@ -50,14 +59,13 @@ def missing_key(model: str) -> str | None:
     return None
 
 
-def with_default(
-    config: type[Config], model: str | None, doc: str = ""
-) -> type[Config]:
-    """Show the operator's default model, or leave model required without one."""
+def with_defaults(config: type[Config], doc: str = "", **values: Any) -> type[Config]:
+    """Show the operator's defaults. A field without one stays as it is."""
     fields: dict[str, Any] = {}
-    if model:
-        info = config.model_fields["model"]
-        fields["model"] = (Annotated[str, info], model)
+    for name, value in values.items():
+        if value is not None:
+            info = config.model_fields[name]
+            fields[name] = (Annotated[info.annotation, info], value)  # ty: ignore[invalid-type-form]
     return create_model(
         config.__name__,
         __base__=config,

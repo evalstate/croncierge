@@ -86,7 +86,7 @@ def local(monkeypatch):
 
     monkeypatch.setattr(models, "infer_model", fake)
 
-    def bind(*, max_turns=20, min_every="15m", **settings):
+    def bind(*, max_turns=None, min_every=None, **settings):
         ai = Local(**{"generator": "local", "allow_external": True} | settings)
         return agent_monitor_type(ai, max_turns=max_turns, min_every=min_every)
 
@@ -319,9 +319,9 @@ def test_operator_can_set_a_default_and_limit_models(local):
             {},
             "reported a problem: Search is down",
         ),
-        (2.0, {"timeout": 0.05}, {}, "ran out of time"),
-        ("radar", {}, {"max_turns": 1}, "used all its turns"),
-        (RuntimeError("sk-secret"), {}, {}, "The model or a tool failed"),
+        (2.0, {"timeout": 0.05}, {}, "Dagster AI: temporary prompt failure"),
+        ("radar", {}, {"max_turns": 1}, "Dagster AI: prompt turn or tool limit"),
+        (RuntimeError("sk-secret"), {}, {}, "Dagster AI: prompt model or tool failed"),
     ],
 )
 async def test_agent_failures_are_explained_without_provider_details(
@@ -337,7 +337,7 @@ async def test_agent_failures_are_explained_without_provider_details(
 
 async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
     bind, _, replies = local
-    kind = bind()
+    kind = bind(min_every="15m")
     path = tmp_path / "agents.db"
     server = build_server(path, types=[kind], scheduler="local")
     replies.append(report("Storm watch"))
@@ -377,23 +377,37 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
 
 def test_operator_policy(local):
     bind, _, _ = local
-    for bad in (
+    with pytest.raises(ValueError):
+        bind(min_every="5s")
+    # Everything else is up to Dagster AI and whoever sets it up.
+    for allowed in (
         {"allow_external": None},
-        {"fallbacks": {"local": "remote"}},
-        {"timeout": 901},
-        {"max_turns": 0},
-        {"min_every": "5s"},
+        {"fallbacks": {"decide": "remote"}},
+        {"timeout": 3600},
     ):
-        with pytest.raises(ValueError):
-            bind(**bad)
-    with pytest.raises(ValueError, match="at most 2 turns"):
-        bind(max_turns=2).build(agent(task=TASK))
+        assert bind(**allowed).build(agent(task=TASK, every="1m", max_turns=500))
     # Without a client, any provider the server has a key for works.
     kind = agent_monitor_type()
     source = kind.build(agent(task=TASK, model="openai:gpt-4o"))
     assert isinstance(source, Monitor) and source.timeout > 40
     with pytest.raises(ValueError, match="provider:model"):
         kind.build(agent(task=TASK, model="gpt"))
+
+
+async def test_turns_default_to_the_operators_then_dagster_ai(local):
+    bind, turns, replies = local
+    for operator, config, used in (
+        (None, {}, 8),
+        (3, {}, 3),
+        (3, {"max_turns": 12}, 12),
+    ):
+        kind = bind(max_turns=operator)
+        feed = kind.build(kind.config_model(task=TASK, **config))
+        turns.clear()
+        replies.extend(["radar"] * used)
+        with pytest.raises(MonitorError, match="turn or tool limit"):
+            await feed.read(None)
+        assert len(turns) == used
 
 
 async def test_agent_guide_example(tmp_path, local):
