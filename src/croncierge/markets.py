@@ -20,11 +20,14 @@ from pydantic import (
     model_validator,
 )
 
+from . import _env
 from ._http import PublicMonitor, client, snapshot
 from .catalog import Interval, interval_seconds
 from .definitions import MonitorType
-from .monitors import Batch
+from .monitors import Batch, MonitorError
 
+# The names that Alpaca uses for its own tools.
+ALPACA = ("APCA_API_KEY_ID", "APCA_API_SECRET_KEY")
 _US = ZoneInfo("America/New_York")
 Amount = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
@@ -140,6 +143,8 @@ class _Market(PublicMonitor):
         try:
             async with asyncio.timeout(20):
                 sample = await self.reader(key)
+        except MonitorError:
+            raise
         except Exception:  # noqa: BLE001 - reader failures may contain credentials
             raise ValueError("Price reader failed.") from None
 
@@ -222,8 +227,9 @@ class _Market(PublicMonitor):
         return Batch(pos.model_dump_json(), {identity: alert})
 
 
-def stock_monitor_type(reader: StockReader) -> MonitorType[StockConfig]:
-    """Install with an operator's US trade source, e.g. alpaca_iex(...)."""
+def stock_monitor_type(reader: StockReader | None = None) -> MonitorType[StockConfig]:
+    """Watch US stocks through Alpaca, with the keys in the environment, or through
+    another source of trades."""
 
     def build(config: StockConfig) -> _Market:
         kind = (
@@ -237,11 +243,17 @@ def stock_monitor_type(reader: StockReader) -> MonitorType[StockConfig]:
             "stock",
             every=interval_seconds(config.every),
             config=config,
-            reader=reader,
+            reader=reader or _alpaca,
             events={f"stock.{kind}": StockAlert},
         )
 
-    return MonitorType("stock", StockConfig, build, cadence_field="every")
+    env = () if reader else ALPACA
+    return MonitorType("stock", StockConfig, build, cadence_field="every", env=env)
+
+
+async def _alpaca(symbol: str) -> StockQuote:
+    key_id, secret_key = map(_env.read, ALPACA)
+    return await alpaca_iex(key_id=key_id, secret_key=secret_key)(symbol)
 
 
 def price_monitor_type(reader: PriceReader) -> MonitorType[PriceConfig]:

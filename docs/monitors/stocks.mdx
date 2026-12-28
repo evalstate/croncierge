@@ -3,7 +3,15 @@ title: "Stock alerts"
 description: "Price alerts for US stocks."
 ---
 
-The stock monitor reports when a US stock passes a price, or moves by a percentage since the market opened. It needs a [source of market data](#connect-a-market-data-source) on the server. With one in place, an agent can set up an alert from a prompt like this one.
+The stock monitor reports when a US stock passes a price, or moves by a percentage since the market opened. The prices come from [Alpaca](https://alpaca.markets), so the server needs the keys of an Alpaca account.
+
+```bash
+export APCA_API_KEY_ID=...
+export APCA_API_SECRET_KEY=...
+uvx croncierge --enable stock
+```
+
+An agent can then set up an alert from a prompt like this one.
 
 <Prompt description="Follow Microsoft shares">
 Use Croncierge’s stock monitor to tell me when MSFT is up at least 2% from today’s open. Include the opening price, the latest price and the time of the trade.
@@ -34,30 +42,10 @@ An agent should [subscribe](/subscriptions#subscribing-before-something-exists) 
 
 The `stock.percent` event has the `symbol`, `price`, `timestamp`, `threshold`, `open_price` and `move_percent`. Price alerts are `stock.above` and `stock.below`.
 
-## Connect a market data source
+## Market data
 
-Croncierge has a reader for [Alpaca](https://alpaca.markets) that uses trades from the IEX exchange, so its prices can differ a little from a quote for the whole US market. This file connects it.
+Alpaca’s prices are for trades on the IEX exchange, so they can differ a little from a quote for the whole US market. Everyone who can use the server can start checks that use this Alpaca account. With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), the workers need the keys too.
 
-```python stock_server.py
-import os
-
-from croncierge.markets import alpaca_iex, stock_monitor_type
-
-reader = alpaca_iex(
-    key_id=os.environ["APCA_API_KEY_ID"],
-    secret_key=os.environ["APCA_API_SECRET_KEY"],
-)
-monitor_types = [stock_monitor_type(reader)]
-```
-
-With both keys set in the environment, this starts a server that uses it.
-
-```bash
-uvx croncierge --db stocks.db --monitor-module ./stock_server.py
-```
-
-Everyone who can use the server can start checks that use this Alpaca account. With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), the file and the keys belong on its workers.
-
-For a different source, `stock_monitor_type` accepts any async function that takes a ticker and returns a `StockQuote`.
+For a different source, a [monitor module](/monitors/code#monitor-modules) can export `stock_monitor_type(reader)` from `croncierge.markets`. The reader is any async function that takes a ticker and returns a `StockQuote`.
 
 Croncierge ignores trades that are more than 15 minutes old and trades from another day. Percentage alerts also need an opening price from the same day. Outside market hours, a check can therefore succeed without having anything to compare.

@@ -20,7 +20,7 @@ These are the [web monitors](../docs/web-monitors.mdx) that come with Croncierge
 
 **Service incidents** · `atlassian`, `claude`, `cloudflare`, `discord`, `docker`, `figma`, `github`, `hashicorp`, `netlify`, `npm`, `openai`, `python`, `reddit`, `render`, `supabase`, `vercel`
 
-The last three need an account or a data source that’s connected to the server. `uvx croncierge --enable pypi` turns one of the others on, and `uvx croncierge --help` lists the names.
+Stock alerts and X posts need an account, and product prices need a data source that’s connected to the server. `uvx croncierge --enable pypi` turns one of the others on, and `uvx croncierge --help` lists the names.
 
 Two more kinds of web monitor use an AI model. A [decision monitor](../docs/monitors/decision.mdx) answers a yes-or-no question about one page, and an [agent monitor](../docs/monitors/agent.mdx) searches the web.
 

@@ -78,6 +78,8 @@ A server starts without any of these, and `--enable` adds the ones that agents s
 uvx croncierge --enable pypi --enable articles
 ```
 
+`uvx croncierge plugins` lists them in a terminal, with any environment variables that they need. If one is missing, the server doesn’t start, and it says which one.
+
 | Monitor | Name | What it needs |
 | --- | --- | --- |
 | [PyPI releases](/monitors/pypi) | `pypi` | The name of a Python package |
@@ -88,9 +90,9 @@ uvx croncierge --enable pypi --enable articles
 | [Weather](/monitors/rain) | `weather` | A place in the US and a chance of rain |
 | [New articles](/monitors/articles) | `articles` | The address of an RSS feed, Atom feed or sitemap |
 | [Web checks](/monitors/web) | `uptime`, `json`, `statuspage` | A site, and the HTTP status or JSON field to watch |
-| [Stock alerts](/monitors/stocks) | Added in Python | A ticker and a price, on a server with US market data |
+| [Stock alerts](/monitors/stocks) | `stock` | A ticker and a price, on a server with keys for Alpaca |
 | [Product prices](/monitors/prices) | Added in Python | A product ID and a price, on a server with a catalog |
-| [X posts](/monitors/x) | Added in Python | A public username, on a server with X API access |
+| [X posts](/monitors/x) | `x` | A public username, on a server with a token for the X API |
 
 <Accordion title="Supported status pages">
   <Services />
@@ -159,6 +161,8 @@ After a restart, the server has a tool called `create_wheels_monitor`. The docst
 This creates a monitor named `builds` that checks every 30 seconds, and agents subscribe to it by that name.
 
 `cadence_field` names the setting that holds the interval. When an agent changes only that setting with [`update_code_monitor`](/reference/tools#changing-a-monitor), the monitor keeps its cursor. Croncierge calls the function that builds the monitor whenever it needs the event descriptions, so that function should be quick, and network requests belong in `poll`.
+
+A type that needs an API key reads it from the environment, and `env` names the variable, as in `MonitorType("wheels", Settings, build_wheels, env="WHEELS_TOKEN")`. The server then checks for it when it starts. `env` also takes a tuple of names.
 
 A monitor becomes `unavailable` if a new version of the code doesn’t accept its saved settings. Its cursor is kept, and `update_code_monitor` can correct the settings.
 

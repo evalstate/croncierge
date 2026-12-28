@@ -126,7 +126,7 @@ def offline_providers(tmp_path, monkeypatch):
     [
         (
             "stocks",
-            "stock_server.py",
+            None,
             "stock.percent",
             {
                 "symbol": "MSFT",
@@ -164,10 +164,15 @@ async def test_connected_guide_through_mcp(
     [tool] = [name for name in examples if name.startswith("create_")]
     request = examples[tool]
     filters = examples["code-monitors"]
-    script = tmp_path / filename
-    script.write_text(dict(blocks(DOCS / page, "python"))[filename], encoding="utf-8")
+    if filename:
+        script = tmp_path / filename
+        source = dict(blocks(DOCS / page, "python"))[filename]
+        script.write_text(source, encoding="utf-8")
+        options = {"module": script}
+    else:
+        options = {"types": [tool.split("_")[1]]}
     monkeypatch.chdir(tmp_path)
-    server = build_server(tmp_path / "guide.db", module=script, scheduler="local")
+    server = build_server(tmp_path / "guide.db", scheduler="local", **options)
 
     normal_producer = Broker.producer
 

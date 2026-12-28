@@ -23,9 +23,11 @@ from .decision_monitors import (
 )
 from .definitions import CODE_MONITORS, PUBLIC_TYPES, EventCount, MonitorType, Producer
 from .events import Event, Names
+from .markets import stock_monitor_type
 from .models import Topic
 from .site_checks import site_check_types
 from .weather import rain
+from .x_posts import x_monitor_type
 
 Watching = TypeVar("Watching", bound=Producer)
 # Set on external Dagster workers, which don't have the server's settings.
@@ -274,7 +276,7 @@ class CodeMonitors(MonitorPlugin):
                     f"{', '.join(CODE_MONITORS)}."
                 )
         super().__init__(_watching(chosen, bool(own)))
-        included = {each.name: each for each in (*site_check_types(sites), rain)}
+        included = {each.name: each for each in _included(sites)}
         saved = {CODE_MONITORS[name] for name in chosen}
         kinds = [each for name, each in included.items() if name in saved] + own
         names = [each.name for each in kinds]
@@ -350,10 +352,14 @@ def _of_kinds(
     return False if kinds and event.payload.get("kind") not in kinds else None
 
 
+def _included(sites: Iterable[str] | None) -> tuple[MonitorType[Any], ...]:
+    return (*site_check_types(sites), rain, stock_monitor_type(), x_monitor_type())
+
+
 def worker_types() -> tuple[MonitorType[Any], ...]:
     """Every included type on a team's own Dagster workers, with the limits set there."""
     limits = {"sites": None} | json.loads(os.getenv(LIMITS) or "{}")
-    checks = site_check_types(limits["sites"])
+    checks = _included(limits["sites"])
     if not installed():
         return checks
     return (

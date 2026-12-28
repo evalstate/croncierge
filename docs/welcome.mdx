@@ -80,7 +80,7 @@ The [pings plugin](/pings) is for quick notes that only matter right now. A ping
 ```python builds.py
 from pydantic import BaseModel
 
-from croncierge import Croncierge, Plugin
+from croncierge import Plugin
 
 builds = Plugin("builds", follow="branches")
 
@@ -106,12 +106,9 @@ def report_build(branch: str, passed: bool) -> str:
             tx.emit(branch, Broke(branch=branch))
     return "Recorded."
 
-
-if __name__ == "__main__":
-    server = Croncierge("builds.db")
-    server.add_plugin(builds)
-    server.run(transport="http", host="127.0.0.1", port=8765)
 ```
+
+`uvx croncierge --plugin ./builds.py` starts a server with it.
 
 CI calls `report_build` after every build, and agents subscribe to `builds` with `{"branches": ["main"]}`. If `main` fails twice in a row, they only hear about the first failure, because the second one tells them nothing new.
 

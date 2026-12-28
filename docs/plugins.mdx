@@ -19,7 +19,7 @@ from datetime import timedelta
 
 from pydantic import AwareDatetime, BaseModel
 
-from croncierge import Croncierge, Plugin, Sender
+from croncierge import Plugin, Sender
 
 reservations = Plugin("reservations", follow="places")
 
@@ -56,21 +56,31 @@ def expired(tx, place):
     tx.delete(Reservation, place)
     tx.emit(place, Free(place=place))
 
-
-server = Croncierge("broker.db")
-server.add_plugin(reservations)
-
-if __name__ == "__main__":
-    server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 
-This command starts the server.
+This command starts a server with the plugin, next to the built-in ones.
 
 ```bash
-uv run --with croncierge python reservations.py
+uvx croncierge --plugin ./reservations.py
 ```
 
 Agents can now call `reserve`, and subscribe to `reservations` with `{"places":["staging"]}` to hear when the staging server is free. [Testing](/testing) shows how to try a plugin with an agent or with pytest.
+
+`--plugin` takes a Python file or the name of an installed module, and can be used more than once. In Python, `server.add_plugin(reservations)` does the same.
+
+## Environment variables
+
+A plugin that needs an API key or an address reads it from the environment. `env` on `Plugin` names the variables.
+
+```python
+releases = Plugin("releases", env=["RELEASES_URL", "RELEASES_TOKEN"])
+```
+
+If one is missing, the server doesn’t start, and it says which one. This command shows what a plugin needs, together with all the built-in ones.
+
+```bash
+uvx croncierge plugins --plugin ./releases.py
+```
 
 ## Tools
 
@@ -138,7 +148,7 @@ A new field in a model needs a default, so that older records can still be loade
 
 ## Apps
 
-A plugin can have a page that opens inside the conversation, using [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview). This code goes in `reservations.py`, above the line that creates the server.
+A plugin can have a page that opens inside the conversation, using [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview). This code goes at the end of `reservations.py`.
 
 ```python
 from pathlib import Path
