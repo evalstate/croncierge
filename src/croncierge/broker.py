@@ -82,6 +82,7 @@ class Broker:
         self.custom: dict[str, MonitorType[Any]] = {}
         self.installed: dict[str, Producer] = {}
         self.plugins: dict[str, Plugin] = {}
+        self._saved_types = store.plugin_types()
         self.loop: asyncio.AbstractEventLoop | None = None
         self.log = BrokerLog(store, self._catch_up)
         self.webhooks = webhooks
@@ -178,6 +179,8 @@ class Broker:
     def plugin_name(self, feed: Definition) -> str:
         """The plugin a feed belongs to, even if this server doesn't offer it."""
         if feed.type in (*self.plugins, "tasks"):
+            return feed.type
+        if feed.type in self._saved_types and feed.type not in self.models:
             return feed.type
         return plugin_of(feed.type)
 
