@@ -32,7 +32,7 @@ if __name__ == "__main__":
 
 ## Work with them in Python
 
-`server.add_channel`, `server.add_clock` and `server.add_monitor` attach a single instance and return it. Once attached, it uses the server’s storage for publishing messages and reading history. The following calls work in an async context before the server starts accepting MCP connections.
+`server.add_channel`, `server.add_clock` and `server.add_monitor` attach a single instance and return it. Once attached, it uses the server’s storage for publishing messages and reading them back. The following calls work in an async context before the server starts accepting MCP connections.
 
 ```python
 await engineering.publish("The rollout has completed.", context={"region": "eu"}, from_="deployer")
@@ -217,13 +217,13 @@ from croncierge import Croncierge, WebMonitors
 server = Croncierge("checks.db", amenities=[WebMonitors(module="./wheels.py")])
 ```
 
-Embedded workers start with a limited environment. Use `--monitor-env PRODUCT_PRICES` to pass an existing variable by name, as in the [price monitor](/catalog/prices#connect-a-price-source). In Python, import `os` and pass `dagster_env={"PRODUCT_PRICES": os.environ["PRODUCT_PRICES"]}` to `Croncierge`. For [external workers](/dagster#connect-data-sources), install the module and set the variables there too.
+Embedded workers start with a limited environment. Use `--monitor-env PRODUCT_PRICES` to pass an existing variable by name, as in the [price monitor](/monitors/prices#connect-a-price-source). In Python, import `os` and pass `dagster_env={"PRODUCT_PRICES": os.environ["PRODUCT_PRICES"]}` to `Croncierge`. For [external workers](/dagster#connect-data-sources), install the module and set the variables there too.
 
 For tests that need an in-memory fixture, use `Croncierge("test.db", amenities=[WebMonitors([monitor])], scheduler="local")`. This runs polling code in the broker process without starting Dagster.
 
 ## Run a single check
 
-An external scheduler can call `await monitor.read(cursor)` to get one validated batch. To check a [built-in source](/catalog), pass its ID to `croncierge.public_monitor`. For example, `croncierge.public_monitor("pypi/fastmcp", every="10m")` constructs a [PyPI producer](/catalog/pypi) with a ten-minute interval when attached to a server. Calling `read` directly performs a single check. The server method `await server.get_monitor("releases")` looks up an existing monitor by name.
+An external scheduler can call `await monitor.read(cursor)` to get one validated batch. To check a [built-in source](/monitors/ready-made), pass its ID to `croncierge.public_monitor`. For example, `croncierge.public_monitor("pypi/fastmcp", every="10m")` constructs a [PyPI producer](/monitors/pypi) with a ten-minute interval when attached to a server. Calling `read` directly performs a single check. The server method `await server.get_monitor("releases")` looks up an existing monitor by name.
 
 Leave the producer off the running server so there is only one checker. The external worker owns its checkpoint. It can [post selected fields as a message](/messages#post-from-a-service) in a channel over MCP and save the next cursor once the post succeeds. Each call to `post` creates a new event ID, so include a stable upstream key in the context if the worker might retry.
 

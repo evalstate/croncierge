@@ -46,7 +46,7 @@ Tools work the same way. [`get_clock`](/reference/tools#get_clock) finds only th
 
 ## Catch the first alert
 
-A short timer can fire while a client connects. A [rain forecast](/catalog/rain) can already meet your threshold on the first check. To catch either one, subscribe to the name **before** [creating it](/reference/tools#create-something). Wait until the host confirms the subscription is active.
+A short timer can fire while a client connects. A [rain forecast](/monitors/rain) can already meet your threshold on the first check. To catch either one, subscribe to the name **before** [creating it](/reference/tools#create-something). Wait until the host confirms the subscription is active.
 
 If your host needs it to exist first, create it, wait for the subscription to open, then read [`list_events`](/reference/tools#list_events) while you keep listening. For example, use `{"amenity":"web-monitors","name":"seattle-rain"}` to pick up any forecast recorded before you connected.
 
@@ -74,7 +74,7 @@ Redirect standard output to capture one JSON event per line. The readiness messa
 
 ## Listen from an agent
 
-An agent host opens the subscription through MCP Events. The quickstart shows how to [test push delivery with fast-agent](/quickstart#try-it-in-a-terminal) or [connect Claude Code](/quickstart#connect-your-own-agent). Hosts that only support MCP tools can still create clocks and monitors and read history.
+An agent host opens the subscription through MCP Events. The quickstart shows how to [test push delivery with fast-agent](/quickstart#try-it-in-a-terminal) or [connect Claude Code](/quickstart#connect-your-own-agent). Hosts that only support MCP tools can still create clocks and monitors and read [recent events](#what-is-kept).
 
 The host controls which tools an agent can call and supplies its own credentials. Event content comes from external sources and other clients, so the host should treat it as untrusted input.
 

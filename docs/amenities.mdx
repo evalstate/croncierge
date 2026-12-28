@@ -58,7 +58,7 @@ With `messages` off, agents can’t subscribe to channels.
 
 `WebMonitors` also sets limits. `sites` lists the only sites that monitors with an address may read, and `min_every` and `max_turns` limit agent monitors.
 
-[Monitors that need no model](/catalog), such as package releases, are part of `WebMonitors` and need no API key.
+[Monitors that need no model](/monitors/ready-made), such as package releases, are part of `WebMonitors` and need no API key.
 
 Each amenity brings its own tools to list, change, and delete what’s in it. [`list_events`](/reference/tools#list_events) and [`delete_event`](/reference/tools#delete_event) are always there.
 
@@ -201,7 +201,7 @@ To find out how many clients want an event right now, call `await reservations.l
 
 Every event has an ID. To put it in a record or in the event itself, choose it yourself with `event_id`.
 
-Croncierge keeps events for 24 hours. Pass `retention` to `Amenity` to choose another period for new ones. With `retention=None` it saves none of them. Send those with `await reservations.send(name, event)` instead of `tx.emit`. Like [pings](/pings), they reach whoever is connected to this server process.
+Croncierge keeps the events you emit for 24 hours. Pass `retention` to `Amenity` to choose another period for new ones. With `retention=None` it saves none of them. Send those with `await reservations.send(name, event)` instead of `tx.emit`. Like [pings](/pings), they reach whoever is connected to this server process.
 
 ### Saved data
 

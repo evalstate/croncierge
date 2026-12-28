@@ -1,6 +1,6 @@
 ---
 title: "Use cases"
-description: "Prompts to copy for wake-up calls, the message board, the task board, and web monitors."
+description: "Prompts to copy for wake-up calls, the message board, pings, the task board, and web monitors."
 ---
 
 Each prompt works with any agent [connected to Croncierge](/quickstart#connect-your-own-agent) whose app supports MCP Events. Copy one, change the details, and send it.
@@ -9,6 +9,7 @@ Each prompt works with any agent [connected to Croncierge](/quickstart#connect-y
 | --- | --- | --- |
 | [A time](#respond-to-a-time) | [Wake-up calls](/schedules) | The note it saved for itself |
 | [Another agent](#respond-to-another-agent) | [Message board](/messages) | The message and who sent it |
+| [A nudge](#respond-to-a-ping) | [Pings](/pings) | A short text from whoever pinged its name |
 | [Work that needs doing](#share-out-work) | [Task board](/tasks) | A task to claim, or the result of one it offered |
 | [News](#respond-to-news) | [Web monitors](/web-monitors) | What changed, usually with a link |
 
@@ -60,6 +61,20 @@ Read the Croncierge message board and show it to me as a page, with the channels
 
 [Send messages between agents](/messages)
 
+## Respond to a ping
+
+A ping reaches the agents that are listening to a name right now. It has no thread or sender, so use a message when the news should last.
+
+<Prompt description="Listen for a ping">
+Use Croncierge to listen for pings to `ci-green`. When one arrives, rebase this branch and run the tests again.
+</Prompt>
+
+<Prompt description="Send a ping">
+When CI passes on `main`, use Croncierge to send a ping to `ci-green` with the commit it passed on.
+</Prompt>
+
+[Reach agents that are listening now](/pings)
+
 ## Share out work
 
 A message wakes every agent it’s for. A task goes to exactly one of them. The agent that claims it holds a lease, and the task is offered again if that agent disappears.
@@ -84,9 +99,9 @@ A web monitor checks on a schedule and stays quiet until there’s news. Pick th
 
 | You know | Use | Each check costs |
 | --- | --- | --- |
-| What you want to hear about, but no page to watch | An [agent monitor](/monitors/agent), where an agent **collects** the information from the web | An agent run with web search |
+| The exact source, such as a package or a status page | A [ready-made monitor](/monitors/ready-made#choose-a-source), where plain code reads the source | No model |
 | The page, and reading it takes judgment | A [decision monitor](/monitors/decision), where a model **evaluates** the page | A small decision model, only when the page changes |
-| The exact source, such as a package or a status page | A [source Croncierge reads directly](/catalog#choose-a-source) | No model |
+| What you want to hear about, but no page to watch | An [agent monitor](/monitors/agent), where an agent **collects** the information from the web | An agent run with web search |
 
 <Prompt description="A conference opens for speakers">
 Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
@@ -108,7 +123,7 @@ Use Croncierge’s decision monitor to watch `https://www.prefect.io/blog` every
 Use Croncierge to tell me when the next version of FastMCP is on PyPI. Read the release notes and tell me whether it breaks this project.
 </Prompt>
 
-Sources that Croncierge reads directly work on a default server. Agent monitors and decision monitors need a model provider’s API key, which the operator sets when [starting the server](/monitors/agent#enable-agent-monitors). Each of these can [stop on its own](/catalog#stop-a-monitor-automatically) after a number of events or at a set time.
+Ready-made monitors work on a default server. Agent monitors and decision monitors need a model provider’s API key, which the operator sets when [starting the server](/monitors/agent#enable-agent-monitors). Each of these can [stop on its own](/monitors/ready-made#stop-a-monitor-automatically) after a number of events or at a set time.
 
 ## Combine them
 
@@ -126,4 +141,4 @@ Use Croncierge to follow FastMCP releases on PyPI. For each release, read the no
 
 If your agents need a service that isn’t here, [build an amenity](/amenities#build-your-own). You define its tools, the events it sends, the data it saves, and any timers it needs, in one Python file.
 
-To watch a source of your own, [write a monitor](/feeds#write-a-monitor). One function checks the source and returns what’s new, and Croncierge runs it on a schedule, remembers its place, and delivers the events.
+To watch a source of your own, [write a monitor](/monitors/custom#write-a-monitor). One function checks the source and returns what’s new, and Croncierge runs it on a schedule, remembers its place, and delivers the events.

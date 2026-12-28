@@ -52,11 +52,11 @@ Use a new name in all three commands for each run. A completed clock stays liste
 
 ## Test a custom monitor
 
-A monitor test needs a change you can trigger on demand. The [Python monitor example](/feeds#write-a-monitor) watches a directory for Python wheels. Building a wheel changes the directory immediately, so the test controls exactly when the monitor has something to report.
+A monitor test needs a change you can trigger on demand. The [Python monitor example](/monitors/custom#write-a-monitor) watches a directory for Python wheels. Building a wheel changes the directory immediately, so the test controls exactly when the monitor has something to report.
 
 ### Check the monitor logic
 
-Call `await monitor.read(cursor)` to run one check directly. The [wheel monitor test](/feeds#test-a-monitor) supplies file names and modification times in memory. Save `wheels.py` and `test_wheels.py` from that guide in the repository root and run the test.
+Call `await monitor.read(cursor)` to run one check directly. The [wheel monitor test](/monitors/custom#test-a-monitor) supplies file names and modification times in memory. Save `wheels.py` and `test_wheels.py` from that guide in the repository root and run the test.
 
 ```bash
 uv run --locked pytest -q test_wheels.py
@@ -81,4 +81,4 @@ uv run --locked pytest -q tests/test_docs.py::test_wheels_guide_emits_a_new_buil
 
 The test starts an in-process server with the local scheduler. It waits for both the push subscription and the monitor’s first checkpoint before creating a file. That ordering matters because the wheel monitor treats files present during its first check as existing builds. The test then verifies the monitor name, event type and filename.
 
-To include Dagster in the test, [load the monitor into a running server](/feeds#write-a-monitor), wait for the first successful check, and build a wheel with the listener connected. The same `wheel.built` event should arrive through the HTTP endpoint.
+To include Dagster in the test, [load the monitor into a running server](/monitors/custom#write-a-monitor), wait for the first successful check, and build a wheel with the listener connected. The same `wheel.built` event should arrive through the HTTP endpoint.
