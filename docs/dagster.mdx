@@ -4,37 +4,36 @@ description: "The scheduler behind web monitors, and its UI."
 keywords: ["Dagster", "polling monitors", "Dagster+", "PostgreSQL"]
 ---
 
-[Dagster](https://docs.dagster.io/) runs the checks behind every [web monitor](/web-monitors). Croncierge starts a private Dagster with the server and runs each monitor as a Dagster job on a schedule, so a monitor keeps checking while its agents are offline. Messages, tasks, clocks and pings work without it.
+[Dagster](https://docs.dagster.io/) runs the checks for [web monitors](/web-monitors). Croncierge starts it together with the server and creates a Dagster job for each monitor, so there’s nothing to set up. The other plugins don’t use it.
 
 ## The Dagster UI
 
-With Dagster’s web server installed beside Croncierge, the UI starts with the server.
+Dagster has a web page that lists every check, with its status, duration and logs. It starts with the server if Dagster’s web server is installed too.
 
 ```bash
 uvx --with dagster-webserver croncierge
 ```
 
-The splash screen prints the UI’s address on a **Dagster** line. It is `http://127.0.0.1:3000`, or a free port when 3000 is taken.
+The page is at `http://127.0.0.1:3000`. If that port is taken, Croncierge picks another one, and the splash screen shows the address next to **Dagster**.
 
 <Frame>
   <img src="/images/dagster-runs.png" alt="The Dagster UI’s Runs page with checks of a PyPI monitor and an npm monitor: two succeeded and one is queued" />
 </Frame>
 
-**Runs** lists every check, newest first, with its status, duration and logs. **Jobs** has one job for each monitor, and **Automation** has the schedules and sensors that start them.
+**Runs** lists the checks, with the newest first. **Jobs** has one job for each monitor, and **Automation** shows when each one runs.
 
-The UI is read-only and opens only on the computer that runs the server. Dagster refuses to launch or delete a run, or to pause a schedule, from it. Monitors are changed through Croncierge.
-
-The UI needs the embedded Dagster, which runs with SQLite on macOS and Linux. A team that already runs Dagster can use [its own deployment](/dagster-deployment) and that deployment’s UI.
+The page can only be opened on the computer that runs the server, and it’s read-only. Agents change monitors through Croncierge’s own tools. It works on macOS and Linux with the default SQLite database.
 
 ## Example
 
-A server started with one [PyPI monitor](/monitors/pypi) on its own database:
+This command starts a server with one [PyPI monitor](/monitors/pypi) and the Dagster UI.
 
 ```bash
-uvx croncierge --db .croncierge/monitors.db --monitor pypi/fastmcp
+uvx --with dagster-webserver croncierge \
+  --db .croncierge/monitors.db --monitor pypi/fastmcp
 ```
 
-From another terminal, `get_monitor` returns the monitor’s latest check.
+The first check shows up under **Runs** within a few seconds. `get_monitor` returns its result in another terminal.
 
 ```bash
 uvx fastmcp call \
@@ -42,15 +41,14 @@ uvx fastmcp call \
   get_monitor name=pypi/fastmcp --json
 ```
 
-The check is under `structured_content.check`. It reads `pending` for the first few seconds. Once `status` is `ok` and `last_success_at` has a timestamp, Croncierge has read PyPI, and the run is in the Dagster UI. The first check records the existing versions without sending anything. `uvx croncierge listen web-monitors pypi/fastmcp` prints the next release when it arrives.
+`structured_content.check` has a `status` of `pending` until the first check is finished, and then `ok`. `check.job` is the name of the job in Dagster.
 
 ## Schedules
 
-Each polling monitor gets one Dagster job shared by all its subscribers. The [`get_monitor` result](/reference/tools#get_monitor) includes the job name in `check.job` and the schedule or sensor name in `check.trigger`.
+Dagster runs most monitors at round times. A five-minute monitor runs at 12:00, 12:05, 12:10 and so on, and an hourly one runs on the hour, in UTC. Intervals that don’t divide evenly into an hour or a day, such as three days, are counted from the last check. Every monitor also runs once as soon as it’s created.
 
-- **Regular clock times.** Dagster uses UTC schedules for whole minutes that divide evenly into an hour and whole hours that divide evenly into a day. For example, a five-minute monitor runs at 12:00, 12:05, 12:10, and so on. A shared sensor requests an initial check so even a daily monitor can start before midnight.
-- **Elapsed intervals.** Other intervals get a dedicated sensor. A three-day monitor waits three days from the last check, even across a month boundary.
+A check can start late if many are waiting. If one fails, the monitor keeps its place and tries again at the next interval. While the server is off, there are no checks. After a restart, a monitor can only find changes that its source still lists.
 
-Worker startup, a busy queue, or a source’s rate limit can delay a check. A failed read leaves the previous checkpoint intact. If the server is down, embedded checks stop. On restart, a monitor can recover changes only as far back as its source still reports them.
+If a monitor isn’t running, `get_monitor` shows where the problem is. A `check.location` of `retrying` means that Dagster itself hasn’t started properly, and the server’s log has the reason. A `check.status` of `retrying` means that the check couldn’t read its source.
 
-If `check.location` stays at `retrying`, look at the server logs and Dagster configuration. If the location is `ready` but `check.status` is `retrying`, check the worker’s access to the source. A successful read with no new events still updates `last_success_at`.
+A team that already uses Dagster can run the checks in [its own deployment](/dagster-deployment).

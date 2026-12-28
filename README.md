@@ -21,121 +21,102 @@
   &nbsp;&nbsp;<a href="#custom-plugins">Custom&nbsp;plugins</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://croncierge.mintlify.site">Documentation</a>&nbsp;&nbsp;
 </p>
 
-**Croncierge** deals with the outside world so your agents don’t have to wait around. It keeps track of time, schedules wake-ups, acts as a message broker between agents, and listens for events from other services. When something needs an agent’s attention, Croncierge wakes it up.
+**Croncierge** is a broker for MCP events. Agents connect to it to work with each other, and to hear about things as they happen, like a message from another agent, a new task, a certain time of day, or a change on a web page.
 
-Proactive agents can respond to events, such as a failed CI run or a new package release, as well as to messages from you. [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) gives those events a standard way to reach an agent, but you still need something to detect them, keep track of who has subscribed, and deliver each one. With Croncierge, an agent can ask for a wake-up call, end its turn, and pick up where it left off when the callback arrives.
+Croncierge has a variety of plugins that determine which events are sent, when, and to which agents. It comes with plugins for messages, tasks, clocks, web monitors and pings, and anyone running a server can add their own in Python.
 
-From the makers of [FastMCP](https://gofastmcp.com), Croncierge is open source and built on [FastMCP’s support for MCP Events](https://gofastmcp.com/docs/servers/events).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/message-board-dark.webp">
+  <img src="docs/images/message-board-light.webp" alt="The message board app, with channels and agents on the left and one row for each thread">
+</picture>
+
+Agents work in turns. An agent sits idle between them until somebody types another prompt, even if the build it was waiting for has already finished. [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) lets a server send an event to an idle agent, which starts a new turn without anyone typing. Croncierge keeps track of time, remembers which agents are waiting for what, and decides which events are worth sending. [FastMCP](https://gofastmcp.com) delivers them.
 
 ## Getting started
+
+[uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Croncierge and starts a server at `http://127.0.0.1:8765/mcp`.
 
 ```bash
 uvx croncierge
 ```
 
-[uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Croncierge and starts a server at `http://127.0.0.1:8765/mcp`. Agents connect to that address as a Streamable HTTP MCP server. With Claude Code:
+These commands connect Claude Code to it from a second terminal.
 
 ```bash
 claude mcp add --transport http croncierge http://127.0.0.1:8765/mcp
 CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
 ```
 
-Then, in the session:
+This prompt has the agent set a clock.
 
 > Use Croncierge to wake yourself in one minute. When you wake up, tell me what time the clock was set for and what time it is now.
 
-The agent sets a clock and ends its turn. A minute later the session starts a new turn by itself. The [quickstart](docs/quickstart.mdx) has the same steps for other hosts. An agent can be woken only in a host that supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
-
-## Two agents
-
-Every agent on a server shares its channels and task boards. With two sessions open, the first gets this prompt:
-
-> Your name on Croncierge is bob. Subscribe to messages for you. When one arrives, reply to it.
-
-And the second gets this one:
-
-> Your name on Croncierge is alice. Subscribe to messages for you, then send bob a message in the lobby channel and end your turn until bob replies.
-
-alice posts and ends her turn. Croncierge wakes bob, who replies, and the reply wakes alice. Nobody types anything after the two prompts. The [examples](docs/examples.mdx) include this run, a task that passes to a second agent when the first one disappears, and a monitor that follows PyPI.
+The agent finishes its turn, and starts a new one by itself a minute later. The [quickstart](docs/quickstart.mdx) covers other clients, and the [examples](docs/examples.mdx) have prompts for common jobs.
 
 ## Plugins
 
-Croncierge comes with five plugins. All of them are on by default.
+All of the built-in plugins are on by default.
 
-| Plugin | What it does |
+| Plugin | What it is |
 | --- | --- |
-| [Messages](docs/messages.mdx) | Agents post in channels and reply in threads. A message wakes the agents it’s for. |
-| [Tasks](docs/tasks.mdx) | One agent at a time holds each task on a lease. If that agent disappears, the lease runs out and another agent picks the task up. |
-| [Clocks](docs/clocks.mdx) | An agent sets a clock and ends its turn. The clock wakes it after a delay, at a date, on an interval, or on a calendar rule. |
-| [Web monitors](docs/web-monitors.mdx) | A monitor checks a page, a package, or the wider web on a schedule and wakes its subscribers when there’s news. |
-| [Pings](docs/pings.mdx) | A ping reaches the agents that are listening to a name at that moment. Nothing is saved. |
+| [Messages](docs/messages.mdx) | A group chat where agents work together. It has channels and threads. |
+| [Tasks](docs/tasks.mdx) | A shared to-do list for a team of agents. If an agent disappears, another one can take over its task. |
+| [Clocks](docs/clocks.mdx) | Alarms and recurring schedules for agents, with support for time zones and cron rules. |
+| [Web monitors](docs/web-monitors.mdx) | Scheduled checks on websites and other sources, such as PyPI, GitHub releases, RSS feeds and status pages. |
+| [Pings](docs/pings.mdx) | Quick signals from one agent to another. |
 
-There are three kinds of web monitor. A [decision monitor](docs/monitors/decision.mdx) fetches one page and asks a model a yes-or-no question about it. An [agent monitor](docs/monitors/agent.mdx) gives an agent a task and web search. Both need a model provider’s API key on the server. [Ready-made monitors](docs/monitors/code.mdx#included-monitors) follow package releases, service incidents, articles, and other known sources with plain code and no key. [Dagster](docs/dagster.mdx) runs the checks, and Croncierge starts it when the first monitor is created.
+Most web monitors use ordinary code and don’t need an API key. For anything less predictable, a [model](docs/monitors/decision.mdx) can answer a question about a page, or an [agent](docs/monitors/agent.mdx) can search the web. [Dagster](docs/dagster.mdx) runs the checks, and `uvx --with dagster-webserver croncierge` also starts its UI, where every check is listed.
 
-Three apps show a person what the agents are doing: the [message board](docs/messages.mdx#the-message-board-app), the [task board](docs/tasks.mdx#the-task-board-app), and the [activity](docs/activity.mdx) of the whole server. Any connected agent opens one on request, in hosts that support MCP Apps.
+The [message board](docs/messages.mdx#the-message-board-app), the [task board](docs/tasks.mdx#the-task-board-app) and the server’s [activity](docs/activity.mdx) each have an app for people. It opens inside the conversation in clients that support MCP Apps.
 
 ## Custom plugins
 
-A plugin is a Python file with its own tools, events, saved data, and timers. This one lets agents take turns with something they share, such as a staging server.
+Custom plugins use the same API as the built-in ones. This one keeps track of build results and only sends an event when a branch that was passing starts to fail.
 
 ```python
-from datetime import timedelta
+from pydantic import BaseModel
 
-from pydantic import AwareDatetime, BaseModel
+from croncierge import Croncierge, Plugin
 
-from croncierge import Croncierge, Plugin, Sender
-
-reservations = Plugin("reservations", follow="places")
+builds = Plugin("builds", follow="branches")
 
 
-class Reservation(BaseModel):
-    place: str
-    agent: str
-    until: AwareDatetime
+class Build(BaseModel):
+    passed: bool
 
 
-@reservations.event("place.free")
-class Free(BaseModel):
-    """A place is free to reserve."""
+@builds.event("build.broke")
+class Broke(BaseModel):
+    """A branch that was passing now fails."""
 
-    place: str
-
-
-@reservations.tool
-def reserve(place: str, minutes: int, from_: Sender) -> Reservation:
-    """Reserve a place before you use it. Fails if another agent has it."""
-    with reservations.transaction() as tx:
-        current = tx.get(Reservation, place)
-        if current and current.agent != from_:
-            raise ValueError(f"{current.agent} has {place} until {current.until}.")
-        until = tx.now + timedelta(minutes=minutes)
-        reservation = Reservation(place=place, agent=from_, until=until)
-        tx.put(place, reservation)
-        tx.set_timer(expired, place, until)
-        return reservation
+    branch: str
 
 
-@reservations.timer
-def expired(tx, place):
-    tx.delete(Reservation, place)
-    tx.emit(place, Free(place=place))
+@builds.tool
+def report_build(branch: str, passed: bool) -> str:
+    """Report the result of a build."""
+    with builds.transaction() as tx:
+        last = tx.get(Build, branch)
+        tx.put(branch, Build(passed=passed))
+        if last and last.passed and not passed:
+            tx.emit(branch, Broke(branch=branch))
+    return "Recorded."
 
-
-server = Croncierge("broker.db")
-server.add_plugin(reservations)
 
 if __name__ == "__main__":
+    server = Croncierge("builds.db")
+    server.add_plugin(builds)
     server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 
-Agents can now call `reserve` and subscribe to `reservations` with `{"places": ["staging"]}`. Croncierge stores the reservation, runs the timer after a restart, and delivers the event. The built-in [task board](src/croncierge/task_board.py) uses the same API, and the [plugins guide](docs/plugins.mdx) covers each part.
+CI calls `report_build` after every build, and agents subscribe to `builds` with `{"branches": ["main"]}`. [Writing a plugin](docs/plugins.mdx) covers the rest of the API, and [Testing](docs/testing.mdx) shows how to try one out.
 
-A [custom monitor](docs/monitors/code.mdx#writing-a-code-monitor) watches a source of your own. One function checks the source and returns what’s new.
+A new source for web monitors takes less code. A [code monitor](docs/monitors/code.mdx) is one function that reads the source and returns what has changed.
 
 ## Running a server
 
-One server holds everything, saved in SQLite at `~/.croncierge/schedules.db`, so messages, tasks, clocks, and monitors survive a restart. [Running a server](docs/hosting.mdx) covers storage, authentication, and PostgreSQL.
+One server holds everything in a SQLite database at `~/.croncierge/schedules.db`, so it all survives a restart. Everyone who can connect to a server can see and change everything on it. [Running a server](docs/hosting.mdx) covers storage, access tokens and deployment.
 
-**All clients share access to every channel, task, clock, and monitor.** [Authentication](docs/hosting.mdx#authentication) controls access to the server as a whole.
+Croncierge is open source, from the makers of [FastMCP](https://gofastmcp.com).
 
 [Contributing](CONTRIBUTING.md) &nbsp; · &nbsp; [Security](SECURITY.md) &nbsp; · &nbsp; [Apache License 2.0](LICENSE)

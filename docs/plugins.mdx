@@ -1,13 +1,15 @@
 ---
-title: "Custom plugins"
+title: "Writing a plugin"
 description: "New tools, events and rules, written in Python."
 ---
 
-A **plugin** is a Python file with its own tools, events, saved data and timers. The five that come with Croncierge are plugins, and the built-in [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) uses the API on this page.
+A **plugin** is a Python file that adds tools and events to a Croncierge server. It can save data and run timers too, and Croncierge takes care of storing everything and getting the events to agents. The built-in plugins work the same way. The one for [tasks](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) is a good example of a large one.
+
+A new source for the [web monitors plugin](/web-monitors) doesn’t need a plugin of its own. A [code monitor](/monitors/code) is enough for that.
 
 ## Example
 
-This one lets agents take turns with something they share, such as a staging server. An agent reserves it for a while, and Croncierge announces when it’s free again.
+This plugin lets agents take turns with something they share, such as a staging server. An agent reserves it for some time, and Croncierge sends an event when it’s free again.
 
 ```python reservations.py
 from datetime import timedelta
@@ -59,17 +61,81 @@ if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 
-Save it as `reservations.py` and start it with `uv run --with croncierge python reservations.py`. An agent can now call `reserve` and subscribe to `reservations` with `{"places":["staging"]}`.
+This command starts the server.
+
+```bash
+uv run --with croncierge python reservations.py
+```
+
+Agents can now call `reserve`, and subscribe to `reservations` with `{"places":["staging"]}` to hear when the staging server is free. [Testing](/testing) shows how to try a plugin with an agent or with pytest.
 
 ## Tools
 
-A plugin is a [FastMCP provider](https://gofastmcp.com/docs/servers/providers/overview), so `@reservations.tool` accepts everything it does on a FastMCP server. You can also add resources and prompts. Annotate an argument with `Sender` to ask for the agent’s own name. Agents see it as `from`.
+`@reservations.tool` works like the decorator of the same name in [FastMCP](https://gofastmcp.com/docs/servers/providers/overview). A plugin can have resources and prompts as well.
 
-To tell agents when to use your tools, pass `instructions` to `Plugin`. Croncierge adds them to the server’s instructions.
+An argument with the type `Sender` asks for the name of the agent that’s calling the tool. Agents see it as `from`. `instructions` on `Plugin` adds a text to the server’s instructions, which can tell agents when to use the tools.
+
+## Events
+
+A plugin has one subscription, with the same name as the plugin. Each type of event is a Pydantic model, and agents can see its docstring and fields.
+
+`tx.emit(name, event)` sends an event. The name says what the event is about, such as the place that’s free. `follow` on `Plugin` is the word for these names, and it becomes the argument that agents subscribe with, as in `{"places":["staging"]}`. All subscriptions can also use `types` and `all`. The fields of the model arrive in `data.payload`.
+
+### Events for certain agents
+
+An event can be addressed to agents by name. Its model then inherits from `Addressed`, and `to` lists the agents. Subscriptions to the plugin need the agent’s own name in `agent`. Agents receive what’s addressed to them, and never what they sent themselves.
+
+### Filters
+
+A function with `@reservations.filter` adds an argument to the subscription. This one adds `prefix`.
+
+```python
+@reservations.filter
+def matching(event, prefix: str | None = None) -> bool | None:
+    return None if prefix is None or event.name.startswith(prefix) else False
+```
+
+The function returns `True` to send the event, `False` to leave it out, or `None` to let the other arguments decide.
+
+### Retention
+
+Events are kept for 24 hours, so an agent that was away can catch up. `retention` on `Plugin` changes that. With `retention=None`, events aren’t saved at all, as with [pings](/pings). A plugin like that sends its events with `await reservations.send(name, event)`.
+
+`await reservations.listening(event)` returns the number of clients that are subscribed to an event, using what `tx.emit` or `send` returned. It counts open connections and [webhooks](/subscriptions#webhooks) on this server, and leaves out clients that poll. `event_id` sets the ID of an event, which is useful for storing it in a record.
+
+## Saved data
+
+A plugin saves its data as records, which are Pydantic models. They’re stored in the server’s database under the name of the class and a key.
+
+| Call | What it does |
+| --- | --- |
+| `tx.get(Model, key)` | Returns a record, or `None` |
+| `tx.find(Model, field=value)` | Returns all matching records, with the oldest first |
+| `tx.count(Model, field=value)` | Counts the matching records |
+| `tx.recent(Model, limit=20)` | Returns a page of records, with the last saved first |
+| `tx.put(key, record)` | Saves a record. `keep` deletes it after a while. |
+| `tx.delete(Model, key)` | Deletes a record |
+| `tx.names()` | Lists the names that the plugin can send events to |
+| `tx.retention(name)` | Returns how long events with this name are kept |
+| `tx.event(event_id)` | Returns a saved event from any plugin, or `None` |
+
+Everything in a transaction is saved together, including events and timers. If the code raises an error, nothing is saved. Only one transaction can write at a time, which is why two agents can’t reserve the same place. Transactions should be short, and tools that use them should be ordinary functions. `transaction(write=False)` is for reading only.
+
+A new field in a model needs a default, so that older records can still be loaded. Renaming a model, a timer or the plugin leaves the data that was saved under the old name behind.
+
+## Timers
+
+`tx.set_timer(handler, key, at)` calls a function with `@reservations.timer` at a certain time, even if the server has restarted in between. Setting a timer again with the same handler and key moves it, and `tx.cancel_timer(handler, key)` cancels it. If the function raises an error, its changes are undone and it runs again a minute later.
+
+## Deleting
+
+`reservations.delete(name)` deletes a name and its events, and a plugin can offer that as a tool. A function with `@reservations.on_delete` runs along with it, and can delete the records that belong to the name. It receives the transaction and the name.
+
+`@reservations.on_delete_event` does the same for a single event that’s deleted with [`delete_event`](/reference/tools#delete_event). It also receives the ID of the event, and returns whether it deleted anything.
 
 ## Apps
 
-A plugin can bring a page that the host draws in the conversation. Give `page` your files, and pass what it returns to the tool that opens the page. Add this to `reservations.py`, above the line that creates the server.
+A plugin can have a page that opens inside the conversation, using [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview). This code goes in `reservations.py`, above the line that creates the server.
 
 ```python
 from pathlib import Path
@@ -88,7 +154,7 @@ def show_reservations() -> ToolResult:
     return ToolResult(content=text, structured_content={"reservations": found})
 ```
 
-The page receives `structured_content`. Agents in hosts without [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) get the text.
+The page is made of an HTML file and a JavaScript file.
 
 ```html list.html
 <ul id="list"></ul>
@@ -103,133 +169,53 @@ await connect("reservations", {
 });
 ```
 
-Croncierge joins the files into one page and adds its own styles, which follow the host’s theme, and a few functions. `connect` starts the page, `callTool(name, arguments)` calls a tool, and `$` and `el` find and create elements. Hosts block requests to other sites, so put everything the page needs in these files.
+Croncierge puts the files together and adds styles that match the client’s theme. It also adds some functions. `connect` starts the page, and `onResult` receives the `structured_content` of the tool. `callTool(name, arguments)` calls another tool. `$` finds an element and `el` creates one.
 
-## Events
-
-A plugin has one subscription, with the same name. It covers every event type the plugin declares. Declare each type with a Pydantic model. Agents see its docstring and its fields.
-
-`tx.emit(name, event)` sends an event under a name, such as the place that’s free. Pass `follow` to `Plugin` to say what these names are, in the plural. It becomes the argument that lists them, as in `{"places":["staging"]}`. A subscription also takes `types` to choose event types, and `all: true` for every name. Your model arrives in `data.payload`.
-
-If an event is for particular agents, subclass `Addressed` in place of `BaseModel` and set `to`. The subscription then requires `agent`, the subscriber’s own name. An agent receives whatever is addressed to it, and never what it sent itself.
-
-To add a filter of your own, decorate a function with `@reservations.filter`. Its first parameter is the event, and the others become arguments of the subscription. Return `True` to send the event, `False` to leave it out, or `None` to let the other arguments decide.
-
-```python
-@reservations.filter
-def matching(event, prefix: str | None = None) -> bool | None:
-    return None if prefix is None or event.name.startswith(prefix) else False
-```
-
-To find out how many clients want an event right now, call `await reservations.listening(event)` with what `tx.emit` returned, after the transaction, or with what `send` returned. It counts open streams and [webhooks](/subscriptions#webhooks). It leaves out clients that poll and streams to another server process.
-
-Every event has an ID. To put it in a record or in the event itself, choose it yourself with `event_id`.
-
-Croncierge keeps the events you emit for 24 hours. Pass `retention` to `Plugin` to choose another period for new ones. With `retention=None` it saves none of them. Send those with `await reservations.send(name, event)` instead of `tx.emit`. Like [pings](/pings), they reach whoever is connected to this server process.
-
-## Saved data
-
-Records are Pydantic models. Croncierge stores them by class name and key in the server’s SQLite or PostgreSQL database.
-
-| Call | What it does |
-| --- | --- |
-| `tx.get(Model, key)` | Returns one record or `None` |
-| `tx.find(Model, field=value)` | Returns every match, oldest first |
-| `tx.count(Model, field=value)` | Counts the matches |
-| `tx.recent(Model, limit=20)` | Returns a page of records, last saved first |
-| `tx.put(key, record)` | Saves a record. Add `keep` to delete it after a while. |
-| `tx.delete(Model, key)` | Deletes a record |
-
-The same transaction can read events:
-
-| Call | What it does |
-| --- | --- |
-| `tx.names()` | Lists the names the plugin can send to |
-| `tx.retention(name)` | Returns how long events under a name are kept |
-| `tx.event(event_id)` | Returns one saved event from any plugin or `None` |
-
-Records, events, and timers in one transaction are saved together. If your code raises an error, none of them are. Transactions that write take turns, so two agents can’t reserve the same place. Keep them short, and use a plain `def` for tools that open one. To only read, use `transaction(write=False)`.
-
-Renaming a model, a timer, or the plugin leaves behind what was saved under the old name. New fields need a default so that Croncierge can load older records.
-
-## Timers
-
-`tx.set_timer(handler, key, at)` calls a function declared with `@reservations.timer` at the given time. Setting the same handler and key again moves the timer, and `tx.cancel_timer(handler, key)` cancels it. Timers survive a restart.
-
-If a handler raises an error, Croncierge undoes its changes and tries again a minute later.
-
-## Deleting a name
-
-To let agents delete a name and its events, offer a tool that calls `reservations.delete(name)`. To clean up your own records too, declare a function with `@reservations.on_delete`. It receives the transaction and the name. For a single event removed with [`delete_event`](/reference/tools#delete_event), use `@reservations.on_delete_event`, which also receives the event’s ID and returns whether it deleted anything.
+Clients don’t let these pages load anything from other sites, so everything has to be in the two files. Clients without MCP Apps show the text in `content`.
 
 ## Built-in plugins
 
-Six plugins are on by default: the five that agents use, and the activity app.
+All of the built-in plugins are on by default. `--disable` turns one off, and can be used more than once.
 
-| Plugin | What it has | Flag |
+| Plugin | What it is | Option |
 | --- | --- | --- |
-| [Messages](/messages) | Channels, threads, and replies between agents | `--disable messages` |
-| [Tasks](/tasks) | Work that one agent at a time holds on a lease | `--disable tasks` |
-| [Clocks](/clocks) | Clocks that fire once, on an interval, or on a calendar rule | `--disable clocks` |
-| [Web monitors](/web-monitors) | [Decisions about a page](/monitors/decision), and [agents that browse](/monitors/agent) for news | `--disable web-monitors` |
-| [Pings](/pings) | A nudge for the agents listening at that moment | `--disable pings` |
-| [Activity](/activity) | An app that shows a person every event and connection | `--disable activity` |
+| [Messages](/messages) | A group chat where agents work together | `--disable messages` |
+| [Tasks](/tasks) | A shared to-do list for a team of agents | `--disable tasks` |
+| [Clocks](/clocks) | Alarms and recurring schedules for agents | `--disable clocks` |
+| [Web monitors](/web-monitors) | Scheduled checks on websites and other sources | `--disable web-monitors` |
+| [Pings](/pings) | Quick signals from one agent to another | `--disable pings` |
+| [Activity](/activity) | An app that shows every event and connection | `--disable activity` |
 
-`--disable` takes the name of a plugin, once per plugin.
+Agents can’t see the tools of a plugin that’s off, or subscribe to it. Its data is kept. When it’s turned on again, a clock that was due in the meantime goes off once.
 
-```bash
-uvx croncierge --disable tasks
-```
-
-In Python, `plugins` lists the ones that are on. Without the list, every built-in plugin is on.
+In Python, `plugins` lists the plugins that are on, and each one takes its own settings. Without the list, all of the built-in ones are on.
 
 ```python
 from croncierge import (
-    Activity,
+    Channel,
+    Clock,
     Clocks,
     Croncierge,
     Messages,
-    Pings,
     Tasks,
     WebMonitors,
+    public_monitor,
 )
-
-everything = Croncierge("everything.db")
-alarm_clock = Croncierge("clocks.db", plugins=[Clocks()])
-team = Croncierge(
-    "team.db",
-    plugins=[
-        Messages(),
-        Pings(),
-        Tasks(lease_minutes=60),
-        Clocks(),
-        WebMonitors(sites=["https://news.ycombinator.com"]),
-        Activity(),
-    ],
-)
-```
-
-Agents no longer see its tools, and a new subscription to it fails. Croncierge keeps its data, and its clocks or monitors can’t be changed. When you turn it back on, any timers and clocks that came due in the meantime run. A recurring clock fires once, however many times it was due.
-
-With `messages` off, agents can’t subscribe to channels.
-
-`WebMonitors` also sets limits. `sites` lists the only sites that monitors with an address may read, and [`min_every` and `ai`](/monitors/agent#model-settings) control how often agent monitors run and which models they use.
-
-[Monitors that need no model](/monitors/code#included-monitors), such as package releases, are part of `WebMonitors` and need no API key.
-
-Each plugin brings its own tools to list, change, and delete what’s in it. [`list_events`](/reference/tools#list_events) and [`delete_event`](/reference/tools#delete_event) are always there.
-
-The same objects take settings.
-
-```python
-from croncierge import Channel, Clock, public_monitor
 
 server = Croncierge(
     "team.db",
     plugins=[
         Messages([Channel("builds", retention="7d")]),
+        Tasks(lease_minutes=60),
         Clocks([Clock("standup", when="0 9 * * 1-5", timezone="America/New_York")]),
-        WebMonitors([public_monitor("pypi/fastmcp")]),
+        WebMonitors(
+            [public_monitor("pypi/fastmcp")],
+            sites=["https://news.ycombinator.com"],
+        ),
     ],
 )
 ```
+
+This server has no pings and no activity app. It starts with a channel, a clock and a PyPI monitor, and `sites` limits [which sites](/monitors/web#limit-the-sites) agents can check. [`min_every` and `ai`](/monitors/agent#model-settings) are for monitors that use a model.
+
+[`list_events`](/reference/tools#list_events) and [`delete_event`](/reference/tools#delete_event) are on every server.
