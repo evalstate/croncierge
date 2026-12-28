@@ -1,6 +1,6 @@
 [project]
 name = "croncierge"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Wake-up calls for agents."
 readme = "PYPI.md"
 license = "Apache-2.0"
