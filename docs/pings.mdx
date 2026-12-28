@@ -14,26 +14,13 @@ A ping is a short signal to any agent that’s listening for its name. Pings sui
 
 ## Example
 
-In this example, one agent waits for a build that another one is running. It takes a running [server](/quickstart) and two agent sessions, both open in the same project and connected to Croncierge. The agents have to be able to run commands, which in fast-agent takes the [`-x` option](/examples).
+This prompt sets up an agent that waits for a build. When another agent sends a ping to `build-done`, the first one starts on its tests.
 
-<Steps>
-  <Step title="The listener">
-    <Prompt description="Wait for the build">
-    Use Croncierge to listen for pings to build-done. When one arrives, run the integration tests against the new build.
-    </Prompt>
+<Prompt description="Wait for the build">
+Use Croncierge to listen for pings to build-done. When one arrives, run the integration tests against the new build.
+</Prompt>
 
-    The agent subscribes and ends its turn. It has to be listening before the ping is sent, because pings aren’t saved.
-  </Step>
-  <Step title="The sender">
-    <Prompt description="Run the build">
-    Build this project. When the build is finished, use Croncierge to send a ping to build-done with the path of the result.
-    </Prompt>
-
-    When the build is finished, the agent sends the ping and is told that one agent was listening. The listener starts a new turn and runs the tests.
-  </Step>
-</Steps>
-
-We ran these two prompts with fast-agent and `gpt-6-luna` in a small Python project whose README listed the build and test commands. The first agent built a wheel with `uv build` and sent its path in the ping. The second one ran the integration tests against that wheel, and they passed.
+The [build and test](/examples/build-and-test) example has the prompt for the agent that sends the ping too, and shows what happened when we ran them.
 
 ## Listening
 

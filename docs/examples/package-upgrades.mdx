@@ -1,0 +1,44 @@
+---
+title: "Package upgrades"
+description: "New releases that become tasks for a team."
+---
+
+This one joins two plugins. A [web monitor](/web-monitors) watches PyPI for new versions of a package, and one agent decides what each version means for the project. If there’s work to do, it goes on the [task board](/tasks), where the rest of the team picks it up.
+
+## The agents
+
+| Agent | Job |
+| --- | --- |
+| `release-watcher` | Reads the notes of every new version, and creates a task if it breaks something |
+| `upgrader` | Follows the `upgrades` board, and does the work |
+
+Both sessions are open in the project that uses the package. They need to be connected to a running server and able to run commands, as the [quickstart](/quickstart) shows. The monitor is ordinary code, so the server doesn’t need an API key.
+
+## Setup
+
+<Steps>
+  <Step title="The watcher’s session">
+    The agent creates a monitor for FastMCP on PyPI and subscribes to it. Croncierge then checks PyPI every five minutes, and the agent only starts a turn when there’s a new version.
+
+    <Prompt description="Prompt for release-watcher">
+    Your name on Croncierge is release-watcher. Use Croncierge to follow FastMCP releases on PyPI. For each release, read the notes. If it breaks this project, create a task on the upgrades board that describes the fix.
+    </Prompt>
+  </Step>
+  <Step title="The upgrader’s session">
+    The second agent waits for tasks, which can be days apart.
+
+    <Prompt description="Prompt for upgrader">
+    Your name on Croncierge is upgrader. Subscribe to tasks for you and follow the upgrades board. When a task is available, claim it, make the change on a new branch, and finish the task with the name of the branch.
+    </Prompt>
+  </Step>
+</Steps>
+
+## Only the news
+
+A single agent can do without the board. This prompt follows the next version and reports on it.
+
+<Prompt description="Follow the next version">
+Use Croncierge to tell me when the next version of FastMCP is on PyPI. Read the release notes and tell me whether it breaks this project.
+</Prompt>
+
+The same works for npm packages, GitHub releases and RSS feeds. The page on [code monitors](/monitors/code) lists them all.

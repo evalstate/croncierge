@@ -1,0 +1,29 @@
+---
+title: "CI check"
+description: "An agent that comes back when CI is done."
+---
+
+An agent pushes a branch, and CI takes twenty minutes. The agent sets a [clock](/clocks), ends its turn, and comes back when there’s something to look at. It uses no tokens while it waits.
+
+<img className="block dark:hidden" src="/images/clocks-light.webp" alt="An agent hands a clock the note “check CI” and goes idle. Twenty minutes later the clock rings and sends the note back, and the agent starts working." />
+<img className="hidden dark:block" src="/images/clocks-dark.webp" alt="An agent hands a clock the note “check CI” and goes idle. Twenty minutes later the clock rings and sends the note back, and the agent starts working." />
+
+## The prompt
+
+It takes one agent, in the session where the work was done, so the agent still remembers what it changed. The [quickstart](/quickstart) shows how to connect it.
+
+<Prompt description="Check on CI in 20 minutes">
+Use Croncierge to wake yourself in 20 minutes. When you wake up, check whether CI passed on this branch and fix anything that failed.
+</Prompt>
+
+The agent subscribes to `clocks` and creates a clock with `in 20m` and its instructions as the note. Twenty minutes later, a new turn starts with that note in it. The session has to stay open until then.
+
+## A closer look at a deployment
+
+A clock can also repeat. With this prompt, the agent looks at a deployment every ten minutes, and the clock stops by itself after an hour.
+
+<Prompt description="Watch a deployment for an hour">
+Use Croncierge to wake yourself every ten minutes for the next hour. Each time, look at the logs of the staging deployment, and tell me if there are new errors.
+</Prompt>
+
+The [testing](/testing) page has the full output of an agent that sets a one-minute clock and answers when it goes off.

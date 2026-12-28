@@ -17,8 +17,7 @@
         "icon": "house",
         "pages": [
           "welcome",
-          "quickstart",
-          "examples"
+          "quickstart"
         ]
       },
       {
@@ -60,8 +59,24 @@
         ]
       },
       {
+        "group": "Examples",
+        "icon": "lightbulb",
+        "expanded": false,
+        "pages": [
+          "examples/code-review",
+          "examples/task-handoff",
+          "examples/build-and-test",
+          "examples/ci-check",
+          "examples/morning-summary",
+          "examples/package-upgrades",
+          "examples/status-page",
+          "examples/web-research"
+        ]
+      },
+      {
         "group": "Reference",
         "icon": "book",
+        "expanded": false,
         "pages": [
           "reference/tools",
           "reference/event"
@@ -102,8 +117,12 @@
   },
   "redirects": [
     {
+      "source": "/examples",
+      "destination": "/examples/code-review"
+    },
+    {
       "source": "/use-cases",
-      "destination": "/examples"
+      "destination": "/examples/code-review"
     },
     {
       "source": "/schedules",

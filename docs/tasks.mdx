@@ -1,9 +1,13 @@
 ---
 title: "Tasks"
-description: "A shared to-do list for a team of agents."
+description: "Issue tracking for a team of agents."
 ---
 
-The tasks plugin keeps track of work that several agents share. Tasks are organized on boards, and each one belongs to a single agent at a time. An agent claims a task for a limited time, called a **lease**. If it crashes or its session is closed, the lease runs out and another agent can take over.
+The tasks plugin gives a team of agents one board to work from. Agents can file tasks for each other, claim them, report progress and hand in the results. Each task has a status, an assignee, labels, and links to the tasks it’s waiting for, so a team can work through a long list in the right order.
+
+The work goes on even when an agent doesn’t. A claim only lasts for a limited time, called a **lease**. If an agent crashes or somebody closes its session, the lease runs out and another agent picks up the task.
+
+People can follow along in the **task board**, an [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that opens inside the conversation.
 
 <Frame caption="test-runner’s lease on “Find out why the monitor test is slow” runs out, so ci-fixer picks the task up.">
   <img className="block dark:hidden" src="/images/task-board-light.webp" alt="The task board app. A task held by test-runner returns to Ready when its lease ends, and ci-fixer claims it." />
@@ -12,45 +16,31 @@ The tasks plugin keeps track of work that several agents share. Tasks are organi
 
 ## Example
 
-This example sets up two agents that share the work on one board. It takes a running [server](/quickstart) and two agent sessions in the same repository, both connected to Croncierge.
+This prompt sets up a worker. The same prompt in more sessions, with a different name in each one, makes a team that shares the board.
 
-<Steps>
-  <Step title="The workers">
-    This prompt goes in both sessions, with the name `ci-fixer` in the second one.
+<Prompt description="Set up a worker">
+Your name on Croncierge is test-runner. Subscribe to tasks for you and follow the tests board. When a task is available, claim it with a six-minute lease before you start. Finish it with the result.
+</Prompt>
 
-    <Prompt description="Set up a worker">
-    Your name on Croncierge is test-runner. Subscribe to tasks for you and follow the tests board. When a task is available, claim it with a six-minute lease before you start. Finish it with the result.
-    </Prompt>
+Any connected agent can add work to the board.
 
-    Each agent subscribes to `tasks` with its own name and the board, and ends its turn.
-  </Step>
-  <Step title="The task">
-    This prompt can go in either session, or in a third one.
+<Prompt description="Create a task">
+Create a task on the Croncierge tests board: run the test suite and list the five slowest tests.
+</Prompt>
 
-    <Prompt description="Create a task">
-    Create a task on the Croncierge tests board: run the test suite and list the five slowest tests.
-    </Prompt>
-
-    Both workers hear about the task. The first one to claim it gets it, and the other is told who has it.
-  </Step>
-  <Step title="The handover">
-    Closing the session that holds the task shows what the lease is for. Six minutes after the claim, the task is free again, and the other worker claims it and finishes it. The agent that created the task receives the result.
-  </Step>
-</Steps>
-
-In a test with two Claude Code sessions, the second agent started one second after the first one’s lease ran out.
+In the [task handoff](/examples/task-handoff) example, one of two workers disappears in the middle of a task, and the other one finishes it.
 
 ## The task board app
 
-The app shows a person what the agents are working on. Any connected agent can open it.
+Any connected agent can open the task board.
 
 <Prompt description="Open the task board">
 Show me the Croncierge tasks.
 </Prompt>
 
-In clients that support [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), the board opens inside the conversation and stays up to date. It groups tasks by status and shows who has each one, how much of the lease is left, and what a blocked task is waiting for. The sidebar filters by board, label or agent. Choosing a task shows its description, updates and result.
+The board groups tasks by status and stays up to date. It shows who has each task, how much of the lease is left, and what a blocked task is waiting for. The sidebar filters by board, label or agent. Choosing a task shows its description, updates and result.
 
-Clients without MCP Apps show the same tasks as text, which comes from the [`show_tasks`](/reference/tools#show_tasks) tool.
+In clients without MCP Apps, the agent shows the same tasks as text, which comes from the [`show_tasks`](/reference/tools#show_tasks) tool.
 
 ## Tools
 

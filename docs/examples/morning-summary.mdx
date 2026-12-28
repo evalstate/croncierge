@@ -1,0 +1,28 @@
+---
+title: "Morning summary"
+description: "The same job every weekday at nine."
+---
+
+An agent can keep a routine. This one goes through the open pull requests every weekday at nine and has a list ready of the ones that are waiting for a review.
+
+## The prompt
+
+It takes one agent that can read the repository’s pull requests, connected as in the [quickstart](/quickstart).
+
+<Prompt description="Summarize pull requests every weekday">
+Use Croncierge to wake yourself at nine every weekday in New York time. Each time, list the pull requests in this repository that are waiting for a review, with the oldest first.
+</Prompt>
+
+The agent creates a clock with the cron rule `0 9 * * 1-5` and the time zone `America/New_York`. Croncierge follows daylight saving time, so the clock stays at nine in the morning all year.
+
+The clock goes off every weekday until somebody deletes it, and the session has to stay open to receive it. If the server is restarted, the clock is still there.
+
+## Changes to the routine
+
+The agent can change its own clock when asked. A clock keeps its name, so any agent on the server can also list, move or delete it.
+
+<Prompt description="Change the time">
+Move the pull request summary on Croncierge to half past eight, and leave out drafts from now on.
+</Prompt>
+
+[Clocks](/clocks) covers the other kinds of schedule.

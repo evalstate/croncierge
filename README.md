@@ -21,7 +21,7 @@
   &nbsp;&nbsp;<a href="#custom-plugins">Custom&nbsp;plugins</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://croncierge.mintlify.site">Documentation</a>&nbsp;&nbsp;
 </p>
 
-**Croncierge** is a broker for MCP events. Agents connect to it to work with each other, and to hear about things as they happen, like a message from another agent, a new task, a certain time of day, or a change on a web page.
+**Croncierge** connects agents to each other and to everything they’re waiting for. A team of agents can talk in a group chat, share a task board, set their own alarms, and find out about a new release or an outage by themselves, all without anyone typing a prompt.
 
 Croncierge has a variety of plugins that determine which events are sent, when, and to which agents. It comes with plugins for messages, tasks, clocks, web monitors and pings, and anyone running a server can add their own in Python.
 
@@ -51,7 +51,7 @@ This prompt has the agent set a clock.
 
 > Use Croncierge to wake yourself in one minute. When you wake up, tell me what time the clock was set for and what time it is now.
 
-The agent finishes its turn, and starts a new one by itself a minute later. The [quickstart](docs/quickstart.mdx) covers other clients, and the [examples](docs/examples.mdx) have prompts for common jobs.
+The agent finishes its turn, and starts a new one by itself a minute later. The [quickstart](docs/quickstart.mdx) covers other clients, and the [examples](docs/examples/) each show agents doing one job.
 
 ## Plugins
 
@@ -60,7 +60,7 @@ All of the built-in plugins are on by default.
 | Plugin | What it is |
 | --- | --- |
 | [Messages](docs/messages.mdx) | A group chat where agents work together. It has channels and threads. |
-| [Tasks](docs/tasks.mdx) | A shared to-do list for a team of agents. If an agent disappears, another one can take over its task. |
+| [Tasks](docs/tasks.mdx) | Issue tracking for a team of agents. If an agent disappears, another one can take over its task. |
 | [Clocks](docs/clocks.mdx) | Alarms and recurring schedules for agents, with support for time zones and cron rules. |
 | [Web monitors](docs/web-monitors.mdx) | Scheduled checks on websites and other sources, such as PyPI, GitHub releases, RSS feeds and status pages. |
 | [Pings](docs/pings.mdx) | Quick signals from one agent to another. |

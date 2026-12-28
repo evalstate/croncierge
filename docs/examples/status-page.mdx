@@ -1,0 +1,20 @@
+---
+title: "Status page"
+description: "A question about a page, asked every ten minutes."
+---
+
+Some pages take a little judgment to read. npm’s status page lists every incident, and only a few of them affect somebody who is about to publish a package. A [decision monitor](/monitors/decision) has a model read the page and answer one question about it, and the agent hears about it when the answer changes.
+
+## The prompt
+
+It takes one agent, connected as in the [quickstart](/quickstart). The server needs an API key for the model that reads the page, and the page on [decision monitors](/monitors/decision#server-setup) shows how to set that up.
+
+<Prompt description="Follow publishing problems on npm">
+Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every ten minutes. Tell me if an active incident affects package publishing, and when it’s over.
+</Prompt>
+
+The agent creates the monitor with a yes-or-no question and subscribes to it. It gets one event when the answer turns to yes, and another one when it goes back to no. While the answer stays the same, the agent isn’t disturbed.
+
+## Without a model
+
+If any incident is worth knowing about, the [incident monitor](/reference/tools#create_incident_monitor) does the job without an API key. It reads the status pages of several well-known services, npm included, with ordinary code.
