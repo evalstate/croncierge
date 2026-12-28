@@ -9,7 +9,7 @@ The activity app shows a person what a Croncierge server is doing. Ask any conne
 Show me the Croncierge activity.
 </Prompt>
 
-In a host that supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), it opens in the conversation and adds new events while it’s on screen. Select an event for its payload and the subscriptions that received it. The sidebar has a group for each [amenity](/amenities):
+In a host that supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), it opens in the conversation and adds new events while it’s on screen. Select an event for its payload and the subscriptions that received it. The sidebar has a group for each [plugin](/plugins):
 
 | Group | What it lists |
 | --- | --- |
@@ -18,7 +18,7 @@ In a host that supports [MCP Apps](https://modelcontextprotocol.io/extensions/ap
 | Clocks | Your timers and schedules |
 | Web monitors | What you watch, with a label for its kind, such as Decision, Agent, or PyPI |
 
-Choose a group to see everything in it, or one of its items or an agent to see only those events. An amenity you build gets a group with its own name.
+Choose a group to see everything in it, or one of its items or an agent to see only those events. A plugin you build gets a group with its own name.
 
 ![The activity app, with channels, task boards, clocks, web monitors, and agents on the left and the latest events on the right](/images/activity.png)
 
@@ -40,6 +40,6 @@ The app opens with the latest 100 events, and **Show older events** loads more. 
 
 Connections and the list of who received an event cover the time since the server started. If several servers share a database, each one knows only its own.
 
-Anyone who can call tools on this server can open the app and see every subscription. To remove it, [turn off](/amenities#turn-one-off) `activity`.
+Anyone who can call tools on this server can open the app and see every subscription. To remove it, [turn off](/plugins#turn-one-off) `activity`.
 
 In other hosts, the agent gets the same as text. The app comes from the [`show_activity`](/reference/tools#show_activity) tool.

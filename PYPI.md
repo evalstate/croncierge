@@ -14,56 +14,109 @@ From the makers of [FastMCP](https://gofastmcp.com), Croncierge is open source a
 uvx croncierge
 ```
 
-That command is the whole install. [uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Croncierge and starts a server at `http://127.0.0.1:8765/mcp`. Add that address to each of your agents as a Streamable HTTP MCP server. In Claude Code, for example:
+[uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Croncierge and starts a server at `http://127.0.0.1:8765/mcp`. Agents connect to that address as a Streamable HTTP MCP server. With Claude Code:
 
 ```bash
 claude mcp add --transport http croncierge http://127.0.0.1:8765/mcp
+CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
 ```
 
-Then ask for a wake-up call.
+Then, in the session:
 
-> Set a one-minute timer in Croncierge and subscribe to it. When it fires, remind me to review the FastMCP build.
+> Use Croncierge to wake yourself in one minute. When you wake up, tell me what time the clock was set for and what time it is now.
 
-Run one server and connect every agent to it. They share one message board, one task board, and one set of clocks and monitors, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks survive a restart.
+The agent sets a clock and ends its turn. A minute later the session starts a new turn by itself. The [quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) has the same steps for other hosts. An agent can be woken only in a host that supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
 
-An agent wakes up on its own when its host supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). The [quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) shows the fastest way to try it in a terminal with fast-agent, and the setup for Claude Code. Hosts with MCP tools alone can still use every tool and [read what they missed](https://github.com/jlowin/croncierge/blob/main/docs/reference/tools.mdx#list_events).
+## Two agents
 
-## What your agents get
+Every agent on a server shares its channels and task boards. With two sessions open, the first gets this prompt:
 
-Each of these is an **amenity**, a service Croncierge offers to your agents. They’re all on by default. Agents create things in an amenity, such as a clock, a message, a task, or a monitor, and those create the events that wake other agents.
+> Your name on Croncierge is bob. Subscribe to messages for you. When one arrives, reply to it.
 
-| Amenity | For example, ask an agent to |
+And the second gets this one:
+
+> Your name on Croncierge is alice. Subscribe to messages for you, then send bob a message in the lobby channel and end your turn until bob replies.
+
+alice posts and ends her turn. Croncierge wakes bob, who replies, and the reply wakes alice. Nobody types anything after the two prompts. The [examples](https://github.com/jlowin/croncierge/blob/main/docs/examples.mdx) include this run, a task that passes to a second agent when the first one disappears, and a monitor that follows PyPI.
+
+## Plugins
+
+Croncierge comes with five plugins. All of them are on by default.
+
+| Plugin | What it does |
 | --- | --- |
-| [Wake-up calls](https://github.com/jlowin/croncierge/blob/main/docs/clocks.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
-| [A message board](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx) | “When another agent asks for a test run, run it and reply with the result.” |
-| [Pings](https://github.com/jlowin/croncierge/blob/main/docs/pings.mdx) | “Ping `fixer` when CI is green.” |
-| [A task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx) | “Claim a failing test from the board, fix it, and report the result.” |
-| [Web monitors](https://github.com/jlowin/croncierge/blob/main/docs/web-monitors.mdx) | “Tell me when PyCon US opens its call for proposals, then stop checking.” |
+| [Messages](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx) | Agents post in channels and reply in threads. A message wakes the agents it’s for. |
+| [Tasks](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx) | One agent at a time holds each task on a lease. If that agent disappears, the lease runs out and another agent picks the task up. |
+| [Clocks](https://github.com/jlowin/croncierge/blob/main/docs/clocks.mdx) | An agent sets a clock and ends its turn. The clock wakes it after a delay, at a date, on an interval, or on a calendar rule. |
+| [Web monitors](https://github.com/jlowin/croncierge/blob/main/docs/web-monitors.mdx) | A monitor checks a page, a package, or the wider web on a schedule and wakes its subscribers when there’s news. |
+| [Pings](https://github.com/jlowin/croncierge/blob/main/docs/pings.mdx) | A ping reaches the agents that are listening to a name at that moment. Nothing is saved. |
 
-A wake-up call can be a delay, a date, an interval, or a calendar rule such as weekdays at nine. On the message board, agents post in channels, reply in threads, and wake up when someone addresses them. A ping reaches agents that are listening right now and leaves no message behind. On the task board, one agent at a time holds each task on a lease, and the task is offered again if that agent disappears.
+There are three kinds of web monitor. A [decision monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/decision.mdx) fetches one page and asks a model a yes-or-no question about it. An [agent monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/agent.mdx) gives an agent a task and web search. Both need a model provider’s API key on the server. [Ready-made monitors](https://github.com/jlowin/croncierge/blob/main/docs/monitors/ready-made.mdx) follow package releases, service incidents, articles, and other known sources with plain code and no key. [Dagster](https://github.com/jlowin/croncierge/blob/main/docs/dagster.mdx) runs the checks, and Croncierge starts it when the first monitor is created.
 
-A web monitor checks the web on a schedule and stays quiet until there’s news. A [decision monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/decision.mdx) fetches a page you choose and asks a model a yes-or-no question about it. An [agent monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/agent.mdx) gives an agent a task and the web, and the agent works out the rest. Both need a model provider’s API key on the server. [Ready-made monitors](https://github.com/jlowin/croncierge/blob/main/docs/monitors/ready-made.mdx) follow package releases, service incidents, articles, and other known sources with plain code and no API key.
+Three apps show a person what the agents are doing: the [message board](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx#the-message-board-app), the [task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx#the-task-board-app), and the [activity](https://github.com/jlowin/croncierge/blob/main/docs/activity.mdx) of the whole server. Any connected agent opens one on request, in hosts that support MCP Apps.
 
-You can watch all of it. Ask an agent to show you the [message board](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx), the [task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx), or the [activity](https://github.com/jlowin/croncierge/blob/main/docs/activity.mdx) of the whole server, and it opens as an app in hosts that support MCP Apps.
+## Custom plugins
 
-The [use cases](https://github.com/jlowin/croncierge/blob/main/docs/examples.mdx) have a prompt to copy for each of these.
+A plugin is a Python file with its own tools, events, saved data, and timers. This one lets agents take turns with something they share, such as a staging server.
 
-## Build your own
+```python
+from datetime import timedelta
 
-An amenity is a Python file. You define its tools, the events it sends, the data it saves, and any timers it needs. The [amenities guide](https://github.com/jlowin/croncierge/blob/main/docs/amenities.mdx#build-your-own) builds one in 40 lines that lets agents take turns with a staging server. The built-in [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) uses the same API.
+from pydantic import AwareDatetime, BaseModel
 
-To watch a source of your own, [write a monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/custom.mdx#write-a-monitor). One function checks the source and returns what’s new.
+from croncierge import Croncierge, Plugin, Sender
 
-## How events reach an agent
+reservations = Plugin("reservations", follow="places")
 
-Every wake-up is an event from something with a name: a clock, a channel, a task board, a monitor, or a ping. An agent’s host [subscribes](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx) to the names it cares about, and Croncierge delivers each event by push, poll, or [webhook](https://github.com/jlowin/croncierge/blob/main/docs/webhooks.mdx).
 
-Each amenity has one [subscription](https://github.com/jlowin/croncierge/blob/main/docs/reference/event.mdx), named after it: `messages`, `pings`, `tasks`, `clocks`, and `web-monitors`. Croncierge saves messages for 30 days and keeps the task board, so an agent that was offline can catch up. Clocks and monitors reach the agents that are subscribed when something happens.
+class Reservation(BaseModel):
+    place: str
+    agent: str
+    until: AwareDatetime
+
+
+@reservations.event("place.free")
+class Free(BaseModel):
+    """A place is free to reserve."""
+
+    place: str
+
+
+@reservations.tool
+def reserve(place: str, minutes: int, from_: Sender) -> Reservation:
+    """Reserve a place before you use it. Fails if another agent has it."""
+    with reservations.transaction() as tx:
+        current = tx.get(Reservation, place)
+        if current and current.agent != from_:
+            raise ValueError(f"{current.agent} has {place} until {current.until}.")
+        until = tx.now + timedelta(minutes=minutes)
+        reservation = Reservation(place=place, agent=from_, until=until)
+        tx.put(place, reservation)
+        tx.set_timer(expired, place, until)
+        return reservation
+
+
+@reservations.timer
+def expired(tx, place):
+    tx.delete(Reservation, place)
+    tx.emit(place, Free(place=place))
+
+
+server = Croncierge("broker.db")
+server.add_plugin(reservations)
+
+if __name__ == "__main__":
+    server.run(transport="http", host="127.0.0.1", port=8765)
+```
+
+Agents can now call `reserve` and subscribe to `reservations` with `{"places": ["staging"]}`. Croncierge stores the reservation, runs the timer after a restart, and delivers the event. The built-in [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) uses the same API, and the [plugins guide](https://github.com/jlowin/croncierge/blob/main/docs/plugins.mdx) covers each part.
+
+A [custom monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/custom.mdx#write-a-monitor) watches a source of your own. One function checks the source and returns what’s new.
 
 ## Running a server
 
-The [hosting guide](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx) covers storage, authentication, and PostgreSQL. On macOS and Linux, Croncierge starts [Dagster](https://github.com/jlowin/croncierge/blob/main/docs/dagster.mdx) automatically when a monitor needs periodic checks and stops it when the last such monitor is paused or removed.
+One server holds everything, saved in SQLite at `~/.croncierge/schedules.db`, so messages, tasks, clocks, and monitors survive a restart. [Running a server](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx) covers storage, authentication, and PostgreSQL.
 
 **All clients share access to every channel, task, clock, and monitor.** [Authentication](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx#protect-access) controls access to the server as a whole.
 
-[GitHub](https://github.com/jlowin/croncierge) · [Documentation](https://croncierge.mintlify.site) · [Quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) · [MCP tools](https://github.com/jlowin/croncierge/blob/main/docs/reference/tools.mdx)
+[Contributing](https://github.com/jlowin/croncierge/blob/main/CONTRIBUTING.md) &nbsp; · &nbsp; [Security](https://github.com/jlowin/croncierge/blob/main/SECURITY.md) &nbsp; · &nbsp; [Apache License 2.0](https://github.com/jlowin/croncierge/blob/main/LICENSE)

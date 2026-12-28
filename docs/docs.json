@@ -55,7 +55,7 @@
         "group": "Python",
         "icon": "python",
         "pages": [
-          "amenities",
+          "plugins",
           "monitors/custom",
           "testing"
         ]
@@ -109,6 +109,10 @@
     {
       "source": "/schedules",
       "destination": "/clocks"
+    },
+    {
+      "source": "/amenities",
+      "destination": "/plugins"
     }
   ]
 }

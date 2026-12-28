@@ -88,13 +88,13 @@ export ANTHROPIC_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
-Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--monitor-env`. If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), use Python 3.11 to 3.13 and set the keys on the workers. To turn off agent and decision monitors, pass [`--disable web-monitors`](/amenities#turn-one-off).
+Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--monitor-env`. If you [run Dagster separately](/dagster#use-your-own-dagster-deployment), use Python 3.11 to 3.13 and set the keys on the workers. To turn off agent and decision monitors, pass [`--disable web-monitors`](/plugins#turn-one-off).
 
 Any client of the server can create agent monitors on your account with any model your keys allow, and a monitor keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes, and searches are billed by your provider. Set a spending limit there.
 
 If a check fails, [`get_monitor`](/reference/tools#get_monitor) shows the reason in `check.error`. The monitor tries again at the next interval.
 
-To change the shortest interval or the most turns, use [`WebMonitors(min_every="1h", max_turns=8)`](/amenities#turn-one-off).
+To change the shortest interval or the most turns, use [`WebMonitors(min_every="1h", max_turns=8)`](/plugins#turn-one-off).
 
 <Accordion title="Limit the models">
   To choose which models clients can use, or to set a default, bind the monitor type in a [monitor module](/monitors/custom#load-a-monitor-module).

@@ -39,7 +39,7 @@ Pass the settings alongside a `name`. For example, `when` goes directly in the a
 
 - `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A channel, a clock, a monitor and a [task board](/tasks) [can share a name](/subscriptions#shared-names).
 - `retention` is for channels, and defaults to `30d`. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
-- `stop_n` and `stop_at` [give a monitor an ending](/monitors/ready-made#stop-a-monitor-automatically). Monitors accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/clocks#fixed-intervals), once called `until`.
+- `stop_n` and `stop_at` [give a monitor an ending](/monitors/ready-made#stop-a-monitor-automatically). Monitors accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/clocks#intervals), once called `until`.
 - Set `preview` to `true` to validate the request without saving or starting anything.
 
 A short timer or a condition that already matches can produce an event right away. [Subscribe to the name first](/subscriptions#catch-the-first-alert) to catch the first alert.
@@ -501,7 +501,7 @@ Offer [work that one agent should do](/tasks) on a board. The first task on a ne
 }
 ```
 
-Set `assignee` to [the only agent that may claim it](/tasks#assign-a-task), and `blocked_by` to the IDs of [tasks that have to finish first](/tasks#wait-for-other-tasks).
+Set `assignee` to [the only agent that may claim it](/tasks#assignment), and `blocked_by` to the IDs of [tasks that have to finish first](/tasks#dependencies).
 
 ## claim_task
 
@@ -533,10 +533,10 @@ The agent that created the task, its assignee, and its holder can also change it
 
 | Setting | What it does |
 | --- | --- |
-| `blocked` | `true` [asks for help](/tasks#get-help-when-stuck) with the reason in `text`. `false` lets the work go on. |
-| `assignee` | [Passes the task on](/tasks#assign-a-task). An empty string opens it to anyone. |
+| `blocked` | `true` [asks for help](/tasks#blocked-tasks) with the reason in `text`. `false` lets the work go on. |
+| `assignee` | [Passes the task on](/tasks#assignment). An empty string opens it to anyone. |
 | `blocked_by` | Replaces the list of tasks it waits for |
-| `labels` | Replaces its [labels](/tasks#sort-by-label) |
+| `labels` | Replaces its [labels](/tasks#labels) |
 
 You can leave out `text` unless you report progress or set `blocked` to `true`. The task keeps its latest 50 updates.
 
@@ -574,7 +574,7 @@ Delete a [task board](/tasks) and all of its tasks. Tasks elsewhere that waited 
 
 ## show_tasks
 
-Show the tasks to a person, as an [app in the conversation](/tasks#see-the-board). In a host without MCP Apps, the agent gets the tasks as text.
+Show the tasks to a person, as an [app in the conversation](/tasks#the-task-board-app). In a host without MCP Apps, the agent gets the tasks as text.
 
 ```json show_tasks
 {"board": "tests"}
@@ -594,7 +594,7 @@ Every argument is optional. `name` shows one channel, board, clock or monitor, a
 
 ## list_events
 
-Read what one channel, board, clock or monitor has sent, oldest first. Give its `plugin` too, since each amenity has its own names. For a channel, that includes the replies in every thread. For a clock or a monitor, it lists [recent events](/subscriptions#what-is-kept) since the server last started. This leaves events and subscription cursors unchanged.
+Read what one channel, board, clock or monitor has sent, oldest first. Give its `plugin` too, since each plugin has its own names. For a channel, that includes the replies in every thread. For a clock or a monitor, it lists [recent events](/subscriptions#what-is-kept) since the server last started. This leaves events and subscription cursors unchanged.
 
 ```json list_events
 {"plugin": "messages", "name": "reviews"}

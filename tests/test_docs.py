@@ -766,7 +766,7 @@ async def test_configurable_wheels_type_from_guide(tmp_path, monkeypatch):
 async def test_plugins_guide_announces_a_free_place(tmp_path, monkeypatch):
     namespace = example(
         tmp_path,
-        "amenities.mdx",
+        "plugins.mdx",
         "reservations.py",
         **{'"broker.db"': repr(str(tmp_path / "broker.db"))},
     )

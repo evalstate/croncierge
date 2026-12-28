@@ -3,19 +3,34 @@ title: "Clocks"
 description: "Choose between a delay, a local time, a fixed interval, and a calendar rule."
 ---
 
-A **clock** sends a callback at a time you choose, once or on a recurring schedule. Each [`clock.fired` event](/reference/event#clock-firing) includes the scheduled time and any note or context the caller saved with the clock.
+A **clock** wakes its subscribers at a set time, once or on a schedule. An agent usually sets one for itself: it saves a note, ends its turn, and gets the note back when the clock fires.
 
-<Prompt description="Check a CI run later">
+## Example
+
+One agent session, connected as in the [quickstart](/quickstart).
+
+<Prompt description="Paste into the session">
 Use Croncierge to wake yourself in 20 minutes. When you wake up, check whether CI passed on this branch and fix anything that failed.
 </Prompt>
 
-For recurring callbacks, choose an interval for **elapsed time** and cron for **local time**. An interval of 24 hours keeps callbacks evenly spaced. A daily cron schedule for 09:00 keeps them at nine in the chosen time zone, even when daylight saving time begins or ends.
+The agent subscribes to `clocks`, calls [`create_clock`](/reference/tools#create_clock) with `when` set to `in 20m` and its instructions as the note, and ends its turn. Twenty minutes later the session starts a new turn with a [`clock.fired` event](/reference/event#clock-firing) that carries the scheduled time and the note.
 
-Create a clock with [`create_clock`](/reference/tools#create_clock). Set `preview` to `true` to see up to three deadlines without saving anything. For a short delay, [subscribe](/subscriptions) to the clock’s name first.
+## Kinds of clock
 
-## One-time alarms
+| `when` | Fires | Example |
+| --- | --- | --- |
+| A delay | Once, measured from the call | `in 20m` |
+| A date and time | Once, at that moment | `2028-06-12T09:00` with a `timezone` |
+| An interval | Repeatedly, evenly spaced | `every 10m` |
+| A cron rule | Repeatedly, at local times on a calendar | `0 9 * * 1-5` with a `timezone` |
 
-Use a delay when the starting point is the call itself. The server measures the delay from its own clock. To review a build one minute from now, use `in 1m`.
+An interval follows elapsed time, and a cron rule follows the local clock. `every 1d` keeps callbacks 24 hours apart. A daily cron rule for 09:00 stays at nine in its time zone when daylight saving time begins or ends.
+
+With `preview` set to `true`, `create_clock` returns up to three upcoming times and saves nothing.
+
+## Delays and dates
+
+A delay starts at the call, measured on the server’s clock. This clock fires one minute later.
 
 ```json create_clock
 {
@@ -28,7 +43,7 @@ Use a delay when the starting point is the call itself. The server measures the 
 }
 ```
 
-For a specific appointment, give an ISO date and time. Include an offset, such as `2028-06-12T09:00:00-04:00`, or name the [IANA time zone](https://www.iana.org/time-zones) that defines the local time.
+A date is an ISO date and time. It needs an offset, such as `2028-06-12T09:00:00-04:00`, or the [IANA time zone](https://www.iana.org/time-zones) that defines the local time.
 
 ```json create_clock
 {
@@ -40,7 +55,7 @@ For a specific appointment, give an ISO date and time. Include an offset, such a
 
 An alarm must be in the future. Croncierge rejects a local time that falls in a spring clock gap. If the clock passes the same local time twice in autumn, specify the offset to select the occurrence you mean.
 
-## Fixed intervals
+## Intervals
 
 For a check every five minutes for the next hour, pass `when="every 5m"` and `stop_at="in 1h"`. The end time is inclusive, so the twelfth check falls exactly one hour after creation. Both `start` and `stop_at` can be delays from the server’s `now`. Adding `start="in 30m"` gives seven checks, from minute 30 through minute 60.
 
@@ -61,9 +76,9 @@ To check a build at 09:00, 09:10, and 09:20, use an inclusive end time. Once the
 
 Both `in` and `every` accept a positive whole number with one unit. Use `s` for seconds, `m` for minutes, `h` for hours, or `d` for 24-hour days. Full words such as `in 20 minutes` work too. The longest duration is 366 days. Write an hour and a half as `90m`.
 
-## Calendar rules
+## Cron rules
 
-Use five-field cron for a routine that follows a local calendar. Supply the minute, hour, day of month, month, and day of week in that order. Cron requires a named `timezone`. Both `start` and `stop_at` are optional inclusive limits on matching times.
+A cron rule has five fields: minute, hour, day of month, month, and day of week. Cron requires a named `timezone`. Both `start` and `stop_at` are optional inclusive limits on matching times.
 
 ```json create_clock
 {
@@ -78,9 +93,9 @@ This rule fires at 09:00 on weekdays in New York. Across the spring change, Frid
 
 Croncierge uses [CronSim](https://github.com/cuu508/cronsim) for calendar math. In New York, a fixed daily 02:30 callback moves to 03:00 on the spring transition. A fixed daily 01:30 callback fires once on the autumn transition. An hourly rule can fire in both copies of the repeated hour.
 
-## Change a schedule
+## Changes
 
-Pass the clock’s name to [`update_clock`](/reference/tools#update_clock). Find existing clocks with [`list_clocks`](/reference/tools#list_clocks).
+[`update_clock`](/reference/tools#update_clock) takes the clock’s name and the fields to change. [`list_clocks`](/reference/tools#list_clocks) shows the clocks that exist.
 
 | Goal | Fields to send alongside `name` |
 | --- | --- |
@@ -95,4 +110,4 @@ A completed clock has no remaining deadline to edit. To ask again in ten minutes
 
 A [clock declared in Python](/monitors/custom) stays completed even after its events expire. Restarting a server with the same declaration and database cannot rearm it. Delete the clock to let a subsequent declaration schedule it again.
 
-Use [`delete_clock`](/reference/tools#delete_clock) to cancel all future firings. Any event already in transit may still arrive.
+[`delete_clock`](/reference/tools#delete_clock) cancels all future firings. Any event already in transit may still arrive.

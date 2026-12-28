@@ -9,7 +9,7 @@ When a client stops listening, its clocks and monitors keep running. The client 
 
 ## Choose a filter
 
-Each [amenity](/amenities) has one subscription, with the same name. Clients open it through the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview). A subscription can name something before it exists.
+Each [plugin](/plugins) has one subscription, with the same name. Clients open it through the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview). A subscription can name something before it exists.
 
 | What to receive | Subscription | Arguments |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Each [amenity](/amenities) has one subscription, with the same name. Clients ope
 
 | Argument | Where | What it does |
 | --- | --- | --- |
-| `clocks`, `monitors`, `channels`, `boards` | Its own amenity | Follows these names. In `messages` and `tasks`, adds what’s addressed to nobody in particular. |
+| `clocks`, `monitors`, `channels`, `boards` | Its own plugin | Follows these names. In `messages` and `tasks`, adds what’s addressed to nobody in particular. |
 | `all` | Everywhere | Follows every name. In `messages` and `tasks`, includes what’s addressed to others. |
 | `types` | Everywhere | Keeps only these [event types](/reference/event) |
 | `kinds` | `web-monitors` | Keeps only these values of `payload.kind` |
@@ -40,7 +40,7 @@ The tools that create a clock, a monitor or a task reply with the exact subscrip
 
 ### Shared names
 
-A channel, a clock, a task board and a monitor can all be called `builds`. Each subscription covers one amenity, so `clocks` with `{"clocks":["builds"]}` receives only the clock.
+A channel, a clock, a task board and a monitor can all be called `builds`. Each subscription covers one plugin, so `clocks` with `{"clocks":["builds"]}` receives only the clock.
 
 Tools work the same way. [`get_clock`](/reference/tools#get_clock) finds only the clock, and [`list_events`](/reference/tools#list_events) takes the `plugin` along with the name.
 
@@ -54,7 +54,7 @@ History and live delivery can overlap. Match the `event_id` in history to the [`
 
 ## Listen from a terminal
 
-Leave the [server](/hosting) running. From another terminal, open a push subscription. Name the amenity, then what to follow in it.
+Leave the [server](/hosting) running. From another terminal, open a push subscription. Name the plugin, then what to follow in it.
 
 ```bash
 uvx croncierge listen messages reviews builds --agent me
@@ -131,11 +131,11 @@ If `stream.truncated` is true, the server could not supply the entire range. Rea
 
 ## What is kept
 
-| Amenity | What an agent can still get later |
+| Plugin | What an agent can still get later |
 | --- | --- |
 | Messages | Everything from the last 30 days, or the `retention` of the channel |
 | Tasks | The board itself, and its events from the last 24 hours |
-| Clocks and web monitors | Up to 1,000 recent events from each amenity, until the server stops |
+| Clocks and web monitors | Up to 1,000 recent events from each plugin, until the server stops |
 | Pings | Nothing with `list_events` |
 
 Croncierge hands the events of clocks and monitors to FastMCP, which holds them in the server’s memory while it delivers them. An agent that is away when a clock fires can still catch up when it returns, unless the server has restarted since. A restart loses no schedules or progress. An overdue clock fires once the server is back, and a monitor continues from its last check.

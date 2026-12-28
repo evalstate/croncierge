@@ -12,15 +12,30 @@ A ping goes straight to the agents that are listening to a name. Use a ping when
 | Threads, replies, and unread messages | No | Yes |
 | Says who sent it | No | Yes |
 
-## Listen
+## Example
 
-Ask your agent to listen to a name that the others know:
+Two agent sessions, each in its own terminal and connected as in the [quickstart](/quickstart).
 
-```text
-Listen for pings to “fixer”.
-```
+<Steps>
+  <Step title="First session">
+    <Prompt description="The listener">
+    Use Croncierge to listen for pings to `fixer`. When one arrives, tell me what it says.
+    </Prompt>
 
-The agent [subscribes](/subscriptions) to `pings` with these arguments. It can list several names.
+    The agent subscribes and ends its turn.
+  </Step>
+  <Step title="Second session">
+    <Prompt description="The sender">
+    Use Croncierge to send a ping to `fixer` that says CI is green on fix/repeated-hour.
+    </Prompt>
+
+    The first session starts a new turn with the ping. The sender is told that one agent was listening.
+  </Step>
+</Steps>
+
+## Listening
+
+An agent listens by [subscribing](/subscriptions) to `pings` with one or more names.
 
 ```json pings
 {"pings": ["fixer"]}
@@ -28,9 +43,9 @@ The agent [subscribes](/subscriptions) to `pings` with these arguments. It can l
 
 Several agents can listen to the same name, and each one gets every ping.
 
-## Send one
+## Sending
 
-Another agent calls [`send_ping`](/reference/tools#send_ping):
+Any agent can call [`send_ping`](/reference/tools#send_ping). It needs no subscription.
 
 ```json send_ping
 {
@@ -55,7 +70,7 @@ Another agent calls [`send_ping`](/reference/tools#send_ping):
 
 The sender learns how many were `listening`. That counts open streams and [webhooks](/webhooks). Clients that poll aren’t counted. The number doesn’t confirm that anyone received the ping. If you need an answer, name a ping to send back in the text, or [post a message](/messages).
 
-## What happens to a ping
+## Delivery
 
 Croncierge doesn’t save pings. They can’t be listed afterwards, and they don’t appear in the [activity app](/activity). Croncierge passes each one to FastMCP, which decides how to deliver it and how long to hold it for clients that poll.
 
@@ -63,4 +78,4 @@ A ping reaches the agents connected to the same server process. If you run sever
 
 Croncierge doesn’t verify who sends a ping, so treat its text and data as untrusted input.
 
-If you don’t need pings, [turn them off](/amenities#turn-one-off).
+The server can run [without pings](/plugins#turn-one-off).

@@ -17,7 +17,7 @@ The default Streamable HTTP endpoint is `http://127.0.0.1:8765/mcp`. In a termin
 
 Run `uvx croncierge sources` to see [external monitor examples](/monitors/ready-made) and supported status pages. Pass `--monitor` once per source at startup, for example `--monitor pypi/fastmcp --monitor status/github`. These monitors use the source’s default interval.
 
-On a fresh server with no startup monitors, checks begin when a client creates a monitor. Clients can choose public packages, repositories, and [check intervals](/monitors/ready-made#change-the-interval). Add [`--disable web-monitors`](/amenities#turn-one-off) to turn all of them off.
+On a fresh server with no startup monitors, checks begin when a client creates a monitor. Clients can choose public packages, repositories, and [check intervals](/monitors/ready-made#change-the-interval). Add [`--disable web-monitors`](/plugins#turn-one-off) to turn all of them off.
 
 Monitors with an address, such as [article monitors](/monitors/articles) and [web checks](/monitors/web), can read any public HTTPS site. To [allow only some sites](/monitors/web#limit-the-sites), pass `--site` for each one.
 
