@@ -16,7 +16,7 @@ The embedded Dagster keeps its runs in a folder beside the database, named after
 DAGSTER_HOME=~/.croncierge/schedules.db.dagster \
   CRONCIERGE_DB=~/.croncierge/schedules.db \
   uvx --with croncierge --with dagster-webserver==1.13.35 \
-  dagster-webserver -m croncierge.dagster
+  dagster-webserver --read-only -m croncierge.dagster
 ```
 
 The UI is at `http://127.0.0.1:3000`. **Runs** lists every check, newest first, with its status, duration and logs. Each monitor has one job.
@@ -25,7 +25,7 @@ The UI is at `http://127.0.0.1:3000`. **Runs** lists every check, newest first, 
   <img src="/images/dagster-runs.png" alt="The Dagster UI’s Runs page with two successful checks of a PyPI monitor" />
 </Frame>
 
-The folder exists once the server has had a monitor. Croncierge keeps running the checks. The web server only shows them.
+The folder exists once the server has had a monitor. Croncierge keeps running the checks. With `--read-only`, the UI shows them and changes nothing.
 
 ## Example
 

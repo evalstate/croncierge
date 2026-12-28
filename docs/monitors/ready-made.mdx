@@ -12,13 +12,13 @@ A ready-made monitor reads a known source with plain code. It needs no model and
 Subscribe to Croncierge’s PyPI monitor for FastMCP. Send me the version number and a link for each new release.
 </Prompt>
 
-Croncierge checks PyPI every five minutes by default. The first check records existing versions quietly. When a new stable version appears, Croncierge sends the version number and a link to your subscribed app.
+Croncierge checks PyPI every five minutes by default. The first check records existing versions quietly. When a new stable version appears, Croncierge sends subscribers the version number and a link.
 
 ## Sources
 
-These sources need no model. The first eight work on a default server. If yours isn’t here, an agent monitor or a decision monitor can probably cover it, or you can [write a monitor](/monitors/custom#a-monitor-in-python) in Python.
+These sources need no model. The first eight work on a default server. A source that isn’t here can usually be covered by an agent monitor, a decision monitor, or a [monitor written in Python](/monitors/custom#a-monitor-in-python).
 
-| Source | What you need |
+| Source | What it needs |
 | --- | --- |
 | [PyPI releases](/monitors/pypi) | The Python package name |
 | [npm releases](/monitors/npm) | The package name, including its scope if it has one |
@@ -32,7 +32,7 @@ These sources need no model. The first eight work on a default server. If yours 
 | [Product prices](/monitors/prices) | A product ID from a connected catalog and a price threshold |
 | [X posts](/monitors/x) | A public username and a server with X API access |
 
-To see what your own server offers, ask your agent [what Croncierge supports](/reference/tools#tool-discovery).
+A connected agent can list [what its server supports](/reference/tools#tool-discovery).
 
 <Accordion title="Supported status pages">
   <Services />
@@ -42,7 +42,7 @@ Ready-made monitors for new items skip what’s already there on the first check
 
 ## Status of a monitor
 
-You can check that a monitor is running before anything changes.
+A monitor’s status shows that it is running before anything changes.
 
 <Prompt description="Check FastMCP">
 Show me when Croncierge last checked FastMCP on PyPI successfully. Confirm whether you’re subscribed to that monitor.
@@ -50,12 +50,12 @@ Show me when Croncierge last checked FastMCP on PyPI successfully. Confirm wheth
 
 In the [viewer](/inspect#check-a-monitor), look for **Listening** and a **Checked** time beside the monitor.
 
-A successful check means Croncierge can read the source. No events is normal until the next release. To notify you automatically, your app also needs to support [MCP Events](/subscriptions) and keep a subscription active.
+A successful check means Croncierge can read the source. No events is normal until the next release. An agent is woken for a release only in a host that supports [MCP Events](/subscriptions) and holds a subscription.
 
-If your app supports only MCP tools, it can still create the monitor. You won’t get an automatic message. Ask for updates when you return, for example “Show me the FastMCP releases Croncierge has seen.” It can list [recent events](/subscriptions#what-is-kept) since the server last started.
+A host with MCP tools alone can still create the monitor. Nothing wakes its agent, so the question has to be asked, for example “Show me the FastMCP releases Croncierge has seen.” The agent can list [recent events](/subscriptions#what-is-kept) since the server last started.
 
 <Accordion title="Check from a terminal">
-  From a terminal, call [`get_monitor`](/reference/tools#get_monitor) for just the monitor you want. Use its name from the creation receipt. This example assumes the [server](/hosting#start) is running on port `8765` and the monitor is named `fastmcp-releases`.
+  From a terminal, call [`get_monitor`](/reference/tools#get_monitor) with the monitor’s name from the creation receipt. This example assumes the [server](/hosting#start) is running on port `8765` and the monitor is named `fastmcp-releases`.
 
   ```bash
   uvx fastmcp call \
@@ -68,7 +68,7 @@ If your app supports only MCP tools, it can still create the monitor. You won’
 
 ## Intervals
 
-Checks start when you add a monitor. You can choose a different schedule for each one.
+Checks start when a monitor is added. Each monitor has its own schedule.
 
 <Prompt description="Two Python packages">
 Set up two PyPI monitors in Croncierge, one for FastMCP every ten minutes and one for Dagster every three days. Subscribe to both and tell me about new releases.
@@ -80,13 +80,13 @@ On a default server, [Dagster](/dagster#schedules) checks both packages as soon 
 
 ## Automatic stop
 
-A monitor runs until you pause or delete it. If you only need it for a while, say when it should end.
+A monitor runs until someone pauses or deletes it, unless it has an ending.
 
 <Prompt description="The next FastMCP release">
 Watch FastMCP on PyPI in Croncierge and tell me about the next release, then stop. Give up after 30 days.
 </Prompt>
 
-Your agent can set either of these when it creates the monitor. The first one met turns the monitor off.
+An agent can set either of these when it creates the monitor. The first one met turns the monitor off.
 
 | Setting | The monitor ends |
 | --- | --- |
@@ -104,11 +104,11 @@ Your agent can set either of these when it creates the monitor. The first one me
 
 The monitor’s status becomes `completed`, and the monitor disappears when its last event expires. A monitor that reaches its end time sends no extra event. Everyone following a monitor shares its ending, so create one with a different interval if someone else needs the same source for longer.
 
-An [agent monitor](/monitors/agent#endings) can also stop on a condition you describe.
+An [agent monitor](/monitors/agent#endings) can also stop on a condition in plain English.
 
 ## Settings
 
-If you’re building an MCP client, [subscribe before creating a monitor](/subscriptions#subscribing-before-something-exists) that could alert on its first check.
+An MCP client should [subscribe before creating a monitor](/subscriptions#subscribing-before-something-exists) that could alert on its first check.
 
 <Accordion title="Follow two packages and a GitHub repository over MCP">
   Call [`create_pypi_monitor`](/reference/tools#create_pypi_monitor) once for each package. Reuse an existing monitor if it already checks the same source at that interval.
@@ -139,7 +139,7 @@ If you’re building an MCP client, [subscribe before creating a monitor](/subsc
   }
   ```
 
-  Subscribe to `web-monitors` with the monitor names you chose. If you reused an existing monitor, substitute its name.
+  Subscribe to `web-monitors` with the monitor names.
 
   ```json web-monitors
   {
@@ -151,7 +151,7 @@ If you’re building an MCP client, [subscribe before creating a monitor](/subsc
   }
   ```
 
-  The two FastMCP monitors report different events. A stable package upload to PyPI produces `pypi.release` with the version in `payload.version`. A published GitHub release produces `github.release` with the tag in `payload.details.tag`. If the same version appears in both places, you can receive two callbacks.
+  The two FastMCP monitors report different events. A stable package upload to PyPI produces `pypi.release` with the version in `payload.version`. A published GitHub release produces `github.release` with the tag in `payload.details.tag`. If the same version appears in both places, a subscriber receives two callbacks.
 </Accordion>
 
 <Accordion title="Change the interval over MCP">

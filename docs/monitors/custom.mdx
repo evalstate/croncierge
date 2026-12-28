@@ -1,14 +1,14 @@
 ---
 title: "Custom monitors"
-description: "Install a monitor or give agents an MCP tool to create their own monitors from your Python code."
+description: "A monitor written in Python, installed on the server or offered to agents as a tool that creates monitors."
 ---
 
-A monitor checks a source and sends an event when something changes. When you write one in Python, you choose who supplies its settings.
+A monitor checks a source and sends an event when something changes. A monitor written in Python gets its settings in one of two ways.
 
-- Pass a **monitor instance** to `WebMonitors` when you know what to watch. Clients can [subscribe](/subscriptions) to it by name as soon as the server starts.
-- Register a **[monitor type](#configurable-types)** in `monitor_types` when clients should choose the settings. Croncierge turns your Pydantic model into an MCP tool such as `create_wheels_monitor`.
+- A **monitor instance** passed to `WebMonitors` has fixed settings. Clients can [subscribe](/subscriptions) to it by name as soon as the server starts.
+- A **[monitor type](#configurable-types)** registered in `monitor_types` lets clients choose the settings. Croncierge turns its Pydantic model into an MCP tool such as `create_wheels_monitor`.
 
-In both cases, Croncierge stores the events and delivers them through the [`web-monitors` subscription](/subscriptions). For a [polling monitor](#a-monitor-in-python), put your definitions in a Python file that both Croncierge and its Dagster workers can load.
+In both cases, Croncierge stores the events and delivers them through the [`web-monitors` subscription](/subscriptions). The definitions of a [polling monitor](#a-monitor-in-python) go in a Python file that both Croncierge and its Dagster workers can load.
 
 ## Channels and clocks at startup
 
@@ -91,7 +91,7 @@ class WheelMonitor(Monitor):
 monitors = [WheelMonitor("local-wheels", every=5)]
 ```
 
-Start the server with your file. This installs a single monitor named `local-wheels` and starts [embedded Dagster](/dagster). Clients can subscribe by name. To let them create their own wheel monitors, [offer a configurable type](#configurable-types).
+The server starts with the file. This installs a single monitor named `local-wheels` and starts [embedded Dagster](/dagster). Clients can subscribe by name. A [configurable type](#configurable-types) lets them create their own wheel monitors.
 
 ```bash
 uvx croncierge --monitor-module ./wheels.py --db wheels.db --port 8766
@@ -148,7 +148,7 @@ def build_wheels(settings: Settings) -> WheelMonitor:
 monitor_types = [MonitorType("wheels", Settings, build_wheels, cadence_field="seconds")]
 ```
 
-Restart with a fresh database so you can try creating a monitor from scratch.
+A restart with a fresh database starts with no monitors.
 
 ```bash
 uvx croncierge --monitor-module ./wheels.py --db checks.db --port 8766
@@ -212,9 +212,9 @@ The last two assertions cover both sides of a restart. If the worker stops befor
 
 ## Monitor modules
 
-The `--monitor-module` flag accepts a trusted Python file or an installed module such as `my_package.monitors`. Export `monitors` for fixed polling instances, `monitor_types` for client-configurable polling monitors, or both. The operator chooses the code. MCP clients can supply only the settings you expose.
+The `--monitor-module` flag accepts a trusted Python file or an installed module such as `my_package.monitors`. Export `monitors` for fixed polling instances, `monitor_types` for client-configurable polling monitors, or both. The operator chooses the code. MCP clients can supply only the settings the type exposes.
 
-If you embed Croncierge in Python, pass the same file to the server.
+A server embedded in Python takes the same file.
 
 ```python
 from croncierge import Croncierge, WebMonitors
