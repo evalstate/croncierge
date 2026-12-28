@@ -174,7 +174,9 @@ from croncierge import Croncierge, WebMonitors
 server = Croncierge("checks.db", plugins=[WebMonitors(module="./wheels.py")])
 ```
 
-Checks run in a separate process with only a few environment variables. `--monitor-env PRODUCT_PRICES` passes one along by name, and the [price monitor](/monitors/prices#connect-a-price-source) has an example. In Python, that’s `dagster_env={"PRODUCT_PRICES": os.environ["PRODUCT_PRICES"]}` on `Croncierge`. With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), the module and the variables have to be set up there too.
+A server written in Python can also start a monitor directly, with `server.add_monitor(WheelMonitor("wheels"))`.
+
+[Dagster](/dagster) starts every check and records its result, and the check itself runs in the server’s process. A monitor can therefore use the server’s environment variables and anything else the program has loaded. `poll` shares an event loop with the rest of the server, so slow work that isn’t `async` belongs in `asyncio.to_thread`. With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), checks run on its workers instead, which need the module and the variables too.
 
 ## A single check
 

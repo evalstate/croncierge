@@ -4,7 +4,6 @@ import json
 import os
 from collections.abc import Iterable, Sequence
 from copy import copy
-from importlib import import_module
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -26,7 +25,7 @@ from .plugins import Plugin
 from .site_checks import site_check_types
 from .weather import rain
 
-# Scheduled checks run in another process, which reads the operator's settings here.
+# Set on external Dagster workers, which don't have the server's settings.
 LIMITS = "CRONCIERGE_WEB_MONITORS"
 _OF_AGENTS = ("min_every", "max_turns", "agent_retries")
 
@@ -37,7 +36,6 @@ class WebMonitors(Plugin):
     a yes/no question about it. An agent monitor gives an agent a task to browse for."""
 
     _keeps_records = False
-    _loaded: frozenset[str] = frozenset()
 
     @property
     def sends_events(self) -> bool:
@@ -66,7 +64,7 @@ class WebMonitors(Plugin):
             types: More kinds of monitor for agents to create. One with the name of a
                 ready-made kind replaces it.
             module: A Python file or module that exports monitors or monitor_types.
-                Scheduled checks run in another process, which imports them from here.
+                Your own Dagster deployment needs the same module on its workers.
             sites: The only sites that monitors with an address may read, such as
                 https://news.ycombinator.com. By default they can read any public page.
                 Agent monitors browse with their provider's tools, so this doesn't
@@ -75,8 +73,7 @@ class WebMonitors(Plugin):
                 it's up to whoever creates the monitor.
             ai: A Dagster AI client, dagster_ai.AI(...), with your own settings for
                 decision and agent monitors, such as models, timeout, retries, fallbacks,
-                threshold and max_tokens. A subclass has to run in this process, with
-                scheduler="local". Your own Dagster deployment doesn't get these
+                threshold and max_tokens. Your own Dagster deployment doesn't get these
                 settings. Put them in a module that its workers import.
             max_turns: Dagster AI's max_turns for every agent monitor.
             agent_retries: Dagster AI's agent_retries for every agent monitor.
@@ -99,10 +96,6 @@ class WebMonitors(Plugin):
             "max_links": max_links,
             "max_new_links": max_new_links,
         }
-        # Dagster AI's own client is only settings. A subclass can hold live objects.
-        plain = ai is not None and type(ai) is import_module("dagster_ai").AI
-        saved = {"ai": ai.model_dump(mode="json")} if plain else {}
-        self._worker_env = {LIMITS: json.dumps(limits | saved)}
         loaded: tuple[MonitorType[Any], ...] = ()
         self._declared = tuple(monitors)
         if module is not None:
@@ -110,17 +103,11 @@ class WebMonitors(Plugin):
             if module.endswith(".py"):
                 module = str(Path(module).expanduser().resolve())
             loaded, found = declarations(module)
-            self._loaded = frozenset(monitor.name for monitor in found)
             self._declared += tuple(copy(monitor) for monitor in found)
-            self._worker_env["CRONCIERGE_MONITORS_MODULE"] = module
         own = (*types, *loaded)
         ready = _ready_made(limits, ai)
         names = {each.name for each in own}
         self._types = (*own, *(each for each in ready if each.name not in names))
-        # These hold objects that only exist in this process.
-        self._inline = frozenset(each.name for each in types)
-        if ai is not None and not plain:
-            self._inline |= {"decision", "agent"} - names
         self._creates = frozenset(
             {*PUBLIC_TYPES, rain.name, *(each.name for each in self._types)}
         )
@@ -149,8 +136,5 @@ def _ready_made(limits: dict[str, Any], ai: Any = None) -> tuple[MonitorType[Any
 
 
 def worker_types() -> tuple[MonitorType[Any], ...]:
-    """The same types in a process that runs scheduled checks."""
-    limits = json.loads(os.getenv(LIMITS) or "{}")
-    settings = limits.pop("ai", None)
-    ai = import_module("dagster_ai").AI(**settings) if settings else None
-    return _ready_made({"sites": None} | limits, ai)
+    """The ready-made types on a team's own Dagster workers, with the limits set there."""
+    return _ready_made({"sites": None} | json.loads(os.getenv(LIMITS) or "{}"))

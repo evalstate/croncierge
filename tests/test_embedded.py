@@ -30,7 +30,7 @@ assert os.getsid(0) == os.getpid()
 assert "CRONCIERGE_TOKEN" not in os.environ
 assert "CRONCIERGE_WEBHOOK_KEY" not in os.environ
 assert "PYTHONPATH" not in os.environ
-assert os.environ["CUSTOM"] == "ok"
+assert os.environ["CRONCIERGE_CHECKS"].startswith("/tmp/croncierge-")
 assert sys.argv[1] == "example.defs"
 
 def record(action):
@@ -51,11 +51,16 @@ record("stop")
     monkeypatch.setattr(_embedded, "__file__", str(guard))
     monkeypatch.setenv("CRONCIERGE_TOKEN", "private")
     monkeypatch.setenv("PYTHONPATH", str(tmp_path))
-    return EmbeddedDagster(
-        tmp_path / "control.log",
-        env={"CUSTOM": "ok", "CRONCIERGE_WEBHOOK_KEY": "private", "DAGSTER_HOME": "/"},
-        module="example.defs",
-    )
+    monkeypatch.setenv("CRONCIERGE_WEBHOOK_KEY", "private")
+    return EmbeddedDagster(tmp_path / "control.log", check, module="example.defs")
+
+
+async def check(feed_id, revision):
+    if feed_id == "slow":
+        await asyncio.sleep(60)
+    if feed_id == "bug":
+        raise RuntimeError
+    return None if revision == 1 else "HTTP 503"
 
 
 async def wait_until(predicate):
@@ -83,6 +88,23 @@ async def test_idle_burst_reload_stop_and_reactivate(broker):
     rows = [line.split() for line in path.read_text().splitlines()]
     assert [op for op, pid in rows] == ["start", "reload", "stop", "start", "stop"]
     assert rows[0][1] == rows[1][1] != rows[3][1]
+
+
+async def test_runs_ask_the_server_for_their_checks(broker, caplog):
+    async def ask(*request):
+        path = broker._environment()["CRONCIERGE_CHECKS"]
+        return await asyncio.to_thread(_embedded.ask, path, *request)
+
+    async with broker:
+        await wait_until(lambda: Path(broker._socket).exists())
+        assert await asyncio.gather(ask("a", 1), ask("a", 2)) == [None, "HTTP 503"]
+        assert await ask("bug", 1) == "no result from the server"
+        assert "Cannot run a check." in caplog.text
+        slow = asyncio.create_task(ask("slow", 1))
+        await asyncio.sleep(0.1)
+    # Closing the server ends a check that is still going.
+    async with asyncio.timeout(5):
+        assert await slow == "no result from the server"
 
 
 async def test_guard_crash_restarts_without_another_change(broker, caplog):

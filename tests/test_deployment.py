@@ -1,17 +1,13 @@
 """Run the broker through registration and controlled code-location failures."""
 
 import asyncio
-import json
 import sys
 from contextlib import suppress
-from types import MappingProxyType
 
 import pytest
 from fastmcp import Client
-from pydantic import BaseModel
-from support import Message, build_server
 
-from croncierge import Croncierge, DagsterDeployment, Monitor, MonitorType, SQLiteStore
+from croncierge import Croncierge, DagsterDeployment, SQLiteStore
 from croncierge._deployment import DeploymentSync
 from croncierge._embedded import EmbeddedDagster
 from croncierge._producers import declarations
@@ -244,11 +240,6 @@ async def test_deployment_outage_never_blocks_broker_or_publishes_secrets(
             ],
             "CRONCIERGE_POSTGRES_DSN",
         ),
-        (["--monitor-env", "MISSING_CUSTOM_KEY"], "Missing environment"),
-        (["--monitor-env", "CRONCIERGE_DAGSTER_TOKEN"], "that a monitor needs"),
-        (["--monitor-env", "CRONCIERGE_WEBHOOK_KEY"], "that a monitor needs"),
-        (["--monitor-env", "CRONCIERGE_TOKEN"], "that a monitor needs"),
-        (["--monitor-env", "CRONCIERGE_POSTGRES_DSN"], "that a monitor needs"),
     ],
 )
 def test_invalid_cli_settings_fail_before_a_server_is_started(
@@ -257,7 +248,6 @@ def test_invalid_cli_settings_fail_before_a_server_is_started(
     for name in (
         "CRONCIERGE_DAGSTER_TOKEN",
         "CRONCIERGE_POSTGRES_DSN",
-        "MISSING_CUSTOM_KEY",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
@@ -287,9 +277,7 @@ def test_module_config_error_never_contains_secrets(tmp_path):
         declarations(str(script))
 
 
-def test_cli_loads_trusted_module_and_only_passes_declared_variables(
-    tmp_path, monkeypatch
-):
+def test_cli_loads_a_module_and_dagster_gets_no_variables(tmp_path, monkeypatch):
     script = tmp_path / "sources.py"
     script.write_text("""from pydantic import BaseModel
 from croncierge import Monitor
@@ -300,7 +288,6 @@ class Source(Monitor):
 monitors = [Source("test", every=600)]
 """)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("INCLUDED", "pass")
     monkeypatch.setenv("UNRELATED", "private")
     monkeypatch.setenv("CRONCIERGE_TOKEN", "another-private-key")
     monkeypatch.setattr(
@@ -312,8 +299,6 @@ monitors = [Source("test", every=600)]
             "test.db",
             "--monitor-module",
             "./sources.py",
-            "--monitor-env",
-            "INCLUDED",
             "--site",
             "https://example.com",
         ],
@@ -325,28 +310,5 @@ monitors = [Source("test", every=600)]
     runtime = server._broker.embedded
     assert isinstance(runtime, EmbeddedDagster)
     env = runtime._environment()
-    assert env["INCLUDED"] == "pass"
     assert "UNRELATED" not in env and "CRONCIERGE_TOKEN" not in env
-    assert env["CRONCIERGE_MONITORS_MODULE"] == str(script.resolve())
-    limits = json.loads(env["CRONCIERGE_WEB_MONITORS"])
-    assert limits["sites"] == ["https://example.com"]
     assert server._broker.store.get("test")
-
-
-async def test_embedded_rejects_in_process_only_feeds_before_saving(tmp_path):
-    class Source(Monitor):
-        event_models = MappingProxyType({"found": Message})
-
-        async def poll(self, cursor):
-            return None
-
-    class Settings(BaseModel):
-        text: str
-
-    custom = MonitorType("custom", Settings, lambda cfg: Source(cfg.text))
-    server = build_server(tmp_path / "server.db", types=[custom])
-    with pytest.raises(ValueError, match="module"):
-        await server.create_monitor("bad", type="custom", config={"text": "watch"})
-    with pytest.raises(ValueError, match="module"):
-        server.add_monitor(Source("bad"))
-    assert await server.list_monitors() == []

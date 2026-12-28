@@ -1,6 +1,7 @@
 """A job and a running Dagster trigger for each configured monitor."""
 
 import asyncio
+import os
 import time
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -8,6 +9,7 @@ from hashlib import sha256
 
 import dagster as dg
 
+from ._embedded import CHECKS, ask
 from ._producers import check, worker_store
 from ._registrations import Registration, registry_schema
 from .sqlite import SQLStore
@@ -74,7 +76,11 @@ class MonitorComponent(dg.Component):
                 return
             if target := self._due(store, time.time()):
                 feed, cursor = target
-                saved = asyncio.run(check(store, feed, cursor, environment=True))
+                if server := os.getenv(CHECKS):
+                    if error := ask(server, feed.id, feed.revision):
+                        raise dg.Failure(f"The check failed: {error}")
+                    return
+                saved = asyncio.run(check(store, feed, cursor))
                 if not saved and store.poll_target(
                     feed.id, feed.revision, self.registration.every
                 ):

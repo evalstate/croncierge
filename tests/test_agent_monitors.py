@@ -13,8 +13,7 @@ from fastmcp import Client
 from support import build_server, sent
 
 from croncierge import Croncierge, Monitor, MonitorError, SQLiteStore
-from croncierge._ai import PROVIDER_KEYS
-from croncierge._producers import check
+from croncierge._producers import check, resolve
 from croncierge.agent_monitors import AgentMonitorConfig, agent_monitor_type
 from croncierge.definitions import Definition
 
@@ -261,7 +260,9 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
         feed = store.get("cfp")
         store.schedule_polls([(feed, 3600)])
         replies.append(report("Open"))
-        assert await check(store, feed, store.position(feed), monitor_types=[kind])
+        assert await check(
+            store, feed, store.position(feed), lambda f: resolve(f, [kind], ())
+        )
         assert store.registered_polls() == []
     feed = store.get("cfp")
     assert feed.completed_at and not store.due_polls(9e9, limit=5)
@@ -360,7 +361,9 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
     [feed] = store.list_feeds()
     store.schedule_polls([(feed, 3600)])
     replies.append(report(problem="Search is down."))
-    assert not await check(store, feed, store.position(feed), monitor_types=[kind])
+    assert not await check(
+        store, feed, store.position(feed), lambda f: resolve(f, [kind], ())
+    )
     status = store.poll_status(feed)
     assert (
         status
@@ -368,7 +371,9 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
         and "Search is down" in (status.error or "")
     )
     replies.append(report("Flood"))
-    assert await check(store, feed, store.position(feed), monitor_types=[kind])
+    assert await check(
+        store, feed, store.position(feed), lambda f: resolve(f, [kind], ())
+    )
     status = store.poll_status(feed)
     assert status and status.status == "ok" and status.error is None
     assert [event.data.payload["title"] for event in sent(store)] == ["Flood"]
@@ -446,26 +451,3 @@ async def test_saved_question_explains_the_replacement(tmp_path, local):
         assert result.structured_content["status"] == "unavailable"
         assert "create_decision_monitor" in result.structured_content["error"]
         assert await client.call_tool("delete_monitor", {"name": "old"})
-
-
-@pytest.mark.parametrize("extra", [False, True])
-def test_embedded_workers_get_provider_keys_only_with_dagster_ai(
-    tmp_path, monkeypatch, extra
-):
-    monkeypatch.setattr("croncierge._ai.installed", lambda: extra)
-    for key in PROVIDER_KEYS:
-        monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
-    monkeypatch.setenv("OPENAI_API_KEY", "ambient")
-
-    def workers(name, **settings):
-        server = Croncierge(tmp_path / name, **settings)
-        assert server._broker.embedded
-        env = server._broker.embedded._environment()
-        return {key: env[key] for key in PROVIDER_KEYS if key in env}
-
-    found = {"ANTHROPIC_API_KEY": "key", "OPENAI_API_KEY": "ambient"} if extra else {}
-    assert workers("default.db") == found
-    chosen = {"OPENAI_API_KEY": "chosen"}
-    assert workers("own.db", dagster_env=chosen) == found | chosen
-    assert workers("off.db", plugins=[]) == {}
