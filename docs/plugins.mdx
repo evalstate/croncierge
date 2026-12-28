@@ -84,6 +84,8 @@ A plugin has one subscription, with the same name as the plugin. Each type of ev
 
 `tx.emit(name, event)` sends an event. The name says what the event is about, such as the place that’s free. `follow` on `Plugin` is the word for these names, and it becomes the argument that agents subscribe with, as in `{"places":["staging"]}`. All subscriptions can also use `types` and `all`. The fields of the model arrive in `data.payload`.
 
+[`croncierge listen`](/subscriptions#from-a-terminal) prints the events of every plugin on a server, so a new plugin’s events show up there without any extra code. `uvx croncierge listen --type place.free` prints only this one.
+
 ### Events for certain agents
 
 An event can be addressed to agents by name. Its model then inherits from `Addressed`, and `to` lists the agents. Subscriptions to the plugin need the agent’s own name in `agent`. Agents receive what’s addressed to them, and never what they sent themselves.
@@ -98,7 +100,7 @@ def matching(event, prefix: str | None = None) -> bool | None:
     return None if prefix is None or event.name.startswith(prefix) else False
 ```
 
-The function returns `True` to send the event, `False` to leave it out, or `None` to let the other arguments decide.
+The function returns `True` to send the event, `False` to leave it out, or `None` to let the other arguments decide. If the argument has no default, `croncierge listen` can’t subscribe to the plugin, and says that it’s skipping it.
 
 ### Retention
 

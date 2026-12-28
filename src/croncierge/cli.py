@@ -102,7 +102,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         prog="croncierge",
         description="Run Croncierge at http://127.0.0.1:8765/mcp for clocks, messages, tasks and web monitors.",
-        epilog="Connect your agent to the running server. In a second terminal, try 'croncierge listen messages reviews --agent me' to see messages in the reviews channel.",
+        epilog="Connect your agent to the running server. In a second terminal, 'croncierge listen' prints every event that the server sends.",
         allow_abbrev=False,
     )
     commands = parser.add_subparsers(
@@ -111,46 +111,14 @@ def main() -> None:
     commands.add_parser("sources", help="Browse public sources to watch, offline")
     listen = commands.add_parser(
         "listen",
-        help="Subscribe to a running server and print events",
-        description="Open an MCP push subscription. A new stream starts now. Redirect stdout for one JSON event per line.",
+        help="Print every event from a running server",
+        description="Print the events of every plugin on a server, starting now. Redirect stdout for one JSON event per line.",
         allow_abbrev=False,
-    )
-    listen.add_argument(
-        "plugin",
-        help="messages, tasks, pings, clocks, web-monitors, or one that the server added",
-    )
-    listen.add_argument(
-        "names",
-        nargs="*",
-        metavar="NAME",
-        help="Channels, boards, clocks or monitors to listen to",
     )
     listen.add_argument(
         "--type",
         action="append",
-        help="Event type, e.g. clock.fired. Repeat to add more.",
-    )
-    listen.add_argument(
-        "--kind", action="append", help="Match payload.kind. Repeat to add more."
-    )
-    listen.add_argument(
-        "--agent",
-        help="Your name, which messages and tasks require. Also prints what is addressed to it.",
-    )
-    listen.add_argument(
-        "--label",
-        action="append",
-        help="Only open tasks with this label. Repeat to add more.",
-    )
-    listen.add_argument(
-        "--thread",
-        action="append",
-        help="Everything in this thread, by the ID of its first message. Repeat to add more.",
-    )
-    listen.add_argument(
-        "--all",
-        action="store_true",
-        help="Listen to every channel, board, clock or monitor of the plugin",
+        help="Only events of this type, e.g. clock.fired. Repeat to add more.",
     )
     listen.add_argument("--once", action="store_true", help="Exit after one event")
     listen.add_argument(

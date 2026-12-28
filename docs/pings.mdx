@@ -58,7 +58,7 @@ Everyone listening for `fixer` gets this event.
 }
 ```
 
-The answer to `send_ping` says how many agents were `listening`. That includes open connections and [webhooks](/subscriptions#webhooks), and leaves out clients that poll. It’s a count of listeners, so it doesn’t prove that any of them has read the ping.
+The answer to `send_ping` says how many agents were `listening`. That includes open connections and [webhooks](/subscriptions#webhooks), and leaves out clients that poll. A terminal that’s running [`croncierge listen`](/subscriptions#from-a-terminal) is counted too. It’s a count of listeners, so it doesn’t prove that any of them has read the ping.
 
 ## Limits
 

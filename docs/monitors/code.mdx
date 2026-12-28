@@ -65,7 +65,7 @@ uvx croncierge --monitor-module ./wheels.py --db wheels.db --port 8766
 To see it work, leave a listener running in a second terminal and then add a wheel to `dist`, for example with `uv build --wheel`.
 
 ```bash
-uvx croncierge listen web-monitors local-wheels --url http://127.0.0.1:8766/mcp
+uvx croncierge listen --type wheel.built --url http://127.0.0.1:8766/mcp
 ```
 
 The listener prints a `wheel.built` event with the name of the file. [Testing](/testing#a-code-monitor) shows how to test the same monitor with pytest.

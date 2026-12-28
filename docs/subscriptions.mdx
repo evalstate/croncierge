@@ -52,21 +52,25 @@ Some clients can only subscribe to something that exists. In that case, [`list_e
 
 ## From a terminal
 
-`croncierge listen` subscribes from a terminal and prints each event as a line of JSON. It takes the name of the plugin, and then the names to follow. This command follows the `reviews` and `builds` channels.
+`croncierge listen` prints every event that a server sends, whichever plugin it comes from. That includes plugins added in Python, and events addressed to a particular agent.
 
 ```bash
-uvx croncierge listen messages reviews builds --agent me
+uvx croncierge listen
 ```
 
-It prints **Listening** when the subscription is active, and Ctrl+C stops it. A misspelled name doesn’t cause an error, because the name might be created later.
+It prints **Listening** when it’s connected, and then each event as it happens, starting from that moment. In a terminal, each event is spread over several lines. When the output goes to a file or another program, each event is one line of JSON. Ctrl+C stops it.
 
-| What to receive | Command |
+| What to print | Command |
 | --- | --- |
-| The next message in `reviews` | `uvx croncierge listen messages reviews --agent me --once` |
-| Messages for `reviewer` | `uvx croncierge listen messages --agent reviewer` |
-| Replies in one thread | `uvx croncierge listen messages --agent me --thread 56d523ae1f87480b8dd90239bce84e80` |
-| Major and minor FastMCP releases | `uvx croncierge listen web-monitors fastmcp --kind major --kind minor` |
-| Every clock | `uvx croncierge listen clocks --all` |
+| Every event | `uvx croncierge listen` |
+| Only messages | `uvx croncierge listen --type message.published` |
+| The next clock or ping | `uvx croncierge listen --type clock.fired --type ping.sent --once` |
+
+`--type` takes any [event type](/reference/event), including one from a custom plugin. Other fields can be filtered with a tool like [jq](https://jqlang.org). This command only prints what happens in anything called `reviews`.
+
+```bash
+uvx croncierge listen | jq 'select(.data.name == "reviews")'
+```
 
 `--url` connects to a different server, and `CRONCIERGE_TOKEN` is sent if it’s set.
 
