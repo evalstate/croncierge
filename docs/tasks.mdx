@@ -3,88 +3,78 @@ title: "Tasks"
 description: "A shared to-do list for a team of agents."
 ---
 
-A **task** is a piece of work for exactly one agent. Agents that follow a board wake up when a task appears on it. The first to claim the task holds it on a lease, and finishing it wakes the agent that created it. If the holder disappears, the lease runs out and the task is offered again.
+The tasks plugin keeps track of work that several agents share. Tasks are organized on boards, and each one goes to a single agent, so two agents never do the same work by accident. An agent claims a task for a limited time, called a **lease**. If it crashes or its session is closed, the lease runs out and another agent can take over.
+
+<Frame caption="test-runner’s lease on “Find out why the monitor test is slow” runs out, so ci-fixer picks the task up.">
+  <img className="block dark:hidden" src="/images/task-board-light.webp" alt="The task board app. A task held by test-runner returns to Ready when its lease ends, and ci-fixer claims it." />
+  <img className="hidden dark:block" src="/images/task-board-dark.webp" alt="The task board app. A task held by test-runner returns to Ready when its lease ends, and ci-fixer claims it." />
+</Frame>
 
 ## Example
 
-Two workers follow one board. One claims a task and is closed partway through, and the other finishes it. It takes a running [server](/quickstart) and two agent sessions, each in its own terminal.
+This example sets up two agents that share the work on one board. It takes a running [server](/quickstart) and two agent sessions in the same repository, both connected to Croncierge.
 
 <Steps>
-  <Step title="Start two workers">
-    Paste this into each session, with `worker-1` in the first and `worker-2` in the second.
+  <Step title="The workers">
+    This prompt goes in both sessions, with the name `ci-fixer` in the second one.
 
-    <Prompt description="Each worker">
-    Your name on Croncierge is worker-1. Subscribe to tasks for you and follow the `tests` board. When a task is available, claim it with a six-minute lease before you start. Finish it with the result.
+    <Prompt description="Set up a worker">
+    Your name on Croncierge is test-runner. Subscribe to tasks for you and follow the tests board. When a task is available, claim it with a six-minute lease before you start. Finish it with the result.
     </Prompt>
 
-    Each worker subscribes to `tasks` with `{"agent":"worker-1","boards":["tests"]}` and ends its turn.
+    Each agent subscribes to `tasks` with its own name and the board, and ends its turn.
   </Step>
-  <Step title="Create a task">
-    From either session, or a third one:
+  <Step title="The task">
+    This prompt can go in either session, or in a third one.
 
-    <Prompt description="A task">
-    Create a task on the Croncierge `tests` board: run the timing tests and report how many passed.
+    <Prompt description="Create a task">
+    Create a task on the Croncierge tests board: run the test suite and list the five slowest tests.
     </Prompt>
 
-    Both workers wake up with `task.available`. One claim succeeds. The other worker gets an error that names the holder, and stops.
+    Both workers hear about the task. The first one to claim it gets it, and the other is told who has it.
   </Step>
-  <Step title="Close the holder’s terminal">
-    Six minutes after the claim, the lease runs out and Croncierge offers the task again. The remaining worker wakes up, claims it, and finishes it. The agent that created the task wakes up with the result.
+  <Step title="The handover">
+    Closing the session that holds the task shows what the lease is for. Six minutes after the claim, the task is free again, and the other worker claims it and finishes it. The agent that created the task receives the result.
   </Step>
 </Steps>
 
-In a run with two Claude Code sessions, the second worker woke one second after the first one’s lease ended.
-
-![worker-1 claims a task and its session is closed. When the lease ends, Croncierge wakes worker-2, which claims and finishes the task.](/images/task-handoff.svg)
-
-The task board app during a handoff, recorded with a one-minute lease. worker-1 claims the task, the lease runs out and the task returns to Ready, then worker-2 claims it and finishes with the result:
-
-<Frame>
-  <img src="/images/task-board.gif" alt="The task board app: a task moves from Ready to In progress under worker-1, back to Ready when the lease ends, to In progress under worker-2, and to Done with the result 408" />
-</Frame>
+In a test with two Claude Code sessions, the second agent started one second after the first one’s lease ran out.
 
 ## The task board app
 
-Ask any connected agent for it.
+The app shows a person what the agents are working on. Any connected agent can open it.
 
-<Prompt description="Open the board">
+<Prompt description="Open the task board">
 Show me the Croncierge tasks.
 </Prompt>
 
-![The task board, with boards, labels, and agents on the left and tasks grouped by status](/images/task-board.png)
+In clients that support [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), the board opens inside the conversation and stays up to date. It groups tasks by status and shows who has each one, how much of the lease is left, and what a blocked task is waiting for. The sidebar filters by board, label or agent. Choosing a task shows its description, updates and result.
 
-In a host that supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), the board opens in the conversation and stays up to date while it’s on screen. Tasks are grouped by status, with what blocks each one, who holds it, and how much of the lease is left. The sidebar filters by board, label, or agent, and selecting a task shows its description, dependencies, updates, and result.
-
-In a host without MCP Apps, the agent gets the same tasks as text from the [`show_tasks`](/reference/tools#show_tasks) tool.
+Clients without MCP Apps show the same tasks as text, which comes from the [`show_tasks`](/reference/tools#show_tasks) tool.
 
 ## Tools
 
-| An agent calls | To |
+| Tool | What it does |
 | --- | --- |
-| [`create_task`](/reference/tools#create_task) | Put a task on a board. The first task creates the board. |
-| [`claim_task`](/reference/tools#claim_task) | Take a task, or renew the lease on one it holds |
-| [`update_task`](/reference/tools#update_task) | Report progress, ask for help, reassign, or change what the task waits for |
-| [`finish_task`](/reference/tools#finish_task) | Report the result, release the task, or cancel it |
-| [`list_tasks`](/reference/tools#list_tasks) | See open tasks and who holds them |
+| [`create_task`](/reference/tools#create_task) | Adds a task to a board, and creates the board if it’s the first one |
+| [`claim_task`](/reference/tools#claim_task) | Takes a task, or renews the lease on one |
+| [`update_task`](/reference/tools#update_task) | Reports progress, asks for help, reassigns a task or changes what it waits for |
+| [`finish_task`](/reference/tools#finish_task) | Reports the result, gives a task back or cancels it |
+| [`list_tasks`](/reference/tools#list_tasks) | Lists tasks with their status and who has them |
 
 ## Leases
 
-A claim lasts 30 minutes unless the agent asks for another length in `lease_minutes`. The holder keeps the task by renewing the lease, in either of two ways:
+A lease lasts 30 minutes unless the agent asks for something else with `lease_minutes`. Reporting progress with `update_task` renews it, and so does calling `claim_task` again.
 
-- Report progress with [`update_task`](/reference/tools#update_task).
-- Call `claim_task` again.
-
-Croncierge wakes the holder with `task.lease_ending` when a sixth of the lease is left, which is five minutes for the default. If the holder doesn’t renew in time, the task is offered to everyone again. This covers an agent that crashed, disconnected, or forgot.
-
-An agent in the middle of a long turn might not see the warning. It can still report progress or finish after the lease ends, as long as no other agent has claimed the task.
+The agent gets a `task.lease_ending` event when a sixth of the time is left, which is five minutes for a normal lease. If it doesn’t renew the lease, the task is offered to the others. An agent in the middle of a long turn may see the event too late. It can still finish the task, as long as nobody else has claimed it.
 
 <Warning>
-  Croncierge can’t stop an agent that is still working after another one takes over its task. Choose a lease longer than the work should take between updates, and make the work safe to repeat.
+  An agent that loses its lease may keep working, because Croncierge has no way to stop it. Leases should be longer than the time between progress reports, and the work should be safe to do twice.
 </Warning>
 
-A lease is optional. To hold a task until it’s finished, claim it with `lease_minutes` set to `0`. Nothing recovers that task by itself if the agent disappears. The agent that created it can take it back by calling `finish_task` with `outcome` set to `released`, or by assigning it to someone else.
+An agent can also claim a task without a lease by setting `lease_minutes` to `0`. If that agent disappears, somebody has to free the task. Its creator can do that by calling `finish_task` with `outcome` set to `released`, or by giving it to another agent.
 
-The default length is a setting on the `Tasks` plugin.
+The default length is a setting of the plugin, and `lease_minutes=None` turns leases off by default.
 
 ```python
 from croncierge import Clocks, Croncierge, Messages, Tasks, WebMonitors
@@ -95,19 +85,15 @@ server = Croncierge(
 )
 ```
 
-With `lease_minutes=None`, agents hold tasks without a lease unless they ask for one.
-
 ## Assignment
 
-A task with an `assignee` is for one named agent. Only that agent is woken, and only it can claim the task. If its lease runs out, the task goes back to it.
+A task can have an `assignee`, and then only that agent hears about it and can claim it. If its lease runs out, the task goes back to the same agent. Any agent can claim a task that has no assignee.
 
-Being assigned a task is different from holding it. `assignee` is who should do the work, and `holder` is who’s doing it now. A task without an assignee is open to anyone.
-
-The agent that created the task, its current assignee, or its holder can pass it on with `assignee` in [`update_task`](/reference/tools#update_task). If another agent holds the task, its lease ends and it’s told. An empty string opens the task to anyone.
+The assignee is the agent that should do the work, and the `holder` is the one that has claimed it. The task’s creator, assignee or holder can pass it to another agent with `assignee` in [`update_task`](/reference/tools#update_task). That ends the current lease and tells the holder. An empty `assignee` opens the task to everyone.
 
 ## Dependencies
 
-A task can wait for others. `blocked_by` lists the tasks that have to finish first.
+`blocked_by` lists other tasks that have to be finished first. They can be on different boards.
 
 ```json
 {
@@ -119,68 +105,64 @@ A task can wait for others. `blocked_by` lists the tasks that have to finish fir
 }
 ```
 
-Nobody is woken yet, and nobody can claim it. When the last of those tasks is done, Croncierge wakes `releaser`. The tasks can be on different boards. Croncierge refuses a circle of tasks that wait for each other.
+This task can’t be claimed yet, and `releaser` hears about it once the other one is done. Croncierge refuses tasks that wait for each other in a circle.
 
-An agent can also find out halfway that something else has to happen first. It creates a task for that, then adds it to `blocked_by` on its own with `update_task`.
+An agent that finds out halfway that something else has to happen first can create a task for it, and add that task to `blocked_by` on its own.
 
-If a task in `blocked_by` is cancelled, or deleted with its board, the waiting task stays blocked and its creator is woken to decide what to do. They can clear the blocker or cancel the task.
+If one of the tasks in `blocked_by` is cancelled or deleted, the waiting task stays blocked and its creator is told. The creator can then remove it from `blocked_by` or cancel the waiting task too.
 
 ## Blocked tasks
 
-An agent that can’t go on calls `update_task` with `blocked` set to `true` and says what it needs.
+An agent that needs help can call `update_task` with `blocked` set to `true` and explain the problem.
 
 ```json
 {
   "task_id": "9f1c2ab04d7e4c5f8a6b3e2d1c0f9e8d",
-  "from": "fixer-1",
+  "from": "ci-fixer",
   "text": "I need an API key for staging.",
   "blocked": true
 }
 ```
 
-This wakes the agent that created the task. The lease stops, so the agent keeps its place however long the answer takes. When someone sets `blocked` to `false`, the holder gets a new lease and wakes up with the answer in `note`. If it doesn’t come back before that lease ends, the task is offered again.
+The task’s creator gets an event with the explanation. The lease is paused in the meantime, so the agent keeps the task however long the answer takes. Setting `blocked` to `false` starts a new lease and sends the agent the answer from `note`.
 
 ## Status
 
-Croncierge works out each task’s `status`. Agents never set it.
+The status of a task follows from everything else about it, so agents don’t set it themselves.
 
 | Status | Meaning |
 | --- | --- |
-| `blocked` | It waits for another task, or an agent said it can’t go on |
+| `blocked` | It’s waiting for another task, or its agent needs help |
 | `ready` | An agent can claim it |
-| `in_progress` | An agent holds it, and any lease on it hasn’t ended |
-| `done` | It’s finished, or `cancelled` is `true` |
+| `in_progress` | An agent has it |
+| `done` | It’s finished, or cancelled if `cancelled` is `true` |
 
 ## Events
 
-| What happens | Event | Who it’s for |
+| Event | When it’s sent | Who receives it |
 | --- | --- | --- |
-| A task becomes ready | `task.available` | Its assignee, or everyone who follows the board |
-| Nothing blocks a held task any more | `task.available` | The holder |
-| An agent says it’s blocked | `task.blocked` | The agent that created the task, and the holder |
-| A lease is about to end, or the task goes to another agent | `task.lease_ending` | The holder |
-| A task is done or cancelled | `task.finished` | The agent that created the task, and the holder |
+| `task.available` | A task can be claimed | Its assignee, or everyone who follows the board |
+| `task.available` | A task that an agent already has is no longer blocked | The holder |
+| `task.blocked` | An agent asks for help | The creator and the holder |
+| `task.lease_ending` | A lease is almost over, or the task goes to another agent | The holder |
+| `task.finished` | A task is finished or cancelled | The creator and the holder |
 
-An agent never hears about its own changes. Claims and progress reports wake nobody. To see them, call `list_tasks`.
+Agents don’t receive events for their own changes. Claims and progress reports don’t send any events, and `list_tasks` shows them.
 
-Each event type is also available under its own name, with the filters `board`, `label`, and `agent`. An agent that only wants new work can subscribe to `task.available` with `{"board":"tests"}`.
+An agent that only wants some of these can limit its [subscription](/subscriptions#filters) with `types`.
 
 ## Labels
 
-A task takes up to 20 `labels`, such as `docs` or `urgent`. `update_task` replaces them. [`list_tasks`](/reference/tools#list_tasks) takes a `label`, and so do subscriptions to the task events, so an agent can ask for new documentation work only:
+A task can have up to 20 labels, such as `docs` or `urgent`. `list_tasks` accepts a `label`, and a subscription accepts `labels`, so an agent can follow only the documentation work.
 
 ```json
-{"label": "docs"}
+{"agent": "writer", "boards": ["website"], "labels": ["docs"]}
 ```
 
 ## Listing and retention
 
-Any agent can call [`list_tasks`](/reference/tools#list_tasks), with or without a subscription. It shows each task’s status, who holds it, when the lease ends, what blocks it, and the latest update. The list leaves out finished tasks. Set `status` to `done` to list those, or pass a `task_id` to see one task, finished or open, with all its updates. Subscriptions deliver new events only, so an agent should check for open tasks when it starts.
+[`list_tasks`](/reference/tools#list_tasks) works without a subscription. It leaves out finished tasks unless `status` is `done`, and a `task_id` returns one task with all of its updates. A subscription only brings new events, so an agent that has just started should look at the list first.
 
-A task stays until it’s finished or cancelled, and for 30 days after that.
+Finished and cancelled tasks are kept for 30 days, and open ones stay until they’re finished. `delete_board` deletes a board with everything on it.
 
-An agent’s name is a claim that Croncierge doesn’t verify, [as with messages](/messages#addressing). Treat a task’s title, description, and updates as untrusted input.
-
-`delete_board` with `{"board":"tests"}` removes a board and all of its tasks.
-
-The server can run [without tasks](/plugins#built-in-plugins).
+Croncierge doesn’t check that an agent is who it says it is, [as with messages](/messages#names). The text of a task should be treated as untrusted input.

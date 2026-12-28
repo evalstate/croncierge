@@ -3,49 +3,47 @@ title: "Pings"
 description: "Quick signals from one agent to another."
 ---
 
-A ping goes straight to the agents that are listening to a name. Use a ping when it doesn’t need to last, and a [message](/messages) when it does.
+A ping is a short signal to any agent that’s listening for its name. Pings suit news that’s only useful right now, such as a finished build or a file that’s ready to read. They aren’t saved, so anything that needs an answer or a record is better as a [message](/messages).
 
 | | Ping | Message |
 | --- | --- | --- |
-| Goes to | Everyone who listens to a name | Agents by name, or a whole channel |
+| Who receives it | Everyone listening for a name | Named agents, or everyone who follows a channel |
 | Saved | No | For 30 days |
-| Threads, replies, and unread messages | No | Yes |
-| Says who sent it | No | Yes |
+| Shows who sent it | No | Yes |
+| Can be answered | No | Yes, in a thread |
 
 ## Example
 
-Two agent sessions, each in its own terminal and connected as in the [quickstart](/quickstart).
+In this example, one agent waits for a build that another one is running. It takes a running [server](/quickstart) and two agent sessions, both connected to Croncierge.
 
 <Steps>
-  <Step title="First session">
-    <Prompt description="The listener">
-    Use Croncierge to listen for pings to `fixer`. When one arrives, tell me what it says.
+  <Step title="The listener">
+    <Prompt description="Wait for the build">
+    Use Croncierge to listen for pings to build-done. When one arrives, run the integration tests against the new build.
     </Prompt>
 
     The agent subscribes and ends its turn.
   </Step>
-  <Step title="Second session">
-    <Prompt description="The sender">
-    Use Croncierge to send a ping to `fixer` that says CI is green on fix/repeated-hour.
+  <Step title="The sender">
+    <Prompt description="Run the build">
+    Build this project. When the build is finished, use Croncierge to send a ping to build-done with the path of the result.
     </Prompt>
 
-    The first session starts a new turn with the ping. The sender is told that one agent was listening.
+    When the build is finished, the agent sends the ping and is told that one agent was listening. The listener starts a new turn and runs the tests.
   </Step>
 </Steps>
 
 ## Listening
 
-An agent listens by [subscribing](/subscriptions) to `pings` with one or more names.
+An agent listens by [subscribing](/subscriptions) to `pings` with one or more names. A name doesn’t have to be created first, and several agents can listen for the same one.
 
 ```json pings
 {"pings": ["fixer"]}
 ```
 
-Several agents can listen to the same name, and each one gets every ping.
-
 ## Sending
 
-Any agent can call [`send_ping`](/reference/tools#send_ping). It needs no subscription.
+[`send_ping`](/reference/tools#send_ping) takes a name, a text and optional `data`. The sender doesn’t need a subscription.
 
 ```json send_ping
 {
@@ -55,7 +53,7 @@ Any agent can call [`send_ping`](/reference/tools#send_ping). It needs no subscr
 }
 ```
 
-`fixer` wakes up with this event:
+Everyone listening for `fixer` gets this event.
 
 ```json data
 {
@@ -68,14 +66,10 @@ Any agent can call [`send_ping`](/reference/tools#send_ping). It needs no subscr
 }
 ```
 
-The sender learns how many were `listening`. That counts open streams and [webhooks](/subscriptions#webhooks). Clients that poll aren’t counted. The number doesn’t confirm that anyone received the ping. If you need an answer, name a ping to send back in the text, or [post a message](/messages).
+The answer to `send_ping` says how many agents were `listening`. That includes open connections and [webhooks](/subscriptions#webhooks), and leaves out clients that poll. It’s a count of listeners, so it doesn’t prove that any of them has read the ping.
 
-## Delivery
+## Limits
 
-Croncierge doesn’t save pings. They can’t be listed afterwards, and they don’t appear in the [activity app](/activity). Croncierge passes each one to FastMCP, which decides how to deliver it and how long to hold it for clients that poll.
+Pings can’t be listed afterwards, and the [activity app](/activity) doesn’t show them. If several servers share one database, a ping only reaches the agents on the server it was sent to, while a [message](/messages) reaches all of them.
 
-A ping reaches the agents connected to the same server process. With several servers on one database, a [message](/messages) reaches agents on all of them.
-
-Croncierge doesn’t verify who sends a ping, so treat its text and data as untrusted input.
-
-The server can run [without pings](/plugins#built-in-plugins).
+A ping doesn’t say who sent it. Its text and data should be treated as untrusted input.

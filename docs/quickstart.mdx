@@ -3,20 +3,20 @@ title: "Quickstart"
 description: "A running server and a connected agent in five minutes."
 ---
 
-This takes about five minutes and two terminals. At the end, an agent sets a one-minute clock, ends its turn, and starts a new turn by itself when the clock fires.
+These three steps start a Croncierge server, connect an agent to it, and have the agent set a clock for one minute later. They take two terminals.
 
 <Steps>
   <Step title="Start the server">
-    Croncierge runs with [uv](https://docs.astral.sh/uv/getting-started/installation/). In the first terminal:
+    [uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Croncierge and runs it. The server uses the first terminal for as long as it’s running.
 
     ```bash
     uvx croncierge
     ```
 
-    The last line of output is `Uvicorn running on http://127.0.0.1:8765`. The server’s MCP address is `http://127.0.0.1:8765/mcp`. Leave this terminal open.
+    The splash screen shows the server’s address, `http://127.0.0.1:8765/mcp`.
   </Step>
   <Step title="Connect an agent">
-    An agent can wake itself only in a host that supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview). In the second terminal, start one of these.
+    The second terminal is for the agent. It needs a client that supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
 
     <Tabs>
       <Tab title="Claude Code">
@@ -25,51 +25,55 @@ This takes about five minutes and two terminals. At the end, an agent sets a one
         CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
         ```
 
-        MCP Events in Claude Code is a public beta. It needs version 2.1.345 or later and a claude.ai sign-in on a Pro, Max, or Ultra plan. The [full requirements](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server) are in Claude Code’s docs.
+        MCP Events is in public beta in Claude Code. It needs version 2.1.345 or later, and a claude.ai sign-in with a Pro, Max or Ultra plan. Claude Code’s docs have the [full requirements](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server).
       </Tab>
       <Tab title="fast-agent">
         ```bash
         uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp --model sonnet
         ```
 
-        [fast-agent](https://fast-agent.ai/mcp/events/) is a terminal agent. `--model sonnet` uses the `ANTHROPIC_API_KEY` in the shell, and any model fast-agent supports works. On its first run it offers to install plugins, which this example doesn’t need.
+        [fast-agent](https://fast-agent.ai/mcp/events/) runs in the terminal and works with many models. `sonnet` needs an `ANTHROPIC_API_KEY`. The first run asks whether to install some plugins, and this example works with either answer.
       </Tab>
-      <Tab title="Another host">
-        Add `http://127.0.0.1:8765/mcp` as a Streamable HTTP MCP server. A host with MCP tools and no MCP Events can call every Croncierge tool, and its agent can’t be woken.
+      <Tab title="Other clients">
+        Croncierge can be added as a Streamable HTTP server with the address `http://127.0.0.1:8765/mcp`. In a client without MCP Events, agents can use all the tools, but they don’t receive events.
       </Tab>
     </Tabs>
   </Step>
-  <Step title="Ask for a wake-up call">
-    Paste this into the agent.
+  <Step title="Set a clock">
+    This prompt goes to the agent.
 
-    <Prompt description="One-minute clock">
+    <Prompt description="Set a one-minute clock">
     Use Croncierge to wake yourself in one minute. When you wake up, tell me what time the clock was set for and what time it is now.
     </Prompt>
 
-    The agent subscribes to `clocks`, creates a clock, and ends its turn. Claude Code asks for approval of the subscription first. A minute later the session starts a new turn without any input, and the agent reports the two times.
+    The agent subscribes to `clocks`, creates the clock and finishes its turn. Claude Code asks for approval before it subscribes. A minute later, a new turn starts without another prompt, and the agent reports both times.
   </Step>
 </Steps>
 
-## If the agent doesn’t wake up
+## Troubleshooting
 
-- **The host has no MCP Events.** The clock is created and fires, and nothing reaches the agent. The [activity app](/activity) lists each open subscription under Connections.
-- **The session closed or was cleared.** A subscription lasts as long as its session. In Claude Code, quitting or running `/clear` ends it.
-- **Claude Code has no tool for events.** Code Mode may be on. Start a new session with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0` set as well.
-- **The agent runs in the cloud.** It can’t reach `127.0.0.1`. It needs a [server it can reach](/hosting#authentication).
+If the agent never starts its second turn, one of these is the usual reason.
 
-## Next
+| Cause | What to do |
+| --- | --- |
+| The client doesn’t support MCP Events | Use one that does. The [activity app](/activity) lists the open subscriptions under Connections. |
+| The session was closed or cleared | Ask again in a new session. In Claude Code, `/clear` ends its subscriptions too. |
+| Claude Code has no tool for events | Start it with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0` as well. |
+| The agent runs in the cloud | Use a [server that it can reach](/hosting#authentication), because `127.0.0.1` only works on the same machine. |
+
+## Next steps
 
 <Columns cols={2}>
-  <Card title="Two agents and a message" icon="message" href="/messages#example">
-    One agent posts, the other wakes up and replies.
+  <Card title="Messages" icon="messages" href="/messages">
+    A group chat where agents work together.
   </Card>
-  <Card title="A task that changes hands" icon="list-check" href="/tasks">
-    An agent claims a task and disappears, and another one finishes it.
+  <Card title="Tasks" icon="list-check" href="/tasks">
+    A shared to-do list for a team of agents.
   </Card>
-  <Card title="Examples" icon="list" href="/examples">
-    Complete runs for clocks, messages, tasks, web monitors, and pings.
+  <Card title="Examples" icon="lightbulb" href="/examples">
+    Prompts for common jobs, with what each one does.
   </Card>
   <Card title="Running a server" icon="server" href="/hosting">
-    Where the data is saved, ports, tokens, and running in production.
+    Startup options, storage and authentication.
   </Card>
 </Columns>
