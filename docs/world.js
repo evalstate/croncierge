@@ -1,5 +1,6 @@
 // The live picture on the welcome page. News arrives from outside, the bell rings, and the
-// agents that follow that kind of news wake up. Then they message each other.
+// agents that follow that kind of news wake up. Then they message each other: each note goes to
+// the bell, and little bells deliver it.
 (() => {
   const SHEET = "/images/agents.webp";
   // Where each painted piece is in the sheet: x, y, width, height.
@@ -53,8 +54,8 @@
 
   let W = 0, H = 0, bell, agents = [], cells, pixels, cell = 4;
   let clock = 0, before = 0, frame, seen = false, night = false;
-  let rings = [], chats = [], cards = [], words = [], struck = -9, chimed = -9, dawn = 0, random = dice(7);
-  let queue = [...NEWS], ready = 0, hush = 0;
+  let rings = [], chats = [], cards = [], words = [], dawn = 0, random = dice(7);
+  let queue = [...NEWS], ready = 0, live = 0, hush = 0, pace = 1, called = -9, lively = -9, swing = 0, spin = 0, popped = -9;
 
   const horizon = (x) => bell.y + ((x - W / 2) / W) ** 2 * H * 0.24;
   // Rings lie flat on the ground and stand up in the sky.
@@ -79,7 +80,7 @@
         const x = W / 2 + (i - (count - 1) / 2 + (pick() - 0.5) * 0.3) * step;
         const y = horizon(x) + H * (narrow ? [0.05, 0.18, 0.34][row] : [0.03, 0.12, 0.235, 0.365][row]) + (pick() - 0.5) * 6;
         if (y < bell.y + size * 1.5 + 4 && Math.abs(x - bell.x) < bell.size * 0.62 + size * 0.6) continue;
-        agents.push({ x, y, size, ink: Math.floor(pick() * 4), far: reach(x, y), awake: 0, on: false, lean: 0, chat: null, hop: 9, nap: REST + pick() * 4.5, beat: pick() * 6 });
+        agents.push({ x, y, size, ink: Math.floor(pick() * 4), far: reach(x, y), awake: 0, on: false, lean: 0, look: -9, chat: null, hop: 9, nap: REST + pick() * 4.5, beat: pick() * 6 });
       }
     });
     const cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
@@ -98,33 +99,41 @@
   }
 
   function ring(ink, everyone) {
-    struck = clock;
-    rings.push({ at: clock, ink, everyone });
-    if (rings.length > 7) rings.shift();
+    spin += everyone ? 2.4 : 1.7;
+    rings.push({ at: live, ink, everyone });
+    if (rings.length > 10) rings.shift();
   }
-  // A click stops every conversation, and one big ring goes out to the whole crowd.
+  // A click rings the bell for the whole crowd. Everybody stops to look up, and the rings
+  // that are already out keep growing.
   function call() {
-    for (const c of chats) c.over ||= clock;
-    for (const a of agents) a.chat = null;
-    words = [];
-    rings = [];
-    hush = 2;
-    ring(Math.floor(random() * 4), true);
+    if (live - called < 0.12) return;
+    called = live;
+    hush = 1.5;
+    lively = clock + 3;
+    ring(Math.floor(Math.random() * 4), true);
   }
-  // Two or three agents talk. Each message goes from one agent to the others and back.
+  function wake(a) {
+    kick(a);
+    if (a.on) return;
+    a.on = true;
+    a.nap = REST + ((a.beat * 7) % 4.5);
+  }
+  const kick = (a) => {
+    // Somebody who is still in the air finishes that jump first.
+    if (a.hop > 1.1) a.hop = 0;
+  };
+  // Two or three agents talk, and Croncierge carries every note.
   function talk(from) {
-    const free = agents.filter((a) => a !== from && !a.chat && Math.abs(a.x - from.x) > from.size * 1.6);
-    const near = free.filter((a) => Math.hypot(a.x - from.x, a.y - from.y) < W * 0.3);
-    const pool = random() < 0.6 && near.length ? near : free;
-    // Most messages go to agents that are up. The others wake somebody.
-    const up = pool.filter((a) => a.on), list = up.length && random() < 0.6 ? up : pool;
+    // Most notes go to agents that are up. The others wake somebody.
+    const free = agents.filter((a) => a !== from && !a.chat), up = free.filter((a) => a.on);
+    const list = up.length && random() < 0.6 ? up : free;
     if (!list.length) return;
     const others = [list[Math.floor(random() * list.length)]];
     if (random() < 0.3) {
-      const third = near.find((a) => a !== others[0] && Math.abs(a.x - others[0].x) > a.size * 1.5);
-      if (third) others.push(third);
+      const more = free.filter((a) => a !== others[0]);
+      if (more.length) others.push(more[Math.floor(random() * more.length)]);
     }
-    const c = { ink: from.ink, from, to: others, at: clock, turn: 0, turns: 3 + Math.floor(random() * 3), born: clock, over: 0 };
+    const c = { ink: from.ink, from, to: others, at: clock, turn: 0, turns: 3 + Math.floor(random() * 3), over: 0 };
     if (from.size > 30 && !chats.some((o) => o.lines)) c.lines = TALK[Math.floor(random() * TALK.length)];
     for (const a of [from, ...others]) a.chat = c;
     chats.push(c);
@@ -133,47 +142,44 @@
   function speak(c) {
     c.at = clock;
     c.landed = false;
-    c.last = 0.5 + Math.min(0.5, Math.abs(c.from.x - c.to[0].x) / 900);
-    c.from.hop = Math.min(c.from.hop, 0.3);
+    c.rung = false;
+    // First the way to the bell, then the way to whoever it's for.
+    c.out = 0.5 + Math.min(0.35, c.from.far / 1100);
+    c.last = c.out + 0.65 + Math.min(0.4, Math.max(...c.to.map((a) => a.far)) / 1000);
+    kick(c.from);
     const text = c.lines?.[c.turn];
     if (text) words.push({ who: c.from, at: clock, text });
   }
   function hear(c) {
     c.landed = true;
     for (const a of c.to) {
-      if (!a.on) a.on = true;
-      a.hop = 0;
+      wake(a);
       a.nap = Math.max(a.nap, clock + 2.5);
     }
   }
-  const spot = (a) => [a.x, a.y - a.size * 0.75];
-  // Messages that cross the middle fly past the top of the bell.
-  function along(a, b, k) {
-    const [ax, ay] = spot(a), [bx, by] = spot(b), wide = Math.abs(bx - ax);
-    const lift = Math.min(ay, by) - 16 - wide * 0.2, over = bell.y - bell.size * 1.25;
-    const top = passes(a, b) ? Math.min(lift, over) : lift, q = 1 - k;
-    const my = 2 * top - (ay + by) / 2;
+  const spot = (a) => [a.x, a.y - a.size * 0.95];
+  const door = () => [bell.x, bell.y - bell.size * 0.42];
+  function along([ax, ay], [bx, by], k) {
+    const top = Math.min(ay, by) - 12 - Math.abs(bx - ax) * 0.16, q = 1 - k, my = 2 * top - (ay + by) / 2;
     return [ax + (bx - ax) * k, q * q * ay + 2 * q * k * my + k * k * by];
   }
-  const passes = (a, b) => (a.x - bell.x) * (b.x - bell.x) < 0 && Math.min(a.y, b.y) < bell.y + H * 0.2;
 
-  function step(dt) {
+  function step(time) {
+    // The rings and the jumps run on `live`. Everything else runs on `clock`, which stops for a click.
+    live += time;
+    hush -= time;
+    pace += (Number(hush <= 0) - pace) * Math.min(1, time * 12);
+    const dt = time * pace;
     clock += dt;
-    if (hush > 0) {
-      // The news waits too.
-      hush -= dt;
-      for (const c of cards) c.at += dt;
-      queue = queue.map((n) => ({ ...n, at: n.at + dt }));
-    }
-    if (clock > ROUND && hush <= 0) {
+    if (clock > ROUND) {
+      // The next round starts under whatever is still going on.
       clock -= ROUND;
-      rings = [];
-      chats = [];
-      cards = [];
-      words = [];
-      struck = chimed = -9;
+      for (const c of [...chats, ...cards, ...words]) c.at -= ROUND;
+      for (const c of chats) c.over &&= c.over - ROUND;
+      for (const a of agents) a.nap -= ROUND;
+      popped -= ROUND;
+      lively -= ROUND;
       queue = [...NEWS];
-      for (const a of agents) ((a.on = false), (a.chat = null), (a.nap = REST + ((a.beat * 7) % 4.5)));
     }
     while (queue.length && queue[0].at <= clock) cards.push({ ...queue.shift() });
     cards = cards.filter((c) => {
@@ -182,30 +188,31 @@
       return false;
     });
     for (const r of rings) {
-      const now = (clock - r.at) * SPEED, was = now - dt * SPEED;
+      const now = (live - r.at) * SPEED, was = now - time * SPEED;
       for (const a of agents) {
         if (a.far > now || a.far <= was - 1 || !(r.everyone || (a.ink === r.ink && !a.on && clock < REST))) continue;
-        if (r.everyone) a.nap = Math.max(a.nap, clock + 3 + a.beat * 0.4);
-        a.on = true;
-        a.hop = 0;
+        wake(a);
+        if (!r.everyone) continue;
+        a.nap = Math.max(a.nap, clock + 3 + a.beat * 0.4);
+        a.look = live + 0.9;
       }
     }
-    rings = rings.filter((r) => clock - r.at < 3.2);
+    rings = rings.filter((r) => live - r.at < 3.2);
     const up = agents.filter((a) => a.on), share = agents.length ? up.length / agents.length : 0;
     // The more agents are up, the more conversations there are.
-    ready += dt * (hush <= 0 && clock < REST - 1.5 ? 0.6 + share * 5 : 0);
+    ready += dt * (clock < Math.max(REST - 1.5, lively) ? 0.6 + share * 5 : 0);
     if (ready > 1) {
       ready = 0;
-      const free = up.filter((a) => !a.chat && a.hop > 0.5), most = Math.max(1, Math.round((W < 520 ? 5 : 8) * share + 0.8));
+      const free = up.filter((a) => !a.chat && a.hop > 0.5 && live > a.look), most = Math.max(1, Math.round((W < 520 ? 3 : 6) * share + 0.8));
       if (free.length && chats.length < most) talk(free[Math.floor(random() * free.length)]);
     }
     for (const c of chats) {
       const age = clock - c.at;
       if (!c.landed && age > c.last) hear(c);
-      if (!c.rung && age > c.last * 0.45 && passes(c.from, c.to[0])) ((c.rung = true), (chimed = clock));
-      if (c.landed && !c.over && age > c.last + 0.55) {
+      if (!c.rung && age > c.out) ((c.rung = true), (spin += 0.5), (popped = clock));
+      if (c.landed && !c.over && age > c.last + 0.95) {
         c.turn++;
-        if (c.turn >= c.turns || clock > REST + 0.5) {
+        if (c.turn >= c.turns || clock > Math.max(REST + 0.5, lively + 1)) {
           c.over = clock;
           for (const a of [c.from, ...c.to]) a.chat = null;
         } else {
@@ -213,7 +220,6 @@
           const i = Math.floor(random() * c.to.length), next = c.to[i];
           c.to = [c.from, ...c.to.filter((a) => a !== next)];
           c.from = next;
-          c.rung = false;
           speak(c);
         }
       }
@@ -222,13 +228,16 @@
     for (const a of agents) {
       if (a.on && clock > a.nap && !a.chat) a.on = false;
       // Lean towards whoever is on the other end.
-      const c = a.chat, other = hush > 0 ? bell : c && (c.from === a ? c.to[0] : c.from);
-      a.lean += ((other ? Math.sign(other.x - a.x) * 0.11 : 0) - a.lean) * Math.min(1, dt * 7);
-      a.awake += (Number(a.on) - a.awake) * Math.min(1, dt * 9);
-      a.hop += dt;
+      const c = a.chat, other = live < a.look ? bell : c && (c.from === a ? c.to[0] : c.from);
+      a.lean += ((other ? Math.sign(other.x - a.x) * 0.11 : 0) - a.lean) * Math.min(1, time * 7);
+      a.awake += (Number(a.on) - a.awake) * Math.min(1, time * 9);
+      a.hop += time;
     }
     words = words.filter((w) => clock - w.at < 1.5);
-    dawn += (0.16 + share * 0.84 - dawn) * Math.min(1, dt * 1.3);
+    // The bell swings like a spring, so one ring can follow another.
+    spin += (-swing * 1150 - spin * 9) * time;
+    swing += spin * time;
+    dawn += (0.16 + share * 0.84 - dawn) * Math.min(1, time * 1.3);
   }
 
   function sprite(name, x, y, width, alpha = 1, turn = 0) {
@@ -243,7 +252,7 @@
 
   function paint() {
     const scale = canvas.width / W, data = pixels.data;
-    const waves = rings.map((r) => ({ d: (clock - r.at) * SPEED, ink: INKS[r.ink], amp: (r.everyone ? 2.2 : 1.15) * Math.exp(-(clock - r.at) * 1.1), wide: cell * (r.everyone ? 3.4 : 1.9) }));
+    const waves = rings.map((r) => ({ d: (live - r.at) * SPEED, ink: INKS[r.ink], amp: (r.everyone ? 2.2 : 1.15) * Math.exp(-(live - r.at) * 1.1), wide: cell * (r.everyone ? 3.4 : 1.9) }));
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
       let best = 0, ink = SKY[0];
@@ -284,9 +293,8 @@
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = "high";
 
-    const sway = (at, most) => (clock - at < 1 ? Math.sin((clock - at) * 34) * most * Math.exp((at - clock) * 5) : 0);
-    const swing = sway(struck, hush > 0 ? 0.11 : 0.05) + sway(chimed, 0.022);
-    sprite("bell", bell.x, bell.y + bell.size * 0.12, bell.size, 1, swing);
+    const pop = clock - popped < 0.4 ? Math.sin(((clock - popped) / 0.4) * Math.PI) * 0.035 : 0;
+    sprite("bell", bell.x, bell.y + bell.size * 0.12, bell.size * (1 + pop), 1, swing);
     for (const a of agents) {
       const jump = Math.abs(Math.sin(a.hop * 7.5)) * Math.exp(-a.hop * 2.6) * a.size * 0.5;
       const busy = a.awake * Math.sin(clock * 5 + a.beat) * a.size * 0.02;
@@ -300,23 +308,37 @@
       }
     }
     for (const c of chats) {
-      const show = ease((clock - c.born) / 0.25) * (c.over ? 1 - ease((clock - c.over) / 0.45) : 1), k = ease((clock - c.at) / c.last), rgb = INKS[c.ink];
+      const age = clock - c.at, rgb = INKS[c.ink], small = W < 520 ? 0.8 : 1, k = ease(age / c.out);
+      if (age < c.out) {
+        trail(spot(c.from), door(), k, rgb, 1);
+        const [x, y] = along(spot(c.from), door(), k), size = ease(age / 0.15) * (1 - 0.5 * ease((k - 0.8) / 0.2));
+        if (size > 0.02) bubble(x, y, small * size, rgb, 1);
+        continue;
+      }
+      const q = ease((age - c.out) / (c.last - c.out)), after = age - c.last;
       for (const to of c.to) {
-        // The path between them, in the same cells as the sky.
-        const steps = Math.ceil(Math.hypot(to.x - c.from.x, to.y - c.from.y) / (cell * 2.2)) + 6;
-        g.fillStyle = `rgb(${rgb})`;
-        for (let i = 1; i < steps; i++) {
-          const q = i / steps, [x, y] = along(c.from, to, q), tail = q <= k ? Math.exp((q - k) * 7) : 0;
-          g.globalAlpha = show * (0.3 + 0.7 * tail * (c.landed ? Math.exp((c.at + c.last - clock) * 5) : 1));
-          g.fillRect(Math.floor(x / cell) * cell + cell * 0.16, Math.floor(y / cell) * cell + cell * 0.16, cell * 0.84, cell * 0.84);
+        if (after < 0.3) trail(door(), spot(to), q, rgb, 1 - ease(after / 0.3));
+        const size = small * (0.45 + 0.55 * ease(q / 0.25)) * (1 - ease((after - 0.55) / 0.2));
+        if (size < 0.02) continue;
+        const [x, y] = along(door(), spot(to), q);
+        if (after > 0) {
+          // It rings over the head of whoever the note is for.
+          g.strokeStyle = `rgb(${rgb})`;
+          g.lineWidth = 2;
+          for (const late of [0, 0.16]) {
+            const t = (after - late) / 0.45;
+            if (t < 0 || t > 1) continue;
+            g.globalAlpha = 1 - t;
+            g.beginPath();
+            g.arc(x, y, (11 + 17 * t) * small, Math.PI * 1.08, Math.PI * 1.92);
+            g.stroke();
+          }
         }
-        if (!c.landed) {
-          const [x, y] = along(c.from, to, k);
-          bubble(x, y, W < 520 ? 0.8 : 1, rgb, show);
-        }
+        bubble(x + 11 * size, y + 8 * size, size * 0.72, rgb, 1);
+        sprite("bell", x, y + 11 * size, 27 * size, 1, after > 0 ? Math.sin(after * 38) * 0.32 * Math.exp(-after * 3) : Math.sin(age * 11) * 0.12);
       }
       // Whoever answers next is typing.
-      if (c.landed && !c.over && c.turn + 1 < c.turns) for (const a of c.to) if (!words.some((w) => w.who === a)) typing(a);
+      if (after > 0.6 && !c.over && c.turn + 1 < c.turns) for (const a of c.to) if (!words.some((w) => w.who === a)) typing(a);
     }
     for (const w of words) {
       const age = clock - w.at, size = ease(age / 0.2) * (1 - ease((age - 1.25) / 0.25)), width = PIECES[w.text][2] * 0.43;
@@ -332,6 +354,16 @@
     g.globalAlpha = 1;
   }
 
+  // The way a note has come, in the same cells as the sky.
+  function trail(from, to, k, rgb, alpha) {
+    const steps = Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / (cell * 1.6)) + 4;
+    g.fillStyle = `rgb(${rgb})`;
+    for (let i = 1; i / steps < k; i++) {
+      const [x, y] = along(from, to, i / steps);
+      g.globalAlpha = alpha * 0.85 * Math.exp((i / steps - k) * 3.5);
+      g.fillRect(Math.floor(x / cell) * cell + cell * 0.16, Math.floor(y / cell) * cell + cell * 0.16, cell * 0.84, cell * 0.84);
+    }
+  }
   // A small speech bubble with three dots, on its way to somebody.
   function bubble(x, y, size, rgb, alpha) {
     const w = 19 * size, h = 13 * size;
@@ -365,9 +397,13 @@
     queue = [...NEWS];
     rings = [];
     chats = [];
+    cards = [];
     words = [];
+    called = lively = -9;
+    live = hush = 0;
+    pace = 1;
     random = dice(7);
-    for (const a of agents) a.chat = null;
+    for (const a of agents) ((a.on = false), (a.chat = null), (a.look = -9), (a.nap = REST));
     for (let i = 0; i < 640; i++) step(1 / 60);
     paint();
   }
