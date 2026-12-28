@@ -3,12 +3,13 @@
 import asyncio
 import os
 from collections.abc import AsyncGenerator, Awaitable
-from contextlib import aclosing, asynccontextmanager
+from contextlib import aclosing, asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from textwrap import dedent
 from uuid import uuid4
 
+import httpx
 import pytest
 from dagster import (
     DagsterEventType,
@@ -22,6 +23,7 @@ from fastmcp_events import EventOccurrence, EventsClientExtension, subscribe_eve
 from support import build_server
 
 from croncierge import Croncierge, SQLiteStore
+from croncierge._embedded import ui_port
 from croncierge.storage import History
 
 pytestmark = [
@@ -303,3 +305,40 @@ async def test_native_minute_schedule_pushes_a_scheduled_event(
             first.event_id,
             scheduled.event_id,
         ]
+
+
+async def test_dagster_ui_shows_runs_and_changes_nothing(
+    tmp_path: Path, broker: Croncierge
+) -> None:
+    pytest.importorskip("dagster_webserver")
+    embedded = broker._broker.embedded
+    assert embedded
+    embedded.ui = ui_port()
+    async with (
+        httpx.AsyncClient(base_url=f"http://127.0.0.1:{embedded.ui}") as ui,
+        Client(broker, extensions=[EventsClientExtension()]) as client,
+    ):
+
+        async def ask(query: str) -> dict:
+            response = await ui.post("/graphql", json={"query": query})
+            return response.json()["data"]
+
+        async def until_shown(query: str, text: str) -> None:
+            async with asyncio.timeout(60):
+                while True:
+                    with suppress(httpx.TransportError):
+                        if text in str(await ask(query)):
+                            return
+                    await asyncio.sleep(0.25)
+
+        # Its address is on the splash screen, so it answers before any monitor exists.
+        await until_shown("{ version }", "version")
+        write_fixture(tmp_path, "first", "1", "first sample")
+        await client.call_tool(
+            "create_probe_monitor", {"name": "first", "fixture": "first"}
+        )
+        runs = "{ runsOrError { ... on Runs { results { jobName status } } } }"
+        await until_shown(runs, "'SUCCESS'")
+        assert "feed_first_" in str(await ask(runs))
+        refused = await ask('mutation { deleteRun(runId: "any") { __typename } }')
+        assert refused["deleteRun"]["__typename"] == "UnauthorizedError"
