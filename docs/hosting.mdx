@@ -13,7 +13,7 @@ With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, ru
 uvx croncierge
 ```
 
-The default Streamable HTTP endpoint is `http://127.0.0.1:8765/mcp`.
+The default Streamable HTTP endpoint is `http://127.0.0.1:8765/mcp`. In a terminal, the server prints a splash screen with its address. Set `FASTMCP_SHOW_SERVER_BANNER=false` to hide it.
 
 Run `uvx croncierge sources` to see [external monitor examples](/monitors/ready-made) and supported status pages. Pass `--monitor` once per source at startup, for example `--monitor pypi/fastmcp --monitor status/github`. These monitors use the source’s default interval.
 
