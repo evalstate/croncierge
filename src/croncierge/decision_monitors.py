@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from hashlib import sha256
 from html.parser import HTMLParser
 from importlib import import_module
 from typing import Any, Self
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 import httpx2
 from pydantic import BaseModel, Field, model_validator
@@ -23,8 +22,10 @@ from .definitions import MonitorType
 from .monitors import Batch, Monitor, MonitorError, NamedEvent
 from .site_checks import (
     ConditionChange,
+    _address,
     _fetch,
     _origin,
+    _path,
     _safe_path,
     _WebConfig,
     origins_of,
@@ -52,7 +53,7 @@ class DecisionMonitorConfig(_WebConfig):
 
     url: str = Field(
         max_length=2048,
-        description="Address of a public HTTPS page. No credentials, query or fragment.",
+        description="Address of a public HTTPS page. Everyone who can use this server can see it, so leave out secrets.",
         examples=["https://news.ycombinator.com"],
     )
     question: str | None = Field(
@@ -160,26 +161,44 @@ class _Limits:
     new_links: int
 
 
+def _tracks(name: str) -> bool:
+    """Whether a query setting only says where a reader came from."""
+    return name == "ref" or name.startswith("utm_")
+
+
+def _place(url: str) -> bytes:
+    """What identifies a link, so a site that moves to another host has no new ones."""
+    return _address(url).raw_path
+
+
 def _links(page: str, prefix: str, body: bytes, *, limit: int) -> dict[str, str]:
     """Same-origin links under a path, with the longest text used for each. The page is
     where any redirects ended."""
     parser = _Links()
     parser.feed(body.decode("utf-8-sig"))
     parser.close()
-    page = re.split(r"[?#]", page)[0]
-    origin = f"https://{urlsplit(page).hostname}"
+    page = str(_address(page))
+    origin = _origin(page)
     links: dict[str, str] = {}
     for href, parts in parser.found:
         try:
-            url = re.split(r"[?#]", urljoin(page, href.strip()))[0]
+            address = _address(urljoin(page, href.strip()))
+            if any(map(_tracks, address.params)):
+                kept = [p for p in address.params.multi_items() if not _tracks(p[0])]
+                address = address.copy_with(params=kept)
+            url = str(address)
             if _origin(url) != origin or len(url) > 2048:
                 continue
         except ValueError:
             continue
-        path = url[len(origin) :] or "/"
-        if not path.startswith(prefix) or url.rstrip("/") == page.rstrip("/"):
+        path = _path(url)
+        if not path.startswith(prefix) or not _safe_path(path):
             continue
-        if path.rstrip("/") == prefix.rstrip("/") or not _safe_path(path):
+        if url.rstrip("/") == page.rstrip("/"):
+            continue
+        # The listing itself, or another page or order of it. /item?id=1 is an item.
+        listing = path.rstrip("/") == prefix.rstrip("/")
+        if listing and (prefix.endswith("/") or not address.query):
             continue
         title = " ".join(" ".join(parts).split())[:512]
         if len(title) >= len(links.get(url, "")):
@@ -312,8 +331,8 @@ class _DecisionLinks(PublicMonitor):
             return Batch(_Seen(seen=sorted(links)).model_dump_json())
         previous = _Seen.model_validate_json(cursor).seen
         # Compare paths, so that a site that moves to another host isn't all new.
-        known = {urlsplit(url).path for url in previous}
-        new = [url for url in links if urlsplit(url).path not in known]
+        known = {_place(url) for url in previous}
+        new = [url for url in links if _place(url) not in known]
         if self.config.question is not None:
             # Links left out here stay new, so the next check picks them up.
             new = new[: self.limits.new_links]
@@ -327,11 +346,9 @@ class _DecisionLinks(PublicMonitor):
             for url, answer in zip(new, answers, strict=True)
             if answer
         }
-        current = [
-            url for url in sorted(links) if urlsplit(url).path in known or url in new
-        ]
-        listed = {urlsplit(url).path for url in links}
-        missing = [url for url in previous if urlsplit(url).path not in listed]
+        current = [url for url in sorted(links) if _place(url) in known or url in new]
+        listed = {_place(url) for url in links}
+        missing = [url for url in previous if _place(url) not in listed]
         seen = missing[-self.limits.links :] + current
         if seen == previous:
             return None
