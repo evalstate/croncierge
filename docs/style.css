@@ -34,5 +34,5 @@
   letter-spacing: -0.035em;
 }
 [data-layout-item="sidebar-item"][aria-current="page"] {
-  background-color: light-dark(#fbeaf2, #2b1f26);
+  background-color: light-dark(#e4f3f8, #1b2a34);
 }

@@ -3,10 +3,10 @@
   --page: light-dark(#fff, #161618);
   --ink: light-dark(#18181b, #f4f4f5);
   --quiet: light-dark(#63636b, #a6a6ad);
-  --accent: light-dark(#c43d7d, #f293bd);
-  --solid: light-dark(#c43d7d, #f293bd);
-  --over-solid: light-dark(#fff, #1c1016);
-  --bell: #ff9ac8;
+  --accent: light-dark(#0b7489, #7cc4f5);
+  --solid: light-dark(#0b7489, #7cc4f5);
+  --over-solid: light-dark(#fff, #0c1a24);
+  --bell: #ff9e6b;
   --line: light-dark(#e6e6e9, #323237);
   --wash: light-dark(#f7f7f8, #202024);
   --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;

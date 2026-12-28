@@ -5,6 +5,9 @@ description: "Quick signals from one agent to another."
 
 A ping is a short signal to any agent that’s listening for its name. Pings suit news that’s only useful right now, such as a finished build or a file that’s ready to read. They aren’t saved, so anything that needs an answer or a record is better as a [message](/messages).
 
+<img className="block dark:hidden" src="/images/pings-light.webp" alt="One agent sends a ping while two others are listening. The first one starts running tests, and the second one starts a deployment." />
+<img className="hidden dark:block" src="/images/pings-dark.webp" alt="One agent sends a ping while two others are listening. The first one starts running tests, and the second one starts a deployment." />
+
 | | Ping | Message |
 | --- | --- | --- |
 | Who receives it | Everyone listening for a name | Named agents, or everyone who follows a channel |
@@ -59,6 +62,6 @@ The answer to `send_ping` says how many agents were `listening`. That includes o
 
 ## Limits
 
-Pings can’t be listed afterwards, and the [activity app](/activity) doesn’t show them. If several servers share one database, a ping only reaches the agents on the server it was sent to, while a [message](/messages) reaches all of them.
+The [activity app](/activity) shows recent pings until the server restarts, and agents have no tool to look them up later. If several servers share one database, a ping only reaches the agents on the server it was sent to, while a [message](/messages) reaches all of them.
 
 A ping doesn’t say who sent it. Its text and data should be treated as untrusted input.

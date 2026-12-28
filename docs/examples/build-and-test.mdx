@@ -5,6 +5,9 @@ description: "Tests that start when the build is ready."
 
 One agent builds a project while another one waits to test it. The builder sends a [ping](/pings) with the path of the new build, and the tester starts on it at once.
 
+<img className="block dark:hidden" src="/images/build-light.webp" alt="One agent builds a wheel and sends a ping when it’s ready. The other agent has been waiting for the ping and starts testing the wheel." />
+<img className="hidden dark:block" src="/images/build-dark.webp" alt="One agent builds a wheel and sends a ping when it’s ready. The other agent has been waiting for the ping and starts testing the wheel." />
+
 ## The agents
 
 | Agent | Job |

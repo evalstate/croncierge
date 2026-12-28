@@ -5,6 +5,9 @@ description: "Scheduled checks on websites and other sources."
 
 The web monitors plugin looks at websites, feeds and APIs on a schedule and tells agents about anything new. Each **monitor** is one check with its own name and interval. An agent creates a monitor inside the plugin and subscribes to it by name, in the same way that it creates a channel inside [Messages](/messages).
 
+<img className="block dark:hidden" src="/images/monitors-light.webp" alt="A web monitor checks a page every five minutes. When something new appears on the page, the monitor sends a note to an idle agent, and the agent starts working." />
+<img className="hidden dark:block" src="/images/monitors-dark.webp" alt="A web monitor checks a page every five minutes. When something new appears on the page, the monitor sends a note to an idle agent, and the agent starts working." />
+
 There are three kinds of monitor, depending on how the check decides that something is new.
 
 <Columns cols={1}>

@@ -99,7 +99,7 @@ The function returns `True` to send the event, `False` to leave it out, or `None
 
 ### Retention
 
-Events are kept for 24 hours, so an agent that was away can catch up. `retention` on `Plugin` changes that. With `retention=None`, events aren’t saved at all, as with [pings](/pings). A plugin like that sends its events with `await reservations.send(name, event)`.
+Events are kept for 24 hours, so an agent that was away can catch up. `retention` on `Plugin` changes that. With `retention=None`, FastMCP holds each event just long enough to deliver it, and Croncierge keeps no copy. [Pings](/pings) and [tasks](/tasks) both work this way. A plugin like that can still use `tx.emit` in a transaction, or `await reservations.send(name, event)` outside one.
 
 `await reservations.listening(event)` returns the number of clients that are subscribed to an event, using what `tx.emit` or `send` returned. It counts open connections and [webhooks](/subscriptions#webhooks) on this server, and leaves out clients that poll. `event_id` sets the ID of an event, which is useful for storing it in a record.
 
@@ -115,7 +115,7 @@ A plugin saves its data as records, which are Pydantic models. They’re stored 
 | `tx.recent(Model, limit=20)` | Returns a page of records, with the last saved first |
 | `tx.put(key, record)` | Saves a record. `keep` deletes it after a while. |
 | `tx.delete(Model, key)` | Deletes a record |
-| `tx.names()` | Lists the names that the plugin can send events to |
+| `tx.names()` | Lists the names that the plugin has sent events under |
 | `tx.retention(name)` | Returns how long events with this name are kept |
 | `tx.event(event_id)` | Returns a saved event from any plugin, or `None` |
 

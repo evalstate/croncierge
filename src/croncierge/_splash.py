@@ -45,13 +45,13 @@ v  b  p       ssssssssssssssssss       p  b  v
 WIDTH = max(map(len, BELL.splitlines()))
 
 COLORS = {
-    "p": "#ec72a8",
-    "b": "#5c96f0",
-    "v": "#a078dc",
-    "s": "#7657ee",
-    "r": "#ff9ac8",
-    "c": "#ff6a5e",
-    "w": "#ffe9f3",
+    "p": "#9c86f2",
+    "b": "#f08cb8",
+    "v": "#ffb07c",
+    "s": "#6a4be0",
+    "r": "#ff9e6b",
+    "c": "#ff5f48",
+    "w": "#ffe9d6",
 }
 
 
@@ -80,7 +80,7 @@ def show(
         links.add_row("Dagster", dagster)
     links.add_row("Docs", DOCS)
     name = Text.assemble(
-        ("Cron", "bold #8f74f5"),
+        ("Cron", "bold #3f9fe0"),
         ("cierge", "bold"),
         (f" {version('croncierge')}", "dim"),
     )

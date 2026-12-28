@@ -8,6 +8,9 @@ A decision monitor reads one web page and asks an AI model a yes-or-no question 
 
 A [code monitor](/monitors/code#included-monitors) is exact and free, so it’s the better choice for a status page or a single field in an API.
 
+<img className="block dark:hidden" src="/images/status-light.webp" alt="A web monitor asks whether publishing is broken. The answer is no twice and then changes to yes, and an idle agent gets the answer." />
+<img className="hidden dark:block" src="/images/status-dark.webp" alt="A web monitor asks whether publishing is broken. The answer is no twice and then changes to yes, and an idle agent gets the answer." />
+
 ## A yes-or-no answer
 
 This prompt sets up a monitor that follows one kind of incident on npm’s status page.
@@ -61,7 +64,7 @@ Use Croncierge’s decision monitor to watch `https://www.prefect.io/blog` every
 
 `links` is the start of the address that the posts have in common. The first check records the posts that are already there. After that, Croncierge opens each new post, asks the model about it, and sends a `monitor.found` event with the `url` and `title` if the answer is yes. Each post is only judged once.
 
-One check asks about up to five new posts and leaves the rest for the next one. If a post can’t be opened, the model judges its title. Without a question, the monitor reports every new link and doesn’t need a model. If a site has an RSS feed, an [article monitor](/monitors/articles) does the same with less work.
+One check asks about up to five new posts by default and leaves the rest for the next one. If a post can’t be opened, the model judges its title. Without a question, the monitor reports every new link and doesn’t need a model. If a site has an RSS feed, an [article monitor](/monitors/articles) does the same with less work.
 
 ## Settings
 
@@ -88,6 +91,17 @@ uvx --python 3.12 croncierge
 
 If the key is missing, `check.error` in [`get_monitor`](/web-monitors#status) says which one. Everyone who can use the server can start checks that are billed to this key. The question and the text of the page are sent to the provider.
 
-A page can have up to 2 MiB of HTML and 40,000 characters of text, and it has to be readable without JavaScript. Decision monitors can read any public HTTPS page, unless the server [limits the sites](/monitors/web#limit-the-sites). Links to other sites are left out.
+Decision monitors can read any public HTTPS page, unless the server [limits the sites](/monitors/web#limit-the-sites). Links to other sites are left out. The page has to be readable without JavaScript.
+
+The person running the server can change how much a check reads, with these settings on [`WebMonitors`](/plugins#built-in-plugins) in Python.
+
+| Setting | What it limits | Default |
+| --- | --- | --- |
+| `max_page_text` | Characters of text on a page | 40,000 |
+| `max_page_bytes` | Size of the download | 2 MiB |
+| `max_links` | Links followed from one page | 1,000 |
+| `max_new_links` | New links judged in one check | 5 |
+
+A page that goes over one of the first three limits fails the check, and `check.error` gives the reason.
 
 In Python, `WebMonitors(ai=AI(...))` sets a default model, a list of allowed models, a timeout or a fallback model. The [agent monitor page](/monitors/agent#model-settings) has an example. `decision_model` is the default for decision monitors.

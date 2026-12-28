@@ -23,7 +23,7 @@ Everything is saved in a SQLite database at `~/.croncierge/schedules.db`. The `-
 uvx croncierge --db ./data/releases.db
 ```
 
-The database keeps clocks, messages, tasks, and the settings and progress of monitors. Events from clocks and monitors are kept [in memory](/subscriptions#what-is-kept), so a restart loses any that an agent hasn’t received yet. [`list_events`](/reference/tools#list_events) shows what a clock has sent since the server started.
+The database keeps clocks, messages, tasks, and the settings and progress of monitors. Messages are part of the database, so an agent can read them after a restart. All other events are kept [in memory](/subscriptions#what-is-kept), and a restart loses any that an agent hasn’t received yet.
 
 [Dagster](/dagster) keeps its run history in a folder next to the database, which is `schedules.db.dagster` for the default file. A container needs a persistent volume for the whole directory.
 

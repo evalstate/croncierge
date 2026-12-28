@@ -5,6 +5,9 @@ description: "A search that repeats until there’s an answer."
 
 Some news has no page of its own yet. An [agent monitor](/monitors/agent) sends an AI agent out to search the web on a schedule, and stops once it has found what it was looking for.
 
+<img className="block dark:hidden" src="/images/research-light.webp" alt="A web monitor searches the web once a day. It finds nothing on the first two days. On the third day it finds the answer and sends it to an idle agent." />
+<img className="hidden dark:block" src="/images/research-dark.webp" alt="A web monitor searches the web once a day. It finds nothing on the first two days. On the third day it finds the answer and sends it to an idle agent." />
+
 ## The prompt
 
 It takes one agent, connected as in the [quickstart](/quickstart). The searching happens on the server, which needs an API key for it. The page on [agent monitors](/monitors/agent#server-setup) shows how to set that up.

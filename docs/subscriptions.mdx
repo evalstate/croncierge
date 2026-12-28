@@ -114,14 +114,20 @@ A webhook suits a service that starts agents on demand. It has its own HTTPS add
 
 ### Receiver authorization
 
-A server with webhooks needs a [token](/hosting#authentication), an encryption key for the saved subscriptions, and a list of addresses that it’s allowed to send events to. This example creates the key with OpenSSL.
+A server with webhooks needs a [token](/hosting#authentication) in `CRONCIERGE_TOKEN` and an encryption key for the saved subscriptions. This example creates the key with OpenSSL and turns webhooks on.
 
 ```bash
 export CRONCIERGE_WEBHOOK_KEY="$(openssl rand -base64 32 | tr '+/' '-_')"
-uvx croncierge --db ./data/agenda.db --webhook-origin https://hooks.example.org
+uvx croncierge --db ./data/agenda.db --webhooks
 ```
 
-`--webhook-origin` takes the address without a path, and can be used more than once. The address has to be public. The subscriptions are saved in a folder next to the database, `data/agenda.db.webhooks` in this example. If the folder or the key is lost, clients have to subscribe again. With `--postgres`, `--webhook-dir` chooses the folder.
+With `--webhooks`, a client that has the token can register any public HTTPS address. FastMCP asks the address to confirm before it sends any events, blocks private addresses and follows no redirects.
+
+`--webhook-origin https://hooks.example.org` limits the server to one origin, and can be used more than once. It also turns webhooks on, so `--webhooks` can be left out.
+
+In Python, the `webhooks` argument of `Croncierge` takes FastMCP’s `WebhookDelivery` for any public address, or `AllowedWebhooks([...])` for a list of origins.
+
+The subscriptions are saved in a folder next to the database, `data/agenda.db.webhooks` in this example. If the folder or the key is lost, clients have to subscribe again. With `--postgres`, `--webhook-dir` chooses the folder.
 
 ### Request verification
 
@@ -217,8 +223,8 @@ If `stream.truncated` is true, the server no longer had some of the events in be
 | Plugin | What an agent can still get later |
 | --- | --- |
 | Messages | Everything from the last 30 days, or the channel’s own `retention` |
-| Tasks | The board itself, and its events from the last 24 hours |
+| Tasks | The board itself, and up to 1,000 recent events until the server stops |
 | Clocks and web monitors | Up to 1,000 recent events from each plugin, until the server stops |
-| Pings | Nothing |
+| Pings | Nothing, apart from what a client catches up on when it [reconnects](#reconnecting) |
 
-An agent that was away when a clock went off can still catch up, unless the server has restarted since. Clocks and monitors themselves survive a restart. A clock that was due in the meantime goes off once the server is back, and a monitor continues from its last check.
+An agent that was away when a clock went off can still catch up, unless the server has restarted since. For tasks, [`list_tasks`](/reference/tools#list_tasks) always shows the current state of the board. Clocks and monitors themselves survive a restart. A clock that was due in the meantime goes off once the server is back, and a monitor continues from its last check.
