@@ -9,16 +9,16 @@ import socket
 import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple, Self
 from urllib.parse import urljoin
 
 import httpx2
 from fastmcp.server.auth import ssrf
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from . import _articles, _snapshots
 from ._http import PublicMonitor
-from .catalog import Interval, interval_seconds
+from .catalog import STATUS_SERVICES, Interval, interval_seconds, resolve_source
 from .definitions import MonitorType
 from .monitors import Batch, Monitor, MonitorError, NamedEvent, SourceUpdate
 
@@ -147,18 +147,53 @@ class _Articles(PublicMonitor):
         )
 
 
-class StatuspageConfig(_WebConfig):
-    """Watch the incidents of a public Statuspage site.
+class StatuspageConfig(BaseModel):
+    """Watch the incidents of a service from the list, or of any public Statuspage site.
     The first check records a quiet baseline.
     """
 
+    model_config = _WebConfig.model_config
+    service: (
+        Annotated[str, Field(json_schema_extra={"enum": list(STATUS_SERVICES)})] | None
+    ) = Field(
+        default=None,
+        description="A service whose address Croncierge knows. Choose this or url.",
+        examples=["github"],
+        exclude_if=lambda value: value is None,
+    )
+    url: str | None = Field(
+        default=None,
+        max_length=2048,
+        description="Address of any other Statuspage site, without a path.",
+        examples=["https://status.twilio.com"],
+        exclude_if=lambda value: value is None,
+    )
+    every: Interval = "2m"
+
+    @field_validator("service")
+    @classmethod
+    def known_service(cls, value: str | None) -> str | None:
+        if value is not None and value not in STATUS_SERVICES:
+            raise ValueError(
+                "Choose a service listed in the schema of create_statuspage_monitor."
+            )
+        return value
+
     @field_validator("url")
     @classmethod
-    def origin_only(cls, value: str) -> str:
+    def origin_only(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         origin = _origin(value)
         if str(_address(value)).rstrip("/") != origin:
             raise ValueError("Provide the Statuspage origin without a path.")
         return origin
+
+    @model_validator(mode="after")
+    def one_site(self) -> Self:
+        if (self.service is None) == (self.url is None):
+            raise ValueError("Choose either service or url.")
+        return self
 
 
 class UptimeChange(BaseModel):
@@ -351,6 +386,12 @@ def site_check_types(
     def build(
         config: UptimeConfig | JSONConfig | StatuspageConfig | ArticlesConfig,
     ) -> Monitor:
+        if isinstance(config, StatuspageConfig) and config.service:
+            source = resolve_source(f"status/{config.service}")
+            return source.producer(
+                name="statuspage", seconds=interval_seconds(config.every)
+            )
+        assert config.url is not None
         if allowed is not None and _origin(config.url) not in allowed:
             raise ValueError("This server doesn't allow checks of that site.")
         if isinstance(config, ArticlesConfig):

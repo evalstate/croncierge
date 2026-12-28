@@ -41,8 +41,7 @@ logger = logging.getLogger(__name__)
 EXAMPLES = Path(__file__).resolve().parent / "examples"
 # The code monitors that the viewer has a form for.
 ENABLED = [
-    f"--enable={name}"
-    for name in ("pypi", "github", "npm", "incident", "earthquake", "weather")
+    f"--enable={name}" for name in ("pypi", "github", "npm", "earthquake", "weather")
 ]
 LOCAL = "127.0.0.1"
 

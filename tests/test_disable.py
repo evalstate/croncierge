@@ -236,6 +236,19 @@ async def test_a_saved_monitor_says_how_to_turn_it_back_on(tmp_path, caplog):
     assert "--enable pypi" in (details.error or "")
 
 
+async def test_an_incident_monitor_from_before_runs_with_statuspage(tmp_path, caplog):
+    path = tmp_path / "b.db"
+    on = Croncierge(
+        path, plugins=[CodeMonitors(types=["statuspage"])], scheduler="local"
+    )
+    monitors = on.get_plugin(CodeMonitors)
+    await monitors.create_monitor("github", "incidents", {"service": "github"})
+    assert (await monitors.get_monitor("github")).status == "active"
+    async with connect(Croncierge(path, scheduler="local")):
+        pass
+    assert "--enable statuspage" in caplog.text
+
+
 def test_an_unknown_code_monitor_lists_the_choices():
     with pytest.raises(ValueError, match="No code monitor is named 'rss'.*articles"):
         CodeMonitors(types=["rss"])

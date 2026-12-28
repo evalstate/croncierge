@@ -112,7 +112,7 @@ def offline_providers(tmp_path, monkeypatch):
         nonlocal changed
         next_price = path.with_suffix(".next")
         next_price.write_text(
-            json.dumps({"item-1": {"price": 49, "currency": "USD"}}),
+            json.dumps({"item-1": 49}),
             encoding="utf-8",
         )
         next_price.replace(path)
@@ -139,9 +139,9 @@ def offline_providers(tmp_path, monkeypatch):
         ),
         (
             "prices",
-            "price_server.py",
+            "prices.py",
             "price.below",
-            {"product": "item-1", "price": 49, "currency": "USD", "threshold": 50},
+            {"product": "item-1", "price": 49, "below": 50},
         ),
         (
             "x",

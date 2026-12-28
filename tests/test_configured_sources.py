@@ -27,7 +27,8 @@ async def test_public_forms_are_offline_and_operator_controlled(tmp_path, monkey
     server = build_server(tmp_path / "forms.db")
     async with Client(server) as client:
         tools = {tool.name: tool.input_schema for tool in await client.list_tools()}
-        services = tools["create_incident_monitor"]["properties"]["service"]["enum"]
+        services = tools["create_statuspage_monitor"]["properties"]["service"]
+        services = services["anyOf"][0]["enum"]
         assert {"status/" + service for service in services} == {
             item.id for item in public_sources() if item.id.startswith("status/")
         }
@@ -39,7 +40,7 @@ async def test_public_forms_are_offline_and_operator_controlled(tmp_path, monkey
             magnitude["default"],
         ) == (0, 10, 0.1, 4.5)
         for tool, config in [
-            ("create_incident_monitor", {"service": "github"}),
+            ("create_statuspage_monitor", {"service": "github"}),
             ("create_earthquake_monitor", {}),
         ]:
             result = await client.call_tool(
@@ -178,14 +179,28 @@ async def test_status_service_is_fixed_and_scoped(tmp_path, monkeypatch):
         lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(send)),
     )
     server = build_server(tmp_path / "status.db", scheduler="local")
-    with pytest.raises(ValueError, match="schema of create_incident_monitor"):
+    with pytest.raises(ValueError, match="schema of create_statuspage_monitor"):
         await server.get_plugin(CodeMonitors).create_monitor(
-            "watch", type="incidents", config={"service": "https://example.org"}
+            "watch", type="statuspage", config={"service": "https://example.org"}
         )
     await server.get_plugin(CodeMonitors).create_monitor(
-        "watch", type="incidents", config={"service": "github", "every": "10m"}
+        "watch", type="statuspage", config={"service": "github", "every": "10m"}
     )
     source = server._broker.producer(server._broker.store.get("watch"))
     assert isinstance(source, Monitor) and source.every == 600
     baseline = await source.read(None)
     assert baseline and not baseline.events
+
+
+@pytest.mark.parametrize(
+    "config", [{}, {"service": "github", "url": "https://status.example.com"}]
+)
+async def test_statuspage_takes_a_service_or_an_address(tmp_path, config):
+    server = build_server(tmp_path / "status.db", scheduler="local")
+    monitors = server.get_plugin(CodeMonitors)
+    with pytest.raises(ValueError, match="either service or url"):
+        await monitors.create_monitor("watch", type="statuspage", config=config)
+    await monitors.create_monitor("watch", "statuspage", {"service": "github"})
+    change = {"service": None, "url": "https://status.example.com"}
+    changed = await monitors.update_monitor("watch", config=change)
+    assert changed.config == {"url": "https://status.example.com", "every": "2m"}

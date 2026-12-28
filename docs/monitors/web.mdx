@@ -1,12 +1,12 @@
 ---
 title: "Web checks"
-description: "Alerts from HTTP statuses, JSON fields and status pages."
+description: "Alerts from HTTP statuses and JSON fields."
 ---
 
-There are three monitors for sites and APIs that don’t have one of their own. They can check whether an address responds, watch one field in a JSON response, or follow a status page. Each one has its own name for `--enable`.
+There are two monitors for sites and APIs that don’t have one of their own. One checks whether an address responds, and the other watches one field in a JSON response. Each has its own name for `--enable`.
 
 ```bash
-uvx croncierge --enable uptime --enable json --enable statuspage
+uvx croncierge --enable uptime --enable json
 ```
 
 ## Check an HTTP status
@@ -61,50 +61,23 @@ GitHub uses `"none"` when everything is working. The subscription comes first he
 
 A match sends `json.matched`, and a change to any other value sends `json.cleared`. If the field is missing or its type changes, the check fails and the last result stays as it was.
 
-## Add a Statuspage site
-
-The Statuspage monitor works like the [incident monitor](/monitors/incidents), for services that it doesn’t cover.
-
-<Prompt description="Follow Twilio incidents">
-Use Croncierge’s Statuspage monitor to check `https://status.twilio.com` every ten minutes. Send me a link when Twilio starts investigating an incident and when it marks one resolved.
-</Prompt>
-
-```json create_statuspage_monitor
-{
-  "name": "twilio-incidents",
-  "url": "https://status.twilio.com",
-  "every": "10m"
-}
-```
-
-This subscription only receives the start and the end of each incident. Without `kinds`, it receives [every update](/monitors/incidents#incident-details).
-
-```json code-monitors
-{
-  "monitors": ["twilio-incidents"],
-  "kinds": ["investigating", "resolved"]
-}
-```
-
-The address is the front of the site, without a slash at the end. Croncierge adds `/api/v2/incidents.json`.
-
 ## Limits
 
-All three check every five minutes by default. JSON and Statuspage checks need a response with status 200, up to 256 KiB for JSON and 4 MiB for Statuspage. If a check fails, the monitor keeps its last result and tries again at the next interval.
+Both check every five minutes by default. A JSON check needs a response with status 200, up to 256 KiB. If a check fails, the monitor keeps its last result and tries again at the next interval.
 
-Croncierge only connects to public HTTPS addresses, and it sends no credentials. Everyone who can use the server can see a monitor’s address, so it shouldn’t contain a secret, such as an API key in the query string. JSON and Statuspage checks follow up to ten redirects, as long as each one leads to a site that’s allowed. The uptime monitor reports the status of the address itself, so a redirect counts as a 301 or 302.
+Croncierge only connects to public HTTPS addresses, and it sends no credentials. Everyone who can use the server can see a monitor’s address, so it shouldn’t contain a secret, such as an API key in the query string. JSON checks follow up to ten redirects, as long as each one leads to a site that’s allowed. The uptime monitor reports the status of the address itself, so a redirect counts as a 301 or 302.
 
 ## Limit the sites
 
 By default, agents can check any public HTTPS site. `--site` limits them to the ones that are listed.
 
 ```bash
-uvx croncierge --enable statuspage \
+uvx croncierge --enable uptime \
   --site https://www.githubstatus.com \
   --site https://status.twilio.com
 ```
 
-Each site covers all of its paths, and a subdomain counts as a site of its own. The limit also applies to [article monitors](/monitors/articles) and [decision monitors](/monitors/decision). In Python, `sites=[...]` is a setting of `CodeMonitors` and `DecisionMonitors`.
+Each site covers all of its paths, and a subdomain counts as a site of its own. The limit also applies to [article monitors](/monitors/articles), [status pages](/monitors/incidents#other-status-pages) and [decision monitors](/monitors/decision). In Python, `sites=[...]` is a setting of `CodeMonitors` and `DecisionMonitors`.
 
 ## Limit the sites with your own Dagster
 

@@ -1,72 +1,111 @@
 ---
 title: "Product prices"
-description: "Price alerts for products in a catalog."
+description: "An example of a code monitor with settings."
 ---
 
-The price monitor reports when a product goes above or below a price. The prices come from a [source that’s connected to the server](#connect-a-price-source), such as a shop’s own catalog. With one in place, an agent can set up an alert from a prompt like this one, with an ID from that catalog.
+This monitor tells an agent when a product gets cheaper than a limit. The prices come from a shop’s own data, so it’s a small Python file that can be changed to fit. It builds on [the first example](/monitors/code#writing-a-code-monitor) and adds settings that agents can choose.
+
+The prices are in a JSON file here, which is enough to try it on one machine.
+
+```json
+{"item-1": 50}
+```
+
+```python prices.py
+import asyncio
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+from croncierge import Batch, Monitor, MonitorError, MonitorType
+
+
+class Settings(BaseModel):
+    """Watch for a product to cost less than a limit."""
+
+    product: str
+    below: float = Field(gt=0, description="Send an event under this price.")
+    minutes: int = Field(default=5, ge=1, description="Minutes between checks.")
+
+
+class PriceBelow(BaseModel):
+    product: str
+    price: float
+    below: float
+
+
+def read_price(product: str) -> float:
+    prices = json.loads(Path(os.environ["PRODUCT_PRICES"]).read_text())
+    if product not in prices:
+        raise MonitorError(f"There is no product called {product}.")
+    return prices[product]
+
+
+@dataclass(frozen=True)
+class PriceMonitor(Monitor):
+    event_models = {"price.below": PriceBelow}
+    settings: Settings = field(kw_only=True)
+
+    async def poll(self, cursor: str | None) -> Batch:
+        product, below = self.settings.product, self.settings.below
+        last = json.loads(cursor) if cursor else {"low": False, "drops": 0}
+        price = await asyncio.to_thread(read_price, product)
+        low = price < below
+        dropped = low and not last["low"]
+        drops = last["drops"] + dropped
+        event = PriceBelow(product=product, price=price, below=below)
+        return Batch(
+            cursor=json.dumps({"low": low, "drops": drops}),
+            events={f"drop-{drops}": event} if dropped else {},
+        )
+
+
+def build(settings: Settings) -> PriceMonitor:
+    return PriceMonitor("prices", every=settings.minutes * 60, settings=settings)
+
+
+monitor_types = [
+    MonitorType(
+        "price", Settings, build, cadence_field="minutes", env="PRODUCT_PRICES"
+    )
+]
+```
+
+The cursor holds whether the price was low at the last check, so a price that stays low sends one event. When it has gone back up and drops again, there’s another one. `drops` counts them and gives each event its own ID.
+
+`env` names the variable that the file reads, and the server doesn’t start without it.
+
+```bash
+export PRODUCT_PRICES="$PWD/prices.json"
+uvx croncierge --monitor-module ./prices.py
+```
+
+An agent can then set up an alert from a prompt like this one.
 
 <Prompt description="Wait for a lower price">
-Use Croncierge’s price monitor to tell me when YOUR-PRODUCT-ID costs less than 50 USD. Include the current price.
+Use Croncierge’s price monitor to tell me when item-1 costs less than 50. Include the current price.
 </Prompt>
-
-It checks every five minutes by default. If the price is already below 50 USD, the first check sends an event. The next one is sent after the price has gone back to 50 USD or more and dropped again.
 
 ## Tool call
 
-An agent should [subscribe](/subscriptions#subscribing-before-something-exists) before it creates the monitor, because the price may already qualify.
+Croncierge makes the tool from `Settings`. An agent should [subscribe](/subscriptions#subscribing-before-something-exists) before it creates the monitor, because the price may already be low.
 
 ```json code-monitors
 {"monitors": ["item-price"]}
 ```
 
-[`create_price_monitor`](/reference/tools#other-monitor-tools) takes the product, either `below` or `above`, and a currency code. The default currency is USD.
-
 ```json create_price_monitor
 {
   "name": "item-price",
   "product": "item-1",
-  "currency": "USD",
   "below": 50,
-  "every": "5m"
+  "minutes": 5
 }
 ```
 
-The event is `price.below` or `price.above`, with the product, price, currency and threshold.
+This stays silent at a price of 50. Changing the price in the file to 49 makes the next check send `price.below`.
 
-## Connect a price source
-
-A price source is a function that takes a product ID and returns its current price. This one reads a JSON file, which is enough to try the monitor on one machine.
-
-```json
-{"item-1": {"price": 50, "currency": "USD"}}
-```
-
-```python price_server.py
-import asyncio
-import json
-import os
-from pathlib import Path
-
-from croncierge.markets import ProductPrice, price_monitor_type
-
-catalog = Path(os.environ["PRODUCT_PRICES"])
-
-
-async def read_price(product: str) -> ProductPrice:
-    text = await asyncio.to_thread(catalog.read_text, encoding="utf-8")
-    prices = json.loads(text)
-    return ProductPrice.model_validate(prices[product])
-
-
-monitor_types = [price_monitor_type(read_price)]
-```
-
-This command starts a server that uses it. `PRODUCT_PRICES` has to be set to the full path of the JSON file.
-
-```bash
-uvx croncierge --db prices.db --monitor-module ./price_server.py
-```
-
-The monitor above stays silent at a price of 50. Changing the price in the file to 49 after the [first check](/web-monitors#status) makes the next one send `price.below`.
-
-If a product is missing or has a different currency, the check fails and the last price is kept for comparison. Everyone who can use the server can follow any product that the function returns. With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), its workers need the file and `PRODUCT_PRICES`.
+Everyone who can use the server can follow any product in the file. With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), its workers need both files and `PRODUCT_PRICES`.

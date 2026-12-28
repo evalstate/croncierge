@@ -141,7 +141,8 @@ class Broker:
         """What to enable to run a saved code monitor, if its type is off."""
         if feed.type == "installed" or feed.kind in self.models:
             return None
-        return next((n for n, kind in CODE_MONITORS.items() if kind == feed.kind), None)
+        saved = "statuspage" if feed.kind == "incidents" else feed.kind
+        return next((n for n, kind in CODE_MONITORS.items() if kind == saved), None)
 
     def producer(self, definition: Definition) -> Producer | None:
         """Resolve only trusted sources configured on this server."""

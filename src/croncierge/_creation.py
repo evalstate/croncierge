@@ -17,7 +17,9 @@ from .definitions import UNSTOPPABLE, ConfigModels, EventCount, Retention
 from .models import Topic
 
 _SHORT = {"channel", "clock"}
-_ALIASES = {"rain": "weather", "incidents": "incident"}
+_ALIASES = {"rain": "weather"}
+# Types that only monitors from earlier versions have.
+_RETIRED = {"catalog", "incidents"}
 
 
 def creation_tool_name(kind: str) -> str:
@@ -142,7 +144,7 @@ def creation_tools(
     """Build one creation tool for each type."""
     tools = []
     for kind, model in models.items():
-        if kind == "catalog":
+        if kind in _RETIRED:
             continue
         # Clocks and agents define their own endings in their settings.
         stops = kind not in UNSTOPPABLE and not _STOPS & model.model_fields.keys()
@@ -155,7 +157,7 @@ def creation_tools(
         description = (model.__doc__ or "").strip()
         if not description or name.startswith("create__custom_"):
             description = f"Create a monitor of type {kind}. {description}".strip()
-        if kind in {"pypi", "github", "npm", "incidents", "earthquake"}:
+        if kind in {"pypi", "github", "npm", "earthquake"}:
             description += " The first check records a quiet baseline."
         if kind != "channel":
             description += " The result has the subscription to make. Make it first, with the name you chose, to catch an event that comes at once."

@@ -5,16 +5,16 @@ description: "Updates from a service’s status page."
 
 import Services from '/snippets/catalog/incidents.mdx'
 
-The incident monitor reports updates on the status page of a service such as GitHub or Cloudflare. This command starts a server that has it.
+The Statuspage monitor reports updates on the status page of a service such as GitHub or Cloudflare. It also works for [any other site](#other-status-pages) that uses Statuspage. This command starts a server that has it.
 
 ```bash
-uvx croncierge --enable incident
+uvx croncierge --enable statuspage
 ```
 
 An agent can then set it up from a prompt like this one.
 
 <Prompt description="Follow GitHub incidents">
-Subscribe to Croncierge’s incident monitor for GitHub. Send me the title, current status and link for each new incident or update.
+Subscribe to Croncierge’s Statuspage monitor for GitHub. Send me the title, current status and link for each new incident or update.
 </Prompt>
 
 It checks every two minutes by default. The first check skips the updates that are already there, so if an incident is under way, the agent hears about its next update.
@@ -23,13 +23,11 @@ It checks every two minutes by default. The first check skips the updates that a
 
 <Services />
 
-Other services that use Statuspage can be added with a [Statuspage monitor](/monitors/web#add-a-statuspage-site).
-
 ## Tool call
 
-[`create_incident_monitor`](/reference/tools#create_incident_monitor) takes one of the services above.
+[`create_statuspage_monitor`](/reference/tools#create_statuspage_monitor) takes one of the services above.
 
-```json create_incident_monitor
+```json create_statuspage_monitor
 {
   "name": "github-status",
   "service": "github",
@@ -42,6 +40,19 @@ The agent then [subscribes](/subscriptions) to the monitor by name. Adding `"kin
 ```json code-monitors
 {"monitors": ["github-status"]}
 ```
+
+## Other status pages
+
+For a service that isn’t listed, `url` takes the place of `service`. This monitor follows Twilio.
+
+```json
+{
+  "name": "twilio-status",
+  "url": "https://status.twilio.com"
+}
+```
+
+The address is the front of the site, without a path. Croncierge adds `/api/v2/incidents.json`, and the reply can be up to 4 MiB. [`--site`](/monitors/web#limit-the-sites) limits which addresses agents can use, and the listed services are always available.
 
 ## Incident details
 
