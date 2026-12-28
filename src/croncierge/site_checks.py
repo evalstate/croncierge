@@ -10,7 +10,7 @@ import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, NamedTuple, Self
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 import httpx2
 from fastmcp.server.auth import ssrf
@@ -22,23 +22,35 @@ from .catalog import STATUS_SERVICES, Interval, interval_seconds, resolve_source
 from .definitions import MonitorType
 from .monitors import Batch, Monitor, MonitorError, NamedEvent, SourceUpdate
 
-# Deliberately narrow public URLs. No IP literals, ports, query strings,
-# fragments, path parameters, userinfo or ambiguous authority separators.
-_URL = re.compile(
-    r"https://((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})"
-    r"(/[a-zA-Z0-9._~%/+-]*)?"
+# A public DNS name. FastMCP checks where it leads before every request.
+_HOST = re.compile(
+    r"(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z][a-z0-9-]{1,62}"
 )
 
 _MAX_REDIRECTS = 10
 
 
+def _address(url: str) -> httpx2.URL:
+    """A public HTTPS address, encoded as it's sent. The fragment never leaves a browser."""
+    try:
+        parsed = httpx2.URL(url).copy_with(fragment=None)
+    except httpx2.InvalidURL:
+        parsed = httpx2.URL()
+    host = parsed.raw_host.decode()
+    if (
+        parsed.scheme != "https"
+        or parsed.userinfo
+        or not (parsed.port is None or 0 < parsed.port < 65536)
+        or len(host) > 253
+        or not _HOST.fullmatch(host)
+        or host.endswith((".localhost", ".local"))
+    ):
+        raise ValueError("Use a public HTTPS address without a username or password.")
+    return parsed
+
+
 def _origin(url: str) -> str:
-    match = _URL.fullmatch(url)
-    if not match or len(match[1]) > 253 or match[1].endswith((".localhost", ".local")):
-        raise ValueError(
-            "Use a public HTTPS URL without credentials, query or fragment."
-        )
-    return "https://" + match[1]
+    return f"https://{_address(url).netloc.decode()}"
 
 
 def _safe_path(path: str) -> bool:
@@ -47,13 +59,17 @@ def _safe_path(path: str) -> bool:
     ) and not any(part in {".", ".."} for part in path.split("/"))
 
 
+def _path(url: str) -> str:
+    return _address(url).raw_path.decode().partition("?")[0]
+
+
 class _WebConfig(BaseModel):
     model_config = ConfigDict(
         extra="forbid", strict=True, allow_inf_nan=False, hide_input_in_errors=True
     )
     url: str = Field(
         max_length=2048,
-        description="Public HTTPS URL. No credentials, query or fragment.",
+        description="Public HTTPS address. Everyone who can use this server can see it, so leave out secrets.",
         examples=["https://status.example.com/health"],
     )
     every: Interval = "5m"
@@ -115,7 +131,7 @@ class _Articles(PublicMonitor):
             origin = _origin(url)
         except ValueError:
             return False
-        path = url[len(origin) :] or "/"
+        path = _path(url)
         return (
             _safe_path(path)
             and (self.allowed is None or origin in self.allowed)
@@ -166,9 +182,12 @@ class StatuspageConfig(BaseModel):
     @field_validator("url")
     @classmethod
     def origin_only(cls, value: str | None) -> str | None:
-        if value is not None and value != _origin(value):
+        if value is None:
+            return None
+        origin = _origin(value)
+        if str(_address(value)).rstrip("/") != origin:
             raise ValueError("Provide the Statuspage origin without a path.")
-        return value
+        return origin
 
     @model_validator(mode="after")
     def one_site(self) -> Self:
@@ -216,15 +235,12 @@ async def _fetch(
                 if isinstance(page, _Page):
                     return page
                 url = page
-                target = urlsplit(url)
-                if (
-                    target.scheme != "https"
-                    or target.port not in {None, 443}
-                    or (
-                        allowed is not None
-                        and f"https://{target.hostname}" not in allowed
-                    )
-                ):
+                try:
+                    origin = _origin(url)
+                    readable = allowed is None or origin in allowed
+                except ValueError:
+                    readable = False
+                if not readable:
                     raise MonitorError(
                         "The page redirects to an address that this monitor can't read."
                     )
@@ -238,7 +254,8 @@ async def _fetch(
 async def _read(url: str, *, status_only: bool, limit: int) -> _Page | str:
     """Read one address, or return where it redirects."""
     # Pin the validated IP and original TLS name. Avoid proxy and cookie inheritance.
-    target = await ssrf.validate_url(url)
+    address = _address(url)
+    target = await ssrf.validate_url(str(address))
     if target.proxy_url or not target.resolved_ips:
         raise ValueError("Web checks require direct DNS pinning.")
     ip = ssrf.format_ip_for_url(target.resolved_ips[0])
@@ -248,8 +265,8 @@ async def _read(url: str, *, status_only: bool, limit: int) -> _Page | str:
         ) as client,
         client.stream(
             "GET",
-            f"https://{ip}{target.path}",
-            headers={"Host": target.hostname, "Accept-Encoding": "gzip"},
+            f"https://{ip}:{target.port}{address.raw_path.decode()}",
+            headers={"Host": address.netloc.decode(), "Accept-Encoding": "gzip"},
             extensions={"sni_hostname": target.hostname},
         ) as response,
     ):
