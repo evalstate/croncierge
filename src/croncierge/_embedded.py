@@ -1,4 +1,4 @@
-"""One private, headless Dagster instance per active SQLite broker (POSIX).
+"""One private Dagster instance per active SQLite broker (POSIX).
 
 The guard runs this file in its own session with the broker's interpreter.
 Its stdin is a lifeline: even SIGKILL of the broker closes the pipe. All
@@ -15,12 +15,14 @@ import asyncio
 import logging
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from contextlib import suppress
+from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
 
@@ -28,6 +30,24 @@ if TYPE_CHECKING:
     from dagster import DagsterInstance
 
 logger = logging.getLogger(__name__)
+
+SETTINGS = "telemetry:\n  enabled: false\nnux:\n  enabled: false\n"
+# Written by earlier versions. The guard refuses any other file, which isn't its own.
+OLD_SETTINGS = "telemetry:\n  enabled: false\n"
+
+
+def ui_port() -> int | None:
+    """Where to serve Dagster's UI, if dagster-webserver is installed."""
+    if os.name != "posix" or find_spec("dagster_webserver") is None:
+        return None
+    with socket.socket() as probe:
+        # Dagster's own default. Connecting also finds a server on every address,
+        # which some systems let another program bind over.
+        if probe.connect_ex(("127.0.0.1", 3000)):
+            return 3000
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
 
 
 class EmbeddedDagster:
@@ -41,6 +61,8 @@ class EmbeddedDagster:
         self.database = database.expanduser().resolve()
         self.module = module
         self.env = dict(env or {})
+        # With a port for the UI, Dagster runs even while there is nothing to check.
+        self.ui: int | None = None
         self.status = "idle"
         self._active = False
         self._closed = False
@@ -53,6 +75,8 @@ class EmbeddedDagster:
             raise RuntimeError("Embedded Dagster is already running.")
         self._closed = False
         self._change = asyncio.Event()
+        if self.ui:
+            self.changed(True)
         self._task = asyncio.create_task(self._supervise())
         return self
 
@@ -65,6 +89,7 @@ class EmbeddedDagster:
 
     def changed(self, active: bool) -> None:
         """Signal a committed configuration change on the broker event loop."""
+        active = active or (self.ui is not None and not self._closed)
         if active and os.name != "posix":
             raise RuntimeError(
                 "Embedded Dagster requires private Unix sockets. "
@@ -122,6 +147,7 @@ class EmbeddedDagster:
             "-P",
             str(Path(__file__).resolve()),
             self.module,
+            *([str(self.ui)] if self.ui else []),
             cwd="/",
             env=self._environment(),
             start_new_session=True,
@@ -242,6 +268,18 @@ def _run(
             ):
                 break
             time.sleep(0.25)
+        if len(sys.argv) > 2:
+            # Read-only, because Croncierge starts and stops the schedules. The checks
+            # go on if the UI stops, so it isn't one of the children.
+            subprocess.Popen(
+                [
+                    *(sys.executable, "-m", "dagster_webserver", "--read-only"),
+                    *("-h", "127.0.0.1", "-p", sys.argv[2], "-w", str(workspace)),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         print("ready", flush=True)
         while True:
             if reload.wait(2):
@@ -281,11 +319,11 @@ def _guard() -> None:
             print("locked", flush=True)
             return
         config = home / "dagster.yaml"
-        settings = "telemetry:\n  enabled: false\n"
-        if not config.exists():
-            with config.open("x") as file:
-                file.write(settings)
-        if config.is_symlink() or config.read_text() != settings:
+        if not config.is_symlink() and (
+            not config.exists() or config.read_text() == OLD_SETTINGS
+        ):
+            config.write_text(SETTINGS)
+        if config.is_symlink() or config.read_text() != SETTINGS:
             print("configuration", flush=True)
             return
         # Includes Dagster's *inner* gRPC socket, created via tempfile.
@@ -305,7 +343,7 @@ def _guard() -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or os.getsid(0) != os.getpid():
+    if len(sys.argv) not in (2, 3) or os.getsid(0) != os.getpid():
         sys.exit("Expected the private embedded Dagster supervisor.")
     try:
         _guard()

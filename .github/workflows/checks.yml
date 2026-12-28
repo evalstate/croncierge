@@ -69,7 +69,7 @@ jobs:
           python-version: "3.14"
           enable-cache: true
       - name: Run real sensors, schedules and MCP subscribers
-        run: uv run --locked pytest -q tests/test_scheduled_run.py
+        run: uv run --locked --with "dagster-webserver<1.14" pytest -q tests/test_scheduled_run.py
 
   postgres:
     name: PostgreSQL
