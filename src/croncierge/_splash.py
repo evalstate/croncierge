@@ -35,10 +35,10 @@ PAINT = """\
    vvv bbbbppppp    ssssss    pppppbbbb vv
   vvv bbbpppp        ssss        ppppbbb vvv
  vvv bb ppp         ssssss         ppp bb  v
- vv bb pp         yyyyyyyooo         pp bb vv
-vv bb pp        yywwyyyyyyoooo        pp bb vv
-vv bb pp       yywyyyyyyyyooooo       pp bb vv
-v  b  p        yyyyyyyyyyyooooo        p  b  v
+ vv bb pp         rrrrrrrccc         pp bb vv
+vv bb pp        rrwwrrrrrrcccc        pp bb vv
+vv bb pp       rrwrrrrrrrrccccc       pp bb vv
+v  b  p        rrrrrrrrrrrccccc        p  b  v
 v  b  p       ssssssssssssssssss       p  b  v
 """
 
@@ -48,10 +48,10 @@ COLORS = {
     "p": "#ec72a8",
     "b": "#5c96f0",
     "v": "#a078dc",
-    "s": "#2f6bf0",
-    "y": "#ffc72e",
-    "o": "#ff9330",
-    "w": "#fff0be",
+    "s": "#7657ee",
+    "r": "#ff9ac8",
+    "c": "#ff6a5e",
+    "w": "#ffe9f3",
 }
 
 
@@ -80,7 +80,7 @@ def show(
         links.add_row("Dagster", dagster)
     links.add_row("Docs", DOCS)
     name = Text.assemble(
-        ("Cron", "bold #5c96f0"),
+        ("Cron", "bold #8f74f5"),
         ("cierge", "bold"),
         (f" {version('croncierge')}", "dim"),
     )
