@@ -8,10 +8,10 @@ keywords: ["Dagster", "polling monitors", "PostgreSQL"]
 
 ## The Dagster UI
 
-Dagster has a web page that lists every check, with its status, duration and logs. It starts with the server if Dagster’s web server is installed too.
+Dagster has a web page that lists every check, with its status, duration and logs. It starts with the server if Dagster’s web server is installed too. This server also lets agents create [PyPI monitors](/monitors/pypi), so there’s something to list.
 
 ```bash
-uvx --with dagster-webserver croncierge
+uvx --with dagster-webserver croncierge --enable pypi
 ```
 
 The page is at `http://127.0.0.1:3000`. If that port is taken, Croncierge picks another one, and the splash screen shows the address next to **Dagster**.

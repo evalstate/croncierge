@@ -3,7 +3,7 @@ title: "Quickstart"
 description: "A running server and a connected agent in five minutes."
 ---
 
-These three steps start a Croncierge server, connect an agent to it, and have the agent set a clock for one minute later. They take two terminals.
+These three steps start a Croncierge server, connect an agent to it, and have the agent set a clock for one minute later. They take two terminals. Without a Claude plan or an API key for a model, a [short demo](#without-an-agent) shows the same clock going off in a terminal.
 
 <Steps>
   <Step title="Start the server">
@@ -51,6 +51,23 @@ These three steps start a Croncierge server, connect an agent to it, and have th
     The agent subscribes to `clocks`, creates the clock and finishes its turn. Claude Code asks for approval before it subscribes. A minute later, a new turn starts without another prompt, and the agent reports both times.
   </Step>
 </Steps>
+
+## Without an agent
+
+`croncierge listen` prints the events that a server sends, so it can take the place of an agent. With the server from the first step running, this command waits for a clock in a second terminal.
+
+```bash
+uvx croncierge listen --type clock.fired --once
+```
+
+Once it prints **Listening**, this command sets a clock from a third terminal.
+
+```bash
+uvx fastmcp call http://127.0.0.1:8765/mcp create_clock \
+  --input-json '{"name":"first-clock","when":"in 10s","note":"Hello from Croncierge"}'
+```
+
+Ten seconds later, the second terminal prints the `clock.fired` event with the note. An agent that’s subscribed to `clocks` gets the same event, and starts a new turn to read it. [Testing](/testing) has more ways to try a server from a terminal.
 
 ## Troubleshooting
 

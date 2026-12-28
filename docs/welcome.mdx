@@ -63,7 +63,7 @@ The [clocks plugin](/clocks) lets agents schedule work for later. That can be in
 
 [Web monitors](/web-monitors) check websites and other sources on a schedule and let agents know when there’s something new. A model can answer a question about a page, or an agent can search the web. Package releases, service incidents and RSS feeds don’t need a model, and `--enable` turns on a [code monitor](/monitors/code#included-monitors) for each of those.
 
-The checks run in [Dagster](/dagster). Starting the server with `uvx --with dagster-webserver croncierge` also starts Dagster’s UI, where every check is listed.
+The checks run in [Dagster](/dagster). Starting the server with `uvx --with dagster-webserver croncierge --enable pypi` also starts Dagster’s UI, where every check is listed.
 
 <Frame>
   <img src="/images/dagster-runs.png" alt="The Dagster UI’s Runs page with checks of a PyPI monitor and an npm monitor" />
