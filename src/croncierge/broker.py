@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from fastmcp import FastMCP
-from fastmcp_events import subscribe_events
+from fastmcp_events import WebhookDelivery, subscribe_events
 
 from ._deployment import DeploymentSync
 from ._embedded import EmbeddedDagster
@@ -31,7 +31,6 @@ from .runtime import Timer, commit
 from .sqlite import SQLiteStore, SQLStore, _group, _wrong_type
 from .storage import Store, StoredEvent
 from .weather import rain
-from .webhooks import AllowedWebhooks
 
 if TYPE_CHECKING:
     from .server import Croncierge
@@ -45,7 +44,7 @@ class Broker:
         self,
         server: Croncierge,
         store: Store,
-        webhooks: AllowedWebhooks | None,
+        webhooks: WebhookDelivery | None,
         *,
         web: WebMonitors | None,
         clocks: bool,
@@ -108,7 +107,7 @@ class Broker:
         self.installed: dict[str, Producer] = {}
         self.plugins: dict[str, Plugin] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
-        self.log = BrokerLog(store)
+        self.log = BrokerLog(store, self._catch_up)
         self.webhooks = webhooks
         self.events = PluginEvents(log=self.log, webhooks=webhooks)
         self.timer = Timer(self._tick)
@@ -252,15 +251,15 @@ class Broker:
     def committed(self) -> None:
         """A plugin saved something, from any thread."""
         if self.loop is not None:
-            self.loop.call_soon_threadsafe(self.published)
+            self.loop.call_soon_threadsafe(self._recorded)
 
     def _recorded(self) -> None:
         self.outgoing.set()
         self.published()
 
     async def _hand_over(self) -> None:
-        """Give FastMCP what clocks and monitors sent, in order. From then on, FastMCP
-        alone decides how to hold it."""
+        """Give FastMCP the events that Croncierge keeps no copy of, in order. From then
+        on, FastMCP alone decides how to hold them."""
         while True:
             await self.outgoing.wait()
             self.outgoing.clear()
@@ -270,6 +269,11 @@ class Broker:
                 logger.exception("Cannot read new events. Retrying.")
                 await asyncio.sleep(1)
                 self.outgoing.set()
+
+    async def _catch_up(self) -> None:
+        """Deliver only if this process has saved something it hasn't passed on."""
+        if self.outgoing.is_set() or self._delivering.locked():
+            await self.deliver()
 
     async def deliver(self) -> None:
         """Pass on what is waiting. Call it before reading what FastMCP holds, so that

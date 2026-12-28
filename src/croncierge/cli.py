@@ -11,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
+from fastmcp_events import WebhookDelivery
 
 from . import _listen
 from ._builtin import PLUGINS
@@ -20,7 +21,7 @@ from .postgres import PostgresStore
 from .server import Croncierge
 from .store import AlreadyRunning
 from .web_monitors import WebMonitors
-from .webhooks import AllowedWebhooks, encrypted_store
+from .webhooks import LEASE, AllowedWebhooks, encrypted_store
 
 MINT = "mint@4.3.204"
 
@@ -190,11 +191,18 @@ def main() -> None:
         "--port", type=int, default=8765, help="HTTP port (default: %(default)s)"
     )
     parser.add_argument(
-        "--webhook-origin", action="append", help="Allow an exact HTTPS callback origin"
+        "--webhooks",
+        action="store_true",
+        help="Send events to any public HTTPS address that a signed-in client registers and that confirms it.",
+    )
+    parser.add_argument(
+        "--webhook-origin",
+        action="append",
+        help="Only send webhooks to this exact HTTPS origin. Repeat to allow more.",
     )
     parser.add_argument(
         "--webhook-dir",
-        help="Persistent directory for encrypted webhook leases. Required with --postgres and --webhook-origin.",
+        help="Persistent directory for encrypted webhook leases. Required for webhooks with --postgres.",
     )
     parser.add_argument(
         "--monitor-module",
@@ -300,11 +308,10 @@ def main() -> None:
     if args.postgres and not dsn:
         parser.error("--postgres requires CRONCIERGE_POSTGRES_DSN.")
     token = os.environ.get("CRONCIERGE_TOKEN")
-    if args.stdio and (token or args.webhook_origin):
+    webhooks = args.webhooks or args.webhook_origin
+    if args.stdio and (token or webhooks):
         parser.error("Use HTTP for bearer auth and webhook subscriptions.")
-    if not token and (
-        args.webhook_origin or args.host not in ("127.0.0.1", "localhost", "::1")
-    ):
+    if not token and (webhooks or args.host not in ("127.0.0.1", "localhost", "::1")):
         parser.error(
             "Set CRONCIERGE_TOKEN before enabling webhooks or an external bind."
         )
@@ -322,7 +329,7 @@ def main() -> None:
         else None
     )
     hooks = None
-    if args.webhook_origin:
+    if webhooks:
         key = os.environ.get("CRONCIERGE_WEBHOOK_KEY")
         if not key:
             parser.error(
@@ -338,8 +345,11 @@ def main() -> None:
             if args.webhook_dir
             else path.with_name(path.name + ".webhooks")
         )
-        hooks = AllowedWebhooks(
-            args.webhook_origin, store=encrypted_store(directory, key)
+        leases = encrypted_store(directory, key)
+        hooks = (
+            AllowedWebhooks(args.webhook_origin, store=leases)
+            if args.webhook_origin
+            else WebhookDelivery(store=leases, max_ttl=LEASE)
         )
     try:
         monitors = [public_monitor(name) for name in args.monitor]

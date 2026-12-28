@@ -3,7 +3,7 @@
 import ast
 import asyncio
 import sys
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -559,3 +559,22 @@ async def test_replacing_the_built_in_board_changes_the_default_lease(tmp_path):
             {"task_id": created.structured_content["task_id"], "from": "fixer"},
         )
         assert claimed.structured_content["lease_minutes"] == 60
+
+
+async def test_the_board_is_saved_and_its_events_are_not(store):  # noqa: F811
+    opened = store()
+    server = build_server(store=opened, off=["web-monitors"], scheduler="local")
+    where = {"plugin": "tasks", "name": "reviews"}
+    async with Client(server, extensions=[EventsClientExtension()]) as client:
+        task = await create(client)
+        found = await call(client, "list_events", **where)
+        assert [e["data"]["type"] for e in found["events"]] == ["task.available"]
+        shown = await call(client, "show_activity", plugin="tasks")
+        assert [e["type"] for e in shown["events"]] == ["task.available"]
+        assert opened.recent(now=datetime.now(UTC), limit=10) == []
+
+    server = build_server(store=store(), off=["web-monitors"], scheduler="local")
+    async with Client(server, extensions=[EventsClientExtension()]) as client:
+        [saved] = await listed(client, board="reviews")
+        assert saved["task_id"] == task["task_id"]
+        assert (await call(client, "list_events", **where))["events"] == []
