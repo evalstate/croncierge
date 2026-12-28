@@ -56,10 +56,11 @@ A monitor test needs a change you can trigger on demand. The [Python monitor exa
 
 ### Check the monitor logic
 
-Call `await monitor.read(cursor)` to run one check directly. The [wheel monitor test](/monitors/custom#test-a-monitor) supplies file names and modification times in memory. Save `wheels.py` and `test_wheels.py` from that guide in the repository root and run the test.
+Call `await monitor.read(cursor)` to run one check directly. The [wheel monitor test](/monitors/custom#test-a-monitor) supplies file names and modification times in memory. Save `wheels.py` and `test_wheels.py` from that guide in one folder and run the test there.
 
 ```bash
-uv run --locked pytest -q test_wheels.py
+uv run --with croncierge --with pytest-asyncio \
+  pytest -q -o asyncio_mode=auto test_wheels.py
 ```
 
 The most useful assertion concerns what happens when a worker restarts. Read the same changed directory twice with different starting points.
@@ -73,7 +74,7 @@ This checks that a retry can recover a build and that later checks remember it. 
 
 ### Check delivery with the FastMCP Client
 
-For an automated test, a FastMCP Client can subscribe to the server and assert the exact payload an agent would receive. Run Croncierge’s [integration test](https://github.com/jlowin/croncierge/blob/main/tests/test_docs.py) from the checkout.
+For an automated test, a FastMCP Client can subscribe to the server and assert the exact payload an agent would receive. Run Croncierge’s [integration test](https://github.com/jlowin/croncierge/blob/main/tests/test_docs.py) from a clone of the repository.
 
 ```bash
 uv run --locked pytest -q tests/test_docs.py::test_wheels_guide_emits_a_new_build_after_its_baseline

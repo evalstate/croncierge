@@ -56,7 +56,7 @@ uvx croncierge \
   --dagster-location croncierge
 ```
 
-Load the Python module `croncierge.dagster` in a location named `croncierge`. For a local trial, save this file in the checkout.
+Load the Python module `croncierge.dagster` in a location named `croncierge`. For a local trial, save this file in the folder where you started Croncierge.
 
 ```yaml workspace.yaml
 load_from:
@@ -65,11 +65,11 @@ load_from:
       location_name: croncierge
 ```
 
-From another terminal in the same checkout, start Dagster with the absolute database path. The code location and run workers need write access to the file and its directory.
+From another terminal in the same folder, start Dagster with the absolute database path. The code location and run workers need write access to the file and its directory.
 
 ```bash
 CRONCIERGE_DB="$PWD/.croncierge/monitors.db" \
-  uv run --locked --with dagster-webserver==1.13.35 \
+  uvx --with croncierge --with dagster-webserver==1.13.35 \
   dagster dev -w workspace.yaml
 ```
 
