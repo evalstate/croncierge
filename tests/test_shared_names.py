@@ -143,12 +143,13 @@ async def test_a_clock_with_a_shared_name_fires_as_itself(store):
     saved = store()
     async with connect(store) as client:
         await use_everywhere(client)
-        saved.take()  # The event for the new task.
-        saved.tick(datetime.now(UTC) + timedelta(hours=2))
-        [item] = saved.take()
-        assert item.plugin == "clocks"
-        assert item.event.data.name == "builds"
-        assert item.event.data.payload["clock"] == "builds"
+    # A running server would send the event before the test could take it.
+    saved.take()  # The event for the new task.
+    saved.tick(datetime.now(UTC) + timedelta(hours=2))
+    [item] = saved.take()
+    assert item.plugin == "clocks"
+    assert item.event.data.name == "builds"
+    assert item.event.data.payload["clock"] == "builds"
 
 
 async def test_a_source_can_share_its_name_too(store):
