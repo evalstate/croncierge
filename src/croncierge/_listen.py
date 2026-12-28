@@ -10,10 +10,10 @@ from urllib.parse import urlsplit
 
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
-from fastmcp_events import EventsClientExtension, subscribe_events
+from fastmcp_events import EventsClientExtension, list_events, subscribe_events
 from mcp.shared.exceptions import MCPError
 
-from ._builtin import PLUGINS
+from .events import FOLLOW
 
 
 def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -32,12 +32,10 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         parser.error(
             "Use an HTTPS or loopback HTTP server URL without credentials or query parameters."
         )
-    known = PLUGINS.get(args.plugin)
     filters: dict[str, object] = {
         key: value
         for key, value in (
             ("agent", args.agent),
-            (known().follow if known else "names", args.names),
             ("types", args.type),
             ("kinds", args.kind),
             ("labels", args.label),
@@ -47,13 +45,15 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         if value
     }
     try:
-        asyncio.run(_listen(args.url, args.plugin, filters, args.once))
+        asyncio.run(_listen(args.url, args.plugin, args.names, filters, args.once))
     except KeyboardInterrupt:
         pass
-    except MCPError as exc:
-        # The server says which arguments this plugin takes.
-        parser.exit(1, f"Cannot listen for {args.plugin}. {exc.error.message}\n")
     except Exception as exc:  # noqa: BLE001 - never print raw server errors or credentials
+        while isinstance(exc, ExceptionGroup) and len(exc.exceptions) == 1:
+            exc = exc.exceptions[0]
+        if isinstance(exc, MCPError):
+            # The server says which arguments this plugin takes.
+            parser.exit(1, f"Cannot listen for {args.plugin}. {exc.error.message}\n")
         parser.exit(
             1,
             f"Cannot listen for {args.plugin} ({type(exc).__name__}). "
@@ -61,9 +61,21 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         )
 
 
-async def _listen(url: str, plugin: str, filters: dict, once: bool) -> None:
+async def _follow(client: Client, plugin: str) -> str:
+    """What this plugin's subscription calls its list of names, such as channels."""
+    for event in await list_events(client):
+        if event.name == plugin:
+            return (event.meta or {}).get(FOLLOW, "names")
+    return "names"
+
+
+async def _listen(
+    url: str, plugin: str, names: list[str], filters: dict, once: bool
+) -> None:
     transport = StreamableHttpTransport(url, auth=os.getenv("CRONCIERGE_TOKEN"))
     async with Client(transport, extensions=[EventsClientExtension()]) as client:
+        if names:
+            filters = {**filters, await _follow(client, plugin): names}
         subscription = subscribe_events(client, plugin, filters, delivery="push")
 
         async def receive() -> None:

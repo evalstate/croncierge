@@ -17,8 +17,10 @@ from fastmcp_events import (
     subscribe_webhook,
 )
 from mcp.shared.exceptions import MCPError
+from pydantic import BaseModel
 from support import EVENT_NAMES, serve
 
+from croncierge import Croncierge, Plugin
 from croncierge.cli import main
 
 
@@ -260,3 +262,58 @@ async def test_listen_waits_for_authenticated_stream_then_prints_one_matching_ev
             if listener.returncode is None:
                 listener.terminate()
                 await listener.wait()
+
+
+@pytest.fixture
+async def builds_endpoint(tmp_path):
+    builds = Plugin("builds", follow="branches")
+
+    class Broke(BaseModel):
+        branch: str
+
+    builds.event("build.broke")(Broke)
+
+    @builds.tool
+    def fail(branch: str) -> str:
+        with builds.transaction() as tx:
+            tx.emit(branch, Broke(branch=branch))
+        return "Recorded."
+
+    server = Croncierge(tmp_path / "builds.db", plugins=[builds])
+    async with serve(server.http_app()) as (url, _):
+        yield url + "/mcp"
+
+
+async def _start_listening(endpoint, *arguments):
+    return await asyncio.create_subprocess_exec(
+        sys.executable,
+        *("-m", "croncierge.cli", "listen", *arguments, "--url", endpoint),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+
+
+async def test_listen_follows_names_in_a_custom_plugin(builds_endpoint):
+    async with asyncio.timeout(15), Client(builds_endpoint) as caller:
+        listener = await _start_listening(builds_endpoint, "builds", "main", "--once")
+        try:
+            assert listener.stderr is not None
+            ready = await listener.stderr.readline()
+            assert ready.startswith(b"Listening"), ready.decode()
+            for branch in ("other", "main"):
+                await caller.call_tool("fail", {"branch": branch})
+            output, errors = await listener.communicate()
+            assert listener.returncode == 0, errors.decode()
+            assert EventOccurrence.model_validate_json(output).data["name"] == "main"
+        finally:
+            if listener.returncode is None:
+                listener.terminate()
+                await listener.wait()
+
+
+async def test_listen_prints_why_the_server_refused(builds_endpoint):
+    async with asyncio.timeout(15):
+        listener = await _start_listening(builds_endpoint, "builds")
+        _, errors = await listener.communicate()
+    assert listener.returncode == 1
+    assert "List branches by name" in errors.decode()

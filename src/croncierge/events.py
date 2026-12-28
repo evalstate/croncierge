@@ -102,6 +102,9 @@ class Event(BaseModel):
 
 Filter = Callable[..., bool | None]
 
+# Says in an event type's _meta which argument lists the names to follow.
+FOLLOW = "croncierge/follow"
+
 
 def _subscribable(plugin: Plugin) -> type[Event]:
     """Build the event model whose for_subscription takes this plugin's arguments."""
@@ -231,7 +234,9 @@ class PluginEvents(EventsExtension):
         if not plugin.sends_events:
             return None
         model = _subscribable(plugin)
-        self.event(plugin.name, description=_describe(plugin))(model)
+        self.event(
+            plugin.name, description=_describe(plugin), meta={FOLLOW: plugin.follow}
+        )(model)
         if not any(issubclass(each, Addressed) for each in plugin.events.values()):
             self._listed[plugin.name] = plugin.follow
         return model
