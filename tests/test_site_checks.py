@@ -854,7 +854,7 @@ def test_sites_limit_what_decision_monitors_read(decider):
 def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
     pytest.importorskip("dagster_ai")
     monitors = WebMonitors(sites=[ORIGIN], min_every="1m", max_turns=2)
-    server = Croncierge(tmp_path / "broker.db", amenities=[monitors])
+    server = Croncierge(tmp_path / "broker.db", plugins=[monitors])
     embedded = server._broker.embedded
     assert embedded is not None
     monkeypatch.setenv(LIMITS, embedded._environment()[LIMITS])
@@ -876,7 +876,7 @@ def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
 def test_a_live_client_cannot_reach_scheduled_checks(tmp_path, decider):
     ai, _ = decider
     monitors = WebMonitors(ai=ai)
-    server = Croncierge(tmp_path / "broker.db", amenities=[monitors])
+    server = Croncierge(tmp_path / "broker.db", plugins=[monitors])
     config = {"url": URL, "question": "Is it?"}
     with pytest.raises(ValueError, match="module"):
         asyncio.run(server.create_monitor("check", type="decision", config=config))

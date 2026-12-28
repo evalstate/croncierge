@@ -1,4 +1,4 @@
-"""Turn off each built-in amenity."""
+"""Turn off each built-in plugin."""
 
 import asyncio
 from datetime import timedelta
@@ -7,7 +7,7 @@ import pytest
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, list_events, poll_events_mcp
 from support import EVENT_NAMES, build_server, skip_ahead
-from test_amenities import call, sent, store, until  # noqa: F401
+from test_plugins import call, sent, store, until  # noqa: F401
 from test_postgres import dsn  # noqa: F401
 
 from croncierge import (
@@ -18,7 +18,7 @@ from croncierge import (
     Tasks,
 )
 from croncierge._ai import installed
-from croncierge._builtin import AMENITIES
+from croncierge._builtin import PLUGINS
 from croncierge.broker import datetime as real_datetime
 
 OWNED = {
@@ -64,7 +64,7 @@ OWNED = {
 
 
 def without(*names):
-    return [build() for name, build in AMENITIES.items() if name not in names]
+    return [build() for name, build in PLUGINS.items() if name not in names]
 
 
 def connect(server):
@@ -77,8 +77,8 @@ async def surface(server):
         return tools, {event.name for event in await list_events(client)}
 
 
-@pytest.mark.parametrize("name", AMENITIES)
-async def test_one_amenity_leaves_with_its_tools_and_events(tmp_path, name):
+@pytest.mark.parametrize("name", PLUGINS)
+async def test_one_plugin_leaves_with_its_tools_and_events(tmp_path, name):
     tools, events = await surface(Croncierge(tmp_path / "all.db"))
     remaining, advertised = await surface(
         build_server(tmp_path / "some.db", off=[name])
@@ -91,7 +91,7 @@ async def test_one_amenity_leaves_with_its_tools_and_events(tmp_path, name):
 
 
 async def test_only_an_alarm_clock(tmp_path):
-    server = Croncierge(tmp_path / "b.db", amenities=[Clocks()])
+    server = Croncierge(tmp_path / "b.db", plugins=[Clocks()])
     tools, events = await surface(server)
     assert events == {"clocks"}
     assert tools == {
@@ -141,7 +141,7 @@ async def test_clocks_wait_while_turned_off(store, monkeypatch):  # noqa: F811
     async with server() as client:
 
         async def fired(name):
-            history = await call(client, "list_events", amenity="clocks", name=name)
+            history = await call(client, "list_events", plugin="clocks", name=name)
             return [event["data"]["type"] for event in history["events"]]
 
         await until(lambda: fired("soon"), ["clock.fired"])
@@ -149,7 +149,7 @@ async def test_clocks_wait_while_turned_off(store, monkeypatch):  # noqa: F811
 
 
 def skip(monkeypatch, delay):
-    """Move the broker's clock, along with the one amenities use."""
+    """Move the broker's clock, along with the one plugins use."""
 
     class Later(real_datetime):
         @classmethod
@@ -200,11 +200,11 @@ def test_a_clock_cannot_be_declared_with_clocks_off(tmp_path):
     with pytest.raises(ValueError, match="clocks turned off"):
         Croncierge(
             tmp_path / "b.db",
-            amenities=[Messages(), Tasks()],
+            plugins=[Messages(), Tasks()],
         ).add_clock(Clock("daily", when="every 1h"))
 
 
-def test_every_amenity_and_event_is_covered():
-    assert OWNED.keys() == AMENITIES.keys()
+def test_every_plugin_and_event_is_covered():
+    assert OWNED.keys() == PLUGINS.keys()
     owned = set().union(*(events for _, events in OWNED.values()))
     assert owned == set(EVENT_NAMES)

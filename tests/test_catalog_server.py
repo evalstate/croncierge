@@ -260,7 +260,7 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
             (await poll_events_mcp(client, "web-monitors", args)).cursor
             for args in filters
         ]
-        # A channel can have the same name. Its messages stay in the messages amenity.
+        # A channel can have the same name. Its messages stay in the messages plugin.
         await client.call_tool(
             "post",
             {
@@ -337,9 +337,9 @@ def test_cli_accepts_repeated_monitors(tmp_path, monkeypatch):
     db = tmp_path / "agenda.db"
     launched = []
 
-    def capture(database, *, amenities, scheduler, **kwargs):
+    def capture(database, *, plugins, scheduler, **kwargs):
         assert scheduler == "embedded"
-        [web] = [each for each in amenities if isinstance(each, WebMonitors)]
+        [web] = [each for each in plugins if isinstance(each, WebMonitors)]
         launched.append((database, [source.name for source in web._declared]))
         return FastMCP("test")
 

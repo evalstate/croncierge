@@ -11,26 +11,26 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, list_events, poll_events_mcp
 from support import build_server
-from test_amenities import call, store, until  # noqa: F401
+from test_plugins import call, store, until  # noqa: F401
 from test_postgres import dsn  # noqa: F401
 
 import croncierge
-from croncierge import Croncierge, Tasks, amenities, task_board
+from croncierge import Croncierge, Tasks, plugins, task_board
 from croncierge.cli import main
 
 
 @pytest.fixture
 def clock(monkeypatch):
-    """Move the amenity clock forward without waiting for a lease."""
+    """Move the plugin clock forward without waiting for a lease."""
 
-    class Clock(amenities.datetime):
+    class Clock(plugins.datetime):
         ahead = timedelta()
 
         @classmethod
         def now(cls, tz=None):
             return super().now(tz) + cls.ahead
 
-    monkeypatch.setattr(amenities, "datetime", Clock)
+    monkeypatch.setattr(plugins, "datetime", Clock)
     return Clock
 
 
@@ -519,7 +519,7 @@ def test_the_task_board_uses_only_the_public_api():
         if isinstance(node, ast.ImportFrom) and node.level
         for name in node.names
     }
-    assert imported == {"Amenity", "Transaction", "Addressed", "Event", "Sender"}
+    assert imported == {"Plugin", "Transaction", "Addressed", "Event", "Sender"}
     assert imported <= set(croncierge.__all__)
     private = {
         node.attr
@@ -538,7 +538,7 @@ def test_the_command_line_can_turn_it_off(tmp_path, monkeypatch, capsys):
         path = str(tmp_path / f"{len(flags)}.db")
         monkeypatch.setattr(sys, "argv", ["croncierge", "--db", path, *flags])
         main()
-    assert ["tasks" in server._broker.amenities for server in servers] == [True, False]
+    assert ["tasks" in server._broker.plugins for server in servers] == [True, False]
     monkeypatch.setattr(sys, "argv", ["croncierge", "--disable", "nope"])
     with pytest.raises(SystemExit):
         main()
@@ -548,7 +548,7 @@ def test_the_command_line_can_turn_it_off(tmp_path, monkeypatch, capsys):
 async def test_replacing_the_built_in_board_changes_the_default_lease(tmp_path):
     server = Croncierge(
         tmp_path / "broker.db",
-        amenities=[Tasks(lease_minutes=60)],
+        plugins=[Tasks(lease_minutes=60)],
     )
     async with Client(server) as client:
         created = await client.call_tool(

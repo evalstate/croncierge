@@ -26,7 +26,7 @@ class StoredEvent(BaseModel):
 class Outgoing:
     """An event from a clock or a monitor, on its way to FastMCP."""
 
-    amenity: str
+    plugin: str
     event: StoredEvent
     forwarded: bool = False
 
@@ -115,6 +115,6 @@ class Store(Protocol):
     def head(self) -> str: ...
     def read(self, cursor: str, *, count: int, now: datetime) -> LogRead:
         """Read events of every feed after a cursor, except what take returns. group in
-        an event's data can say which amenity it belongs to: channel or an amenity's
+        an event's data can say which plugin it belongs to: channel or a plugin's
         name."""
         ...

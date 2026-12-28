@@ -445,7 +445,7 @@ async def test_catalog_check_reports_retry_and_recovers_without_emitting_baselin
         assert datetime.fromisoformat(recovered["check"]["last_success_at"]).tzinfo
         history = (
             await host.call_tool(
-                "list_events", {"amenity": "web-monitors", "name": "uv"}
+                "list_events", {"plugin": "web-monitors", "name": "uv"}
             )
         ).structured_content
         assert history is not None and history["events"] == []

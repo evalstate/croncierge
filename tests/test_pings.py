@@ -20,9 +20,9 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from support import build_server, serve
-from test_amenities import dsn, store  # noqa: F401
+from test_plugins import dsn, store  # noqa: F401
 
-from croncierge import AllowedWebhooks, Amenity, Clocks, Croncierge, Pings
+from croncierge import AllowedWebhooks, Clocks, Croncierge, Pings, Plugin
 
 
 def connect(server):
@@ -43,7 +43,7 @@ async def ping_until(client, name, listening):
 
 
 async def test_a_ping_reaches_every_stream_that_lists_its_name(store):  # noqa: F811
-    server = Croncierge(store=store(), amenities=[Pings(), Clocks()], scheduler="local")
+    server = Croncierge(store=store(), plugins=[Pings(), Clocks()], scheduler="local")
     received = {"fixer": [], "either": [], "other": [], "every": []}
 
     async def listen(who, arguments):
@@ -97,23 +97,23 @@ async def test_a_client_that_polls_gets_pings_but_is_not_counted(tmp_path):
 
 async def test_a_ping_is_not_saved(store):  # noqa: F811
     opened = store()
-    server = Croncierge(store=opened, amenities=[Pings(), Clocks()], scheduler="local")
+    server = Croncierge(store=opened, plugins=[Pings(), Clocks()], scheduler="local")
     async with connect(server) as client:
         await ping(client, "fixer")
         assert opened.list_feeds() == []
         assert opened.recent(now=datetime.now(UTC), limit=10) == []
         with pytest.raises(ToolError, match="Nothing in pings is saved"):
-            await client.call_tool("list_events", {"amenity": "pings", "name": "fixer"})
+            await client.call_tool("list_events", {"plugin": "pings", "name": "fixer"})
 
 
-async def test_an_amenity_saves_all_of_its_events_or_none(tmp_path):
+async def test_an_plugin_saves_all_of_its_events_or_none(tmp_path):
     class Note(BaseModel):
         text: str
 
-    kept, live = Amenity("kept"), Amenity("live", retention=None)
-    for amenity in (kept, live):
-        amenity.event(f"{amenity.name}.note")(Note)
-    Croncierge(tmp_path / "a.db", amenities=[kept, live], scheduler="local")
+    kept, live = Plugin("kept"), Plugin("live", retention=None)
+    for plugin in (kept, live):
+        plugin.event(f"{plugin.name}.note")(Note)
+    Croncierge(tmp_path / "a.db", plugins=[kept, live], scheduler="local")
     with pytest.raises(ValueError, match=r"Use tx\.emit"):
         await kept.send("a", Note(text="hi"))
     with pytest.raises(ValueError, match="Use send"), live.transaction() as tx:
@@ -138,7 +138,7 @@ async def test_a_webhook_counts_as_listening(tmp_path):
         )
         auth = StaticTokenVerifier(tokens={"dev": {"client_id": "a", "sub": "a"}})
         server = Croncierge(
-            tmp_path / "pings.db", amenities=[Pings()], auth=auth, webhooks=hooks
+            tmp_path / "pings.db", plugins=[Pings()], auth=auth, webhooks=hooks
         )
         async with (
             serve(server.http_app()) as (url, _),

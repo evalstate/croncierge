@@ -150,7 +150,7 @@ async def test_http_worker_receives_the_callers_data_after_disconnect(
                 completed = await worker.call_tool("get_clock", {"name": "release"})
                 assert completed.structured_content["status"] == "completed"
                 history = await worker.call_tool(
-                    "list_events", {"amenity": "clocks", "name": "release"}
+                    "list_events", {"plugin": "clocks", "name": "release"}
                 )
                 assert [
                     item["event_id"] for item in history.structured_content["events"]

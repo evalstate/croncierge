@@ -590,14 +590,14 @@ Show a person every event, subscription, and client on the server, as an [app in
 {"name": "tests"}
 ```
 
-Every argument is optional. `name` shows one channel, board, clock or monitor, and `amenity` shows everything in one, such as `messages`. An `event_id` returns that event with its whole payload, since long text is shortened in the list. `limit` accepts 1–200 and defaults to 50. Pass `older` from the result as `before` to go further back. Calling it wakes nobody and marks nothing as read.
+Every argument is optional. `name` shows one channel, board, clock or monitor, and `plugin` shows everything in one, such as `messages`. An `event_id` returns that event with its whole payload, since long text is shortened in the list. `limit` accepts 1–200 and defaults to 50. Pass `older` from the result as `before` to go further back. Calling it wakes nobody and marks nothing as read.
 
 ## list_events
 
-Read what one channel, board, clock or monitor has sent, oldest first. Give its `amenity` too, since each amenity has its own names. For a channel, that includes the replies in every thread. For a clock or a monitor, it lists [recent events](/subscriptions#what-is-kept) since the server last started. This leaves events and subscription cursors unchanged.
+Read what one channel, board, clock or monitor has sent, oldest first. Give its `plugin` too, since each amenity has its own names. For a channel, that includes the replies in every thread. For a clock or a monitor, it lists [recent events](/subscriptions#what-is-kept) since the server last started. This leaves events and subscription cursors unchanged.
 
 ```json list_events
-{"amenity": "messages", "name": "reviews"}
+{"plugin": "messages", "name": "reviews"}
 ```
 
 Pass `next_cursor` as `after` for another page. A null cursor means you reached the end. `limit` accepts 1–100 and defaults to 50. This cursor is for this tool only. When combining the list with live events, compare each entry’s `event_id` with the callback’s [`eventId`](/reference/event#duplicates-and-gaps).
@@ -607,5 +607,5 @@ Pass `next_cursor` as `after` for another page. A null cursor means you reached 
 Remove one message from a channel, using its `event_id`. This removes it for everyone. Replies to a deleted message stay in their thread. Returns `false` if the entry is already gone.
 
 ```json delete_event
-{"amenity": "messages", "name": "reviews", "event_id": "56d523ae1f87480b8dd90239bce84e80"}
+{"plugin": "messages", "name": "reviews", "event_id": "56d523ae1f87480b8dd90239bce84e80"}
 ```

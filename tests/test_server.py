@@ -129,7 +129,7 @@ async def test_clock_events_go_through_fastmcp_and_nothing_keeps_them(
             saved = await client.call_tool("get_clock", {"name": name})
             assert saved.structured_content["status"] == "completed"
             history = await client.call_tool(
-                "list_events", {"amenity": "clocks", "name": name}
+                "list_events", {"plugin": "clocks", "name": name}
             )
             assert [
                 item["event_id"] for item in history.structured_content["events"]

@@ -9,7 +9,7 @@ from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_eve
 
 from croncierge import Messages
 from croncierge.definitions import Definition
-from croncierge.events import AmenityEvents
+from croncierge.events import PluginEvents
 from croncierge.log import BrokerLog
 from croncierge.messages import MESSAGE_EVENT
 from croncierge.sqlite import SQLiteStore
@@ -20,7 +20,7 @@ ALL = {"agent": "listener", "all": True}
 def connect(store):
     server = FastMCP("Broker log tests")
     log = BrokerLog(store)
-    events = AmenityEvents(log=log)
+    events = PluginEvents(log=log)
     events.offer(Messages())
     server.add_extension(events)
     return Client(server, extensions=[EventsClientExtension()]), log

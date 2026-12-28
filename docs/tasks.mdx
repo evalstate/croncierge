@@ -57,7 +57,7 @@ from croncierge import Clocks, Croncierge, Messages, Tasks, WebMonitors
 
 server = Croncierge(
     "broker.db",
-    amenities=[Messages(), Tasks(lease_minutes=60), Clocks(), WebMonitors()],
+    plugins=[Messages(), Tasks(lease_minutes=60), Clocks(), WebMonitors()],
 )
 ```
 

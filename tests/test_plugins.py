@@ -1,4 +1,4 @@
-"""Amenities built the way a developer would, with only the public API."""
+"""Plugins built the way a developer would, with only the public API."""
 
 import asyncio
 import os
@@ -19,14 +19,14 @@ from test_postgres import dsn  # noqa: F401
 
 from croncierge import (
     Addressed,
-    Amenity,
     Clocks,
     Croncierge,
+    Plugin,
     Sender,
     SQLiteStore,
 )
-from croncierge._builtin import AMENITIES
-from croncierge.amenities import _run_timer
+from croncierge._builtin import PLUGINS
+from croncierge.plugins import _run_timer
 from croncierge.postgres import PostgresStore
 
 
@@ -52,8 +52,8 @@ class Due(BaseModel):
 
 
 def notebook():
-    """A small amenity that uses every part of the API."""
-    notes = Amenity(
+    """A small plugin that uses every part of the API."""
+    notes = Plugin(
         "notes", instructions="Use save_note to keep a note.", follow="books"
     )
     notes.event("note.saved")(Saved)
@@ -126,15 +126,15 @@ def store(request, tmp_path):
     return lambda: PostgresStore(address)
 
 
-def connect(store, *amenities, **options):
+def connect(store, *plugins, **options):
     server = build_server(
         store=store(),
         off=["web-monitors"],
         scheduler="local",
         **options,
     )
-    for amenity in amenities:
-        server.add_amenity(amenity)
+    for plugin in plugins:
+        server.add_plugin(plugin)
     return Client(server, extensions=[EventsClientExtension()])
 
 
@@ -145,7 +145,7 @@ async def call(client, tool, **arguments):
 
 
 async def sent(client, feed):
-    history = await call(client, "list_events", amenity="notes", name=feed)
+    history = await call(client, "list_events", plugin="notes", name=feed)
     return [event["data"]["type"] for event in history["events"]]
 
 
@@ -157,7 +157,7 @@ async def until(check, expected):
 
 
 async def test_tools_events_and_instructions_reach_agents(store):
-    async with connect(store, notebook(), Amenity("quiet")) as client:
+    async with connect(store, notebook(), Plugin("quiet")) as client:
         assert "Use save_note to keep a note." in client.transport.server.instructions
         assert "save_note" in {tool.name for tool in await client.list_tools()}
         offered = {event.name: event for event in await list_events(client)}
@@ -183,11 +183,11 @@ async def test_tools_events_and_instructions_reach_agents(store):
         ({"agent": "eve", "all": True}, ["Due"]),
     ],
 )
-async def test_one_subscription_covers_an_amenity(store, arguments, expected):
+async def test_one_subscription_covers_an_plugin(store, arguments, expected):
     notes = notebook()
     async with connect(store, notes) as client:
         start = await poll_events_mcp(client, "notes", arguments)
-        # Events of other amenities with the same name stay out.
+        # Events of other plugins with the same name stay out.
         await call(client, "post", channel="work", message="Hi", from_="eve")
         with notes.transaction() as tx:
             for book, text, to in (
@@ -283,7 +283,7 @@ async def test_records_expire(store, monkeypatch):
             client, "save_note", book="w", key="a", text="x", from_="ann", keep=60
         )
         assert len(await call(client, "notes_in", book="w")) == 1
-        monkeypatch.setattr("croncierge.amenities.datetime", Later)
+        monkeypatch.setattr("croncierge.plugins.datetime", Later)
         assert await call(client, "notes_in", book="w") == []
 
 
@@ -332,9 +332,9 @@ async def test_it_offers_only_its_own_tools_and_can_delete_a_name(store):
         assert await call(client, "forget_reminder", key="a") is False
 
 
-def attached(store, amenity):
+def attached(store, plugin):
     server = build_server(store=store(), off=["web-monitors"], scheduler="local")
-    server.add_amenity(amenity)
+    server.add_plugin(plugin)
     return server
 
 
@@ -342,7 +342,7 @@ def attached(store, amenity):
     "text", ['quo"te', r"\u0000 \\u0000", "é \U0001f600", "a%b?", ""]
 )
 def test_find_matches_exact_values(store, text):
-    notes = Amenity("notes")
+    notes = Plugin("notes")
     attached(store, notes)
     with notes.transaction() as tx:
         tx.put("1", Note(key="1", book=text, text=text, pinned=True, author="ann"))
@@ -356,7 +356,7 @@ def test_find_matches_exact_values(store, text):
 
 
 def test_recent_pages_by_last_save(store):
-    notes = Amenity("notes")
+    notes = Plugin("notes")
     attached(store, notes)
 
     def save(key, book="w"):
@@ -389,7 +389,7 @@ def test_recent_pages_by_last_save(store):
 
 
 def test_records_and_events_can_be_deleted_together(store):
-    notes = Amenity("notes")
+    notes = Plugin("notes")
     notes.event("note.saved")(Saved)
     server = attached(store, notes)
     with notes.transaction() as tx:
@@ -407,7 +407,7 @@ def test_mistakes_have_clear_errors(tmp_path):
     def store():
         return SQLiteStore(tmp_path / "broker.db")
 
-    notes = Amenity("notes")
+    notes = Plugin("notes")
     with pytest.raises(RuntimeError, match="Add 'notes'"), notes.transaction():
         pass
     with pytest.raises(TypeError, match="plain def"):
@@ -419,11 +419,11 @@ def test_mistakes_have_clear_errors(tmp_path):
     with pytest.raises(RuntimeError, match="before adding"):
         notes.event("note.saved")(Saved)
     with pytest.raises(ValueError, match="Duplicate"):
-        server.add_amenity(Amenity("notes"))
+        server.add_plugin(Plugin("notes"))
     with pytest.raises(ValueError, match="Duplicate or reserved"):
-        server.add_amenity(Amenity("channel"))
+        server.add_plugin(Plugin("channel"))
     with pytest.raises(ValueError, match="plain word"):
-        Amenity("clash", follow="agent")
+        Plugin("clash", follow="agent")
     with notes.transaction() as tx:
         with pytest.raises(ValueError, match="Declare Saved"):
             tx.emit("w", Saved(book="w", text=""))
@@ -445,11 +445,11 @@ def test_mistakes_have_clear_errors(tmp_path):
     with notes.transaction() as tx, pytest.raises(ValueError, match="NUL"):
         tx.put("a", Note(key="a", book="w", text="\\\x00"))
     with pytest.raises(ValueError, match="retention"):
-        Amenity("notes", retention="forever")
+        Plugin("notes", retention="forever")
 
 
 def test_naive_timer_is_rejected(tmp_path):
-    notes = Amenity("notes")
+    notes = Plugin("notes")
 
     @notes.timer
     def remind(tx, key): ...
@@ -464,7 +464,7 @@ def test_naive_timer_is_rejected(tmp_path):
 
 async def test_a_renewal_wins_over_a_timer_that_was_already_selected(tmp_path):
     fired = []
-    notes = Amenity("notes")
+    notes = Plugin("notes")
 
     @notes.timer
     def remind(tx, key):
@@ -482,10 +482,10 @@ def test_the_list_says_exactly_what_is_on(tmp_path):
     def names(**options):
         store = SQLiteStore(tmp_path / "broker.db")
         server = Croncierge(store=store, scheduler="local", **options)
-        return set(server._broker.amenities)
+        return set(server._broker.plugins)
 
-    assert names() == AMENITIES.keys()
-    assert names(amenities=[]) == set()
-    assert names(amenities=[Clocks(), notebook()]) == {"clocks", "notes"}
+    assert names() == PLUGINS.keys()
+    assert names(plugins=[]) == set()
+    assert names(plugins=[Clocks(), notebook()]) == {"clocks", "notes"}
     with pytest.raises(ValueError, match="Duplicate"):
-        names(amenities=[Clocks(), Clocks()])
+        names(plugins=[Clocks(), Clocks()])

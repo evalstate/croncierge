@@ -125,7 +125,7 @@ async def test_a_paused_channel_accepts_no_messages(client):
     await call(client, "update_channel", name="paused", paused=True)
     with pytest.raises(ToolError):
         await call(client, "post", **{"from": "ci"}, channel="paused", message="Ready")
-    assert (await call(client, "list_events", amenity="messages", name="paused"))[
+    assert (await call(client, "list_events", plugin="messages", name="paused"))[
         "events"
     ] == []
 
@@ -146,17 +146,15 @@ async def test_history_pages_independent_repeats_with_bounded_unicode_payload(cl
     second = await call(client, "post", **args)
     assert first["event_id"] != second["event_id"]
     first_page = await call(
-        client, "list_events", amenity="messages", name=channel, limit=1
+        client, "list_events", plugin="messages", name=channel, limit=1
     )
     assert first_page["events"] == [first]
     cursor = first_page["next_cursor"]
     assert cursor
     with pytest.raises(ToolError):
-        await call(
-            client, "list_events", amenity="messages", name="other", after=cursor
-        )
+        await call(client, "list_events", plugin="messages", name="other", after=cursor)
     next_page = await call(
-        client, "list_events", amenity="messages", name=channel, limit=1, after=cursor
+        client, "list_events", plugin="messages", name=channel, limit=1, after=cursor
     )
     assert next_page == {"events": [second], "next_cursor": None}
 
@@ -169,10 +167,10 @@ async def test_delete_event_removes_a_message_from_a_channel(client):
     for expected in (True, False):
         deletion = await client.call_tool(
             "delete_event",
-            {"amenity": "messages", "name": "regular", "event_id": event["event_id"]},
+            {"plugin": "messages", "name": "regular", "event_id": event["event_id"]},
         )
         assert deletion.data is expected
-    assert (await call(client, "list_events", amenity="messages", name="regular"))[
+    assert (await call(client, "list_events", plugin="messages", name="regular"))[
         "events"
     ] == []
 

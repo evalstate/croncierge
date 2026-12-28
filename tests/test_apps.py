@@ -52,8 +52,8 @@ async def test_the_page_loads_nothing_else(client, name):
     assert "innerHTML" not in page.text
 
 
-async def test_apps_leave_with_their_amenity(tmp_path):
-    server = Croncierge(tmp_path / "off.db", amenities=[Tasks()])
+async def test_apps_leave_with_their_plugin(tmp_path):
+    server = Croncierge(tmp_path / "off.db", plugins=[Tasks()])
     async with Client(server) as client:
         assert "show_board" not in {tool.name for tool in await client.list_tools()}
         uris = {str(resource.uri) for resource in await client.list_resources()}

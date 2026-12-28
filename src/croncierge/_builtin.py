@@ -1,18 +1,18 @@
-"""The amenities every server offers unless the operator turns them off."""
+"""The plugins every server offers unless the operator turns them off."""
 
 from collections.abc import Callable, Sequence
 
 from .activity import Activity
-from .amenities import Amenity
 from .events import CLOCK_FIRED, ClockFired
 from .message_board import Messages
 from .monitors import Clock
 from .pings import Pings
+from .plugins import Plugin
 from .task_board import Tasks
 from .web_monitors import WebMonitors
 
 
-class Clocks(Amenity):
+class Clocks(Plugin):
     """Wake agents up at a time, once or on a schedule."""
 
     _creates = frozenset({"clock"})
@@ -29,7 +29,7 @@ class Clocks(Amenity):
         self.event(CLOCK_FIRED)(ClockFired)
 
 
-AMENITIES: dict[str, Callable[[], Amenity]] = {
+PLUGINS: dict[str, Callable[[], Plugin]] = {
     "activity": Activity,
     "clocks": Clocks,
     "messages": Messages,
