@@ -990,7 +990,7 @@ def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
         decision_model="openai:gpt-6-luna",
         fallbacks={"decide": "typesafe:jev-latest"},
         timeout=600,
-        max_cost=2.5,
+        max_tokens=100_000,
     )
     monitors = WebMonitors(sites=[ORIGIN], min_every="5m", ai=ai, max_turns=50)
     server = Croncierge(tmp_path / "broker.db", plugins=[monitors])
@@ -1011,7 +1011,7 @@ def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
     assert monitor.ai.fallbacks == {"decide": "typesafe:jev-latest"}
     browse = {"task": "Look", "model": "openai:gpt-4o"}
     agent = build("agent", **browse)
-    assert (agent.ai.timeout, agent.ai.max_cost) == (600, 2.5)
+    assert (agent.ai.timeout, agent.ai.max_tokens) == (600, 100_000)
     assert agent.config.max_turns == 50
     with pytest.raises(ValueError, match="at most every 5m"):
         build("agent", every="1m", **browse)

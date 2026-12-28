@@ -64,7 +64,7 @@ class WebMonitors(Plugin):
                 it's up to whoever creates the monitor.
             ai: A Dagster AI client, dagster_ai.AI(...), with your own settings for
                 decision and agent monitors, such as models, timeout, retries, fallbacks,
-                threshold and max_cost. A subclass has to run in this process, with
+                threshold and max_tokens. A subclass has to run in this process, with
                 scheduler="local". Your own Dagster deployment doesn't get these
                 settings. Put them in a module that its workers import.
             max_turns: Dagster AI's max_turns for agent monitors that don't set their own.
