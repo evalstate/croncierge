@@ -134,7 +134,11 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
             period.shortForecast = "Rain Showers"
         make_due()
         assert await tick(sensor) == "1 due, 1 successful."
-        [event] = (await server.list_events("web-monitors", "umbrella")).events
+        while not (
+            events := (await server.list_events("web-monitors", "umbrella")).events
+        ):
+            await asyncio.sleep(0.01)
+        [event] = events
         assert event.data.type == "rain.forecast"
         assert event.data.payload["date"] == store.position(feed)
         await server.update_monitor("umbrella", config={"every": "2h"})
@@ -144,9 +148,7 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
         make_due()
         await wait_due(store, "umbrella")
         assert await tick(sensor) == "1 due, 1 successful."
-        assert (await restarted.list_events("web-monitors", "umbrella")).events == [
-            event
-        ]
+        assert not (await restarted.list_events("web-monitors", "umbrella")).events
 
 
 async def test_rain_discovery_and_operator_disable(tmp_path):

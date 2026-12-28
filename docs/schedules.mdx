@@ -96,4 +96,4 @@ A completed clock has no remaining deadline to edit. To ask again in ten minutes
 
 A [clock declared in Python](/feeds) stays completed even after its events expire. Restarting a server with the same declaration and database cannot rearm it. Delete the clock to let a subsequent declaration schedule it again.
 
-Use [`delete_clock`](/reference/tools#delete_clock) to cancel all future firings and delete that clock’s history. Any event already in transit may still arrive.
+Use [`delete_clock`](/reference/tools#delete_clock) to cancel all future firings. Any event already in transit may still arrive.

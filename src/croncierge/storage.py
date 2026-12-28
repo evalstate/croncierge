@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
@@ -21,6 +22,15 @@ class StoredEvent(BaseModel):
     data: Event
 
 
+@dataclass(frozen=True)
+class Outgoing:
+    """An event from a clock or a monitor, on its way to FastMCP."""
+
+    amenity: str
+    event: StoredEvent
+    forwarded: bool = False
+
+
 class History(BaseModel):
     events: list[StoredEvent]
     next_cursor: str | None
@@ -36,7 +46,7 @@ class Store(Protocol):
     ) -> list[Definition]:
         """Check bound source identities and attach all declarations atomically.
 
-        Completed declared clocks must outlive their event retention window.
+        Never forget a completed clock that was declared in Python.
         Return the saved instances in declaration order.
         """
         ...
@@ -49,7 +59,13 @@ class Store(Protocol):
     def list_feeds(self) -> list[Definition]: ...
     def delete(self, name: str, *, expected_id: str | None = None) -> bool: ...
     def tick(self, now: datetime) -> tuple[int, datetime | None]:
-        """Fire due clocks and complete feeds that have reached stop_at."""
+        """Fire due clocks and complete feeds that have reached stop_at. Commit each
+        event for take together with the clock's next deadline."""
+        ...
+
+    def take(self) -> list[Outgoing]:
+        """Remove and return what clocks and monitors sent, oldest first. The server
+        gives it to FastMCP, so nothing else keeps these events."""
         ...
 
     def publish(
@@ -91,13 +107,14 @@ class Store(Protocol):
         forwarded: bool = False,
         done: bool = False,
     ) -> bool:
-        """Append a batch and advance its upstream checkpoint together. False if stale.
+        """Commit a batch for take and advance its upstream checkpoint together. False if stale.
         With done, also mark the feed completed at now. Complete it as well once it
         has sent stop_n events, and drop the rest of that batch."""
         ...
 
     def head(self) -> str: ...
     def read(self, cursor: str, *, count: int, now: datetime) -> LogRead:
-        """Read events of every feed after a cursor. group in an event's data can say
-        which amenity it belongs to: channel, clock, feed or an amenity's name."""
+        """Read events of every feed after a cursor, except what take returns. group in
+        an event's data can say which amenity it belongs to: channel or an amenity's
+        name."""
         ...

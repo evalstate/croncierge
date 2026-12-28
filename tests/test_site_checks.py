@@ -355,7 +355,6 @@ async def test_dns_failure_and_initial_404(upstream, monkeypatch):
 async def test_initial_match_survives_restart_and_cadence_change(tmp_path, upstream):
     path = tmp_path / "initial.db"
     upstream.extend([b'{"ready":true}', b'{"ready":true}'])
-    original = None
     for initial in (True, False):
         server = build_server(
             path, types=site_check_types(sites=[ORIGIN]), scheduler="local"
@@ -374,12 +373,10 @@ async def test_initial_match_survives_restart_and_cadence_change(tmp_path, upstr
                 or check.status != "ok"
             ):
                 await asyncio.sleep(0.01)
-            [event] = (await server.list_events("web-monitors", "ready")).events
-            assert event.data.type == "json.matched"
-            if initial:
-                original = event.event_id
-            else:
-                assert event.event_id == original
+            events = (await server.list_events("web-monitors", "ready")).events
+            assert [event.data.type for event in events] == (
+                ["json.matched"] if initial else []
+            )
     assert not upstream
 
 
@@ -641,11 +638,10 @@ async def test_article_cursor_survives_restart_and_every_edit(tmp_path, upstream
                 if check_status and check_status.status == "ok":
                     break
                 await asyncio.sleep(0.01)
-            history = await server.list_events("web-monitors", "posts")
-            assert len(history.events) == min(i, 1)
-            if i:
-                assert history.events[0].data.type == "article.published"
-                assert history.events[0].data.payload["url"] == ORIGIN + "/new"
+            events = (await server.list_events("web-monitors", "posts")).events
+            assert [event.data.payload["url"] for event in events] == (
+                [ORIGIN + "/new"] if i == 1 else []
+            )
 
 
 BLOG = ORIGIN + "/blog"

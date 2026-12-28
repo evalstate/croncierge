@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import heapq
 from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -11,7 +13,7 @@ from fastmcp.tools import ToolResult
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
 from ._connections import Receipt, SeenClient, Subscription
-from .amenities import Amenity
+from .amenities import Amenity, _position
 from .definitions import Definition
 from .models import Topic
 from .storage import StoredEvent
@@ -27,6 +29,8 @@ SUBJECTS = ("message", "title", "note", "summary", "text", "name", "url")
 WATCHED = "web-monitors"
 # Catalog sources that have another name than the type for them.
 KINDS = {"status": "incidents", "earthquakes": "earthquake"}
+# Croncierge saves some events, and FastMCP holds the rest while it delivers them.
+SOURCES = ("saved", "clocks", "web-monitors")
 DETAILS = ("blocker", "result", "reason")
 
 
@@ -34,7 +38,6 @@ class Seen(BaseModel):
     """One event. Long text in payload is cut unless you ask for the event itself."""
 
     event_id: str
-    position: int
     name: str = Field(description="The channel, board, clock or monitor.")
     group: str = Field(description="The amenity it belongs to.")
     type: str
@@ -61,7 +64,7 @@ class Shown(BaseModel):
     """What the app draws, newest event first."""
 
     events: list[Seen]
-    older: int | None = Field(description="Pass as before to go further back.")
+    older: str | None = Field(description="Pass as before to go further back.")
     names: list[Watched]
     subscriptions: list[Subscription]
     clients: list[SeenClient]
@@ -94,10 +97,7 @@ class Activity(Amenity):
             str | None, Field(description="Only this event, with its whole payload.")
         ] = None,
         before: Annotated[
-            int | None, Field(description="older from a previous call, to go back.")
-        ] = None,
-        after: Annotated[
-            int | None, Field(description="Only events after this position.")
+            str | None, Field(description="older from a previous call, to go back.")
         ] = None,
         limit: Annotated[int, Field(ge=1, le=200)] = 50,
     ) -> ToolResult:
@@ -119,15 +119,43 @@ class Activity(Amenity):
                 for each in feeds
                 if name in (None, each.name) and amenity in (None, groups[each.id])
             ]
-        rows = await asyncio.to_thread(
+        positions = before.split("|") if before else [""] * len(SOURCES)
+        if len(positions) != len(SOURCES):
+            raise ValueError("Pass older from a previous call as before.")
+        marks = dict(zip(SOURCES, positions, strict=True))
+        saved = await asyncio.to_thread(
             self._store.recent,
             now=datetime.now(UTC),
             limit=limit + 1,
-            before=before,
-            after=after,
+            before=_position(marks["saved"] or None),
             feeds=chosen,
             event_id=event_id,
         )
+        found = [
+            [
+                (event, "saved", str(position), groups.get(source or "", WATCHED))
+                for position, source, event in saved
+            ]
+        ]
+        for group in SOURCES[1:]:
+            if group not in broker.amenities or amenity not in (None, group):
+                continue
+            held = await broker.log.held(group)
+            if mark := marks[group]:
+                cursors = [cursor for cursor, _ in held]
+                held = held[: cursors.index(mark)] if mark in cursors else []
+            found.append(
+                [
+                    (event, group, cursor, group)
+                    for cursor, event in reversed(held)
+                    if name in (None, event.data.name)
+                    and event_id in (None, event.event_id)
+                ]
+            )
+        newest_first = heapq.merge(*found, key=lambda r: r[0].timestamp, reverse=True)
+        rows = list(islice(newest_first, limit + 1))
+        for _, source, mark, _ in rows[:limit]:
+            marks[source] = mark
         if event_id is not None and not rows:
             raise ValueError("Event not found. It may have expired or been deleted.")
         connections = broker.events.connections
@@ -135,15 +163,14 @@ class Activity(Amenity):
         shown = Shown(
             events=[
                 _seen(
-                    position,
                     event,
-                    groups.get(source or "", WATCHED),
+                    group,
                     connections.receipts,
                     full=event_id is not None,
                 )
-                for position, source, event in rows[:limit]
+                for event, _, _, group in rows[:limit]
             ],
-            older=rows[limit - 1][0] if len(rows) > limit else None,
+            older="|".join(marks.values()) if len(rows) > limit else None,
             names=[
                 Watched(
                     name=each.name,
@@ -183,7 +210,6 @@ def _kind(feed: Definition) -> str:
 
 
 def _seen(
-    position: int,
     event: StoredEvent,
     group: str,
     receipts: dict[str, list[Receipt]],
@@ -195,7 +221,6 @@ def _seen(
     sender = data.payload.get("from")
     return Seen(
         event_id=event.event_id,
-        position=position,
         name=data.name,
         group=group,
         type=data.type,

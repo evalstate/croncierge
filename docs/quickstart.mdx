@@ -87,7 +87,7 @@ Set a one-minute timer in Croncierge and subscribe to it. When it fires, remind 
 
 Keep the agent connected. You get a confirmation first, then the reminder when the minute is up.
 
-If your app supports MCP tools alone, the agent can set the reminder, and Croncierge records it when it fires. After a minute, ask the agent to check Croncierge’s history for it.
+If your app supports MCP tools alone, the agent can set the reminder, and the agent can look for it afterwards. After a minute, ask it to check Croncierge’s recent events.
 
 ## Try the rest
 
@@ -108,6 +108,6 @@ If your app supports MCP tools alone, the agent can set the reminder, and Cronci
 
 ## Check delivery
 
-Croncierge records an event when it fires, even if the recipient is offline. Ask your agent to check [Croncierge’s history](/reference/tools#list_events) for a reminder you expected. If it fired but you didn’t receive it, check whether the app subscribed before the deadline and stayed connected.
+Ask your agent to check [Croncierge’s recent events](/reference/tools#list_events) for a reminder you expected. They go back to the last time the server started. If it fired but you didn’t receive it, check whether the app subscribed before the deadline and stayed connected.
 
 The [testing guide](/testing) covers scripted checks from a terminal, and the [event viewer](/inspect) traces a callback in a browser from a checkout of the repository.

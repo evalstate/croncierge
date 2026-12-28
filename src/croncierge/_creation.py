@@ -41,15 +41,17 @@ class _Options(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     name: Topic = Field(
-        description="A name you choose. Subscribe and read history with it. "
+        description="A name you choose. Subscribe and read events with it. "
         "Use letters, digits, _, ., / and -."
-    )
-    retention: Retention | None = Field(
-        None,
-        description="Event lifetime in s, m, h or d. Defaults to 24h, or 30d for a channel.",
     )
     preview: bool = Field(
         False, description="Validate without saving or starting anything."
+    )
+
+
+class _ChannelOptions(_Options):
+    retention: Retention | None = Field(
+        None, description="How long to keep messages, in s, m, h or d. Defaults to 30d."
     )
 
 
@@ -145,7 +147,10 @@ def creation_tools(
             continue
         # Clocks and agents define their own endings in their settings.
         stops = kind not in UNSTOPPABLE and not _STOPS & model.model_fields.keys()
-        options = _StopOptions if stops else _Options
+        if kind == "channel":
+            options = _ChannelOptions
+        else:
+            options = _StopOptions if stops else _Options
         parameters, nested = _parameters(model, options)
         name = creation_tool_name(kind)
         description = (model.__doc__ or "").strip()

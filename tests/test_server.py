@@ -1,6 +1,6 @@
 import asyncio
 from contextlib import aclosing
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -17,6 +17,7 @@ from mcp.shared.exceptions import MCPError
 from support import build_server, serve
 
 from croncierge import AllowedWebhooks, create_server
+from croncierge.sqlite import SQLiteStore
 
 
 def test_only_approved_webhook_origins(tmp_path):
@@ -90,14 +91,17 @@ async def test_successful_creation_matches_saved_clock_at_calendar_limit(tmp_pat
         )
 
 
-async def test_clock_delivery_uses_committed_log_without_emit(tmp_path, monkeypatch):
-    attempted = []
+async def test_clock_events_go_through_fastmcp_and_nothing_keeps_them(
+    tmp_path, monkeypatch
+):
+    emitted = []
+    emit = EventsExtension.emit
 
-    async def unavailable_emit(self, event, **kwargs):
-        attempted.append(event)
-        raise RuntimeError("Delivery unavailable")
+    async def watched(self, event, **kwargs):
+        emitted.append(kwargs["event_id"])
+        await emit(self, event, **kwargs)
 
-    monkeypatch.setattr(EventsExtension, "emit", unavailable_emit)
+    monkeypatch.setattr(EventsExtension, "emit", watched)
     server = create_server(tmp_path / "failure.db")
     async with (
         Client(server, extensions=[EventsClientExtension()]) as client,
@@ -116,7 +120,10 @@ async def test_clock_delivery_uses_committed_log_without_emit(tmp_path, monkeypa
         async with aclosing(aiter(stream)) as events:
             received = [await anext(events), await anext(events)]
         assert [event.data["name"] for event in received] == ["first", "second"]
-        assert attempted == []
+        assert emitted == [event.event_id for event in received]
+        store = SQLiteStore(tmp_path / "failure.db")
+        assert not store.waiting()
+        assert not store.recent(now=datetime.now(UTC), limit=10)
         for event in received:
             name = event.data["name"]
             saved = await client.call_tool("get_clock", {"name": name})

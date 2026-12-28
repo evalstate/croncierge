@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
-from support import build_server
+from support import build_server, sent
 
 from croncierge import Croncierge, Event, public_monitor
 from croncierge.definitions import Definition
@@ -94,12 +94,12 @@ async def test_edit_interval_preserves_position_and_event_namespace(tmp_path):
     assert store.position(edited) == "one"
     assert not store.record(original, {}, previous="one", position="stale", now=NOW)
     assert store.record(edited, {"1": event}, previous="one", position="two", now=NOW)
-    assert len(store.history("project", now=NOW).events) == 1
     await server.update_monitor("project", config={"package": "other"})
     changed = store.get("project")
     assert store.position(changed) is None
     assert store.record(changed, {"1": event}, previous=None, position="new", now=NOW)
-    assert len(store.history("project", now=NOW).events) == 2
+    first, repeated, other = (event.event_id for event in sent(store))
+    assert first == repeated != other
 
 
 @pytest.mark.parametrize(

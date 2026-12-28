@@ -39,7 +39,7 @@ The process holds the live push connections and a timer that wakes when an earli
 
 When the server restarts, it fires each overdue schedule once. If an hourly check was due at 09:00 and the server returns at 11:15, the event keeps its 09:00 deadline. The next check is at noon. Manual pauses survive.
 
-Monitor settings, events and upstream checkpoints persist in SQLite. A [webhook lease](/webhooks) uses a separate encrypted store. A fresh subscription starts at the current position, so a client that reconnects after a recovery event needs its saved cursor or [`list_events`](/reference/tools#list_events).
+Clocks, monitor settings and progress, messages and tasks persist in SQLite. A [webhook lease](/webhooks) uses a separate encrypted store. Events from clocks and monitors stay [in memory](/subscriptions#what-is-kept), so a restart drops any that an agent hadn’t received. A fresh subscription starts at the current position, so a client that reconnects after an overdue clock fires needs its saved cursor or [`list_events`](/reference/tools#list_events).
 
 The timer marks an unreadable clock as invalid in the `feeds` table and logs its name. Other clocks continue. Back up the database before inspecting or replacing it.
 

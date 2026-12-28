@@ -272,7 +272,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
     restarted = build_server(database, items=[feed], scheduler="local")
     async with events_client(restarted) as client:
         replay = await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
-    assert {e.data["payload"]["version"]: e.event_id for e in replay.events} == ids
+    assert replay.truncated and not replay.events
 
 
 async def test_publishing_to_release_feed_does_not_forge_release(tmp_path, live_index):

@@ -6,7 +6,7 @@ const bottom = new Map(); // Name or group, or "" for all, to where older events
 const whole = new Map(); // Events someone opened, with their whole payload.
 const drawn = new Set();
 let shown = null; // The latest names, subscriptions and clients.
-let newest = null; // The last position when the app opened. Anything later is new here.
+let newest = null; // The time of the last event when the app opened. Anything later is new here.
 let reads = 0;
 
 const ICONS = {
@@ -87,14 +87,14 @@ function line(picture, name, notes, end, text, aside) {
 }
 
 function row(event) {
-  const { event_id, position, agent, name: stream, group, type, summary, receipts, timestamp } = event;
+  const { event_id, time: at, agent, name: stream, group, type, summary, receipts, timestamp } = event;
   const from = label(stream, group);
   const time = clock(timestamp);
   time.className = "side end";
   const sent = receipts.length ? `Sent to ${receipts.length}` : "";
   const node = line(agent ? face(agent) : glyph(event), agent || from, agent ? [from, type] : [type], time, summary, sent);
   node.onclick = () => enter(event_id);
-  if (position > newest && !drawn.has(event_id)) node.classList.add("new");
+  if (at > newest && !drawn.has(event_id)) node.classList.add("new");
   drawn.add(event_id);
   return el("li", "", node);
 }
@@ -205,7 +205,7 @@ function draw() {
   $("connections").setAttribute("aria-pressed", String(connections));
   if (document.activeElement !== $("search")) $("search").value = text;
 
-  const all = [...events.values()].sort((a, b) => b.position - a.position);
+  const all = [...events.values()].sort((a, b) => b.time - a.time);
   const agents = [...new Set([...all.map((e) => e.agent), ...shown.subscriptions.map((s) => s.agent)].filter(Boolean))].sort();
   const listening = new Set(shown.subscriptions.filter((s) => s.delivery === "stream").map((s) => s.agent));
   sidebar(
@@ -266,14 +266,13 @@ function draw() {
   $("empty").textContent = connections ? "Nobody is connected." : group || stream || agent || text ? "No events match." : "No events yet.";
 }
 
-function accept(result, from) {
-  newest ??= result.events[0]?.position ?? 0;
+function accept(result, from, back = false) {
   shown = result;
-  for (const event of result.events) events.set(event.event_id, event);
-  const latest = result.events.at(-1)?.position;
-  if (!bottom.has(from) || latest < bottom.get(from)) bottom.set(from, result.older);
+  for (const event of result.events) events.set(event.event_id, { ...event, time: Date.parse(event.timestamp) });
+  newest ??= events.get(result.events[0]?.event_id)?.time ?? 0;
+  if (!bottom.has(from) || back) bottom.set(from, result.older);
   if (events.size <= MOST) return;
-  const oldest = [...events.values()].sort((a, b) => a.position - b.position).slice(0, events.size - MOST);
+  const oldest = [...events.values()].sort((a, b) => a.time - b.time).slice(0, events.size - MOST);
   for (const { event_id } of oldest) if (event_id !== view.event) events.delete(event_id);
 }
 
@@ -285,7 +284,7 @@ async function read(more = {}) {
   try {
     const result = await callTool("show_activity", { limit: PAGE, ...(stream && { name: stream }), ...(group && { amenity: group }), ...more });
     if (mine !== reads) return true; // Someone chose something else in the meantime.
-    accept(result, from);
+    accept(result, from, "before" in more);
     fail(null);
     draw();
   } catch (error) {

@@ -8,7 +8,7 @@ from importlib import import_module
 from uuid import uuid4
 
 import pytest
-from support import build_server
+from support import build_server, sent
 
 from croncierge.definitions import Definition
 from croncierge.events import Event
@@ -61,7 +61,6 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
     broker.schedule_polls([(feed, 60)])
     worker = PostgresStore(dsn, existing=True)
     assert worker.due_polls(NOW.timestamp(), 1) == [(feed, None)]
-    start = broker.head()
     event = Event(name="news", type="released", payload={"version": "1"})
     wrong = event.model_copy(update={"name": "wrong"})
     with pytest.raises(ValueError):
@@ -74,7 +73,7 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
             poll_retry_after=0,
         )
     assert worker.position(feed) is None
-    assert broker.head() == start
+    assert not broker.waiting()
     assert worker.poll_status(feed) is None
     assert worker.record(
         feed, {"a": event}, previous=None, position="first", now=NOW, poll_retry_after=0
@@ -83,10 +82,9 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
     assert reopened.position(feed) == "first"
     assert reopened.inherited_deadline(feed, 60) == NOW.timestamp() + 60
     assert not reopened.due_polls(NOW.timestamp(), 1)
-    page = reopened.read(start, count=10, now=NOW)
-    assert not page.truncated
-    assert [e.data["name"] for _, e in page.entries] == ["news"]
-    assert page.cursor == reopened.head()
+    assert reopened.waiting()
+    assert [event.data.name for event in sent(reopened)] == ["news"]
+    assert not worker.waiting()
     broker.replace(feed, feed.update(paused=True, now=NOW))
     assert not worker.record(
         feed,
@@ -97,7 +95,7 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
         poll_retry_after=0,
     )
     assert broker.delete(feed.name, expected_id=feed.id)
-    assert broker.head() == page.cursor
+    assert not broker.take()
 
 
 def test_competing_workers_commit_only_one_batch_per_checkpoint(dsn):
@@ -106,7 +104,6 @@ def test_competing_workers_commit_only_one_batch_per_checkpoint(dsn):
         Definition.create("news", type="catalog", config={"source": "fastmcp"}, now=NOW)
     )
     broker.schedule_polls([(feed, 60)])
-    cursor = broker.head()
 
     def commit(key):
         worker = PostgresStore(dsn, existing=True)
@@ -118,9 +115,8 @@ def test_competing_workers_commit_only_one_batch_per_checkpoint(dsn):
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(pool.map(commit, ["A", "B"]))
     assert sum(outcomes) == 1
-    [(end, event)] = broker.read(cursor, count=10, now=NOW).entries
-    assert end == broker.head()
-    assert event.data["payload"]["version"] == broker.position(feed)
+    [event] = sent(broker)
+    assert event.data.payload["version"] == broker.position(feed)
 
 
 def test_concurrent_clock_ticks_and_ordered_publications(dsn):
@@ -139,10 +135,10 @@ def test_concurrent_clock_ticks_and_ordered_publications(dsn):
         published = list(
             pool.map(lambda n: second.publish("updates", str(n), now=due), range(12))
         )
+    assert [event.data.name for event in sent(second)] == ["wake"]
     page = first.read(start, count=20, now=due)
     assert not page.truncated
-    assert len(page.entries) == 13
-    assert {e.event_id for _, e in page.entries[1:]} == {e.event_id for e in published}
+    assert {e.event_id for _, e in page.entries} == {e.event_id for e in published}
     assert page.cursor == second.head()
 
 
@@ -172,7 +168,7 @@ def test_invalid_dsn_is_not_disclosed():
     assert "secret" not in str(caught.value)
 
 
-async def test_detached_job_delivers_to_an_mcp_subscriber_and_saves_for_replay(
+async def test_detached_job_delivers_to_an_mcp_subscriber_and_waits_for_a_server(
     dsn, tmp_path, monkeypatch
 ):
     from contextlib import aclosing
@@ -239,13 +235,17 @@ monitor_types = [MonitorType("observation", Options, lambda config: Observation(
         store=PostgresStore(dsn), scheduler="dagster", module=module
     )
     async with Client(restarted, extensions=[EventsClientExtension()]) as subscriber:
-        result = await poll_events_mcp(
-            subscriber, "web-monitors", filters, cursor=cursor
-        )
+        async with asyncio.timeout(5):
+            while not (
+                result := await poll_events_mcp(
+                    subscriber, "web-monitors", filters, cursor=cursor
+                )
+            ).events:
+                await asyncio.sleep(0.01)
         [new] = result.events
         assert new.data["payload"]["message"] == "2"
         history = await restarted.list_events("web-monitors", "readings")
-        assert [e.event_id for e in history.events] == [event.event_id, new.event_id]
+        assert [e.event_id for e in history.events] == [new.event_id]
         assert worker.position(worker.get("readings")) == "2"
 
 
@@ -262,7 +262,7 @@ def test_feeds_stop_after_a_count_or_at_a_time(dsn):
     items = {"1": event, "2": event}
     assert store.record(once, items, previous=None, position="2", now=NOW)
     assert store.get("once").completed_at == NOW
-    assert len(store.history("once", now=NOW).events) == 1
+    assert len(store.take()) == 1
     end = NOW + timedelta(days=30)
     assert store.tick(end)[0] == 1
     assert store.get("month").completed_at == end

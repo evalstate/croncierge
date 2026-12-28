@@ -38,7 +38,7 @@ The USGS monitor covers the past day, so a long outage can cause missed reports.
   {"monitors": ["quakes"]}
   ```
 
-  The earthquake time is in `payload.occurred_at`. The location in `payload.details.place` can be null. Changing only `every` preserves progress. After a change to the minimum, the next check records current matches quietly and keeps earlier events in history.
+  The earthquake time is in `payload.occurred_at`. The location in `payload.details.place` can be null. Changing only `every` preserves progress. After a change to the minimum, the next check records current matches quietly.
 
   At [server startup](/hosting#start-a-server), use a source ID such as `earthquakes/4.5` or `earthquakes/2.5` with `--monitor`.
 </Accordion>

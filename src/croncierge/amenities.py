@@ -22,7 +22,7 @@ from ._apps import MIME_TYPE, build_page
 from .definitions import DEFAULT_RETENTION, PUBLIC_TYPES, Definition, Producer
 from .events import Addressed, Event, Filter
 from .models import Topic
-from .monitors import Channel, Clock, NamedEvent
+from .monitors import _FORWARDED, Channel, Clock, NamedEvent
 from .sqlite import (
     SQLStore,
     _append,
@@ -383,17 +383,22 @@ class Amenity(LocalProvider):
         FastMCP holds it in this process just long enough to deliver it."""
         if self.retention is not None:
             raise ValueError(f"{self.name} saves its events. Use tx.emit instead.")
+        data = self._wrap(name, event)
+        sent = StoredEvent(event_id=uuid4().hex, timestamp=datetime.now(UTC), data=data)
+        await self._give(sent)
+        return sent
+
+    async def _give(self, event: StoredEvent, *, forwarded: bool = False) -> None:
+        """Hand an event to FastMCP, which serves it to every kind of subscription."""
         broker, model = self._broker, self._model
         if broker is None or model is None:
             raise RuntimeError(f"Add {self.name!r} to a Croncierge server first.")
-        data = self._wrap(name, event)
-        sent = StoredEvent(event_id=uuid4().hex, timestamp=datetime.now(UTC), data=data)
         await broker.events.emit(
-            model.model_validate(data.model_dump()),
-            event_id=sent.event_id,
-            timestamp=sent.timestamp,
+            model.model_validate(event.data.model_dump()),
+            event_id=event.event_id,
+            timestamp=event.timestamp,
+            meta={_FORWARDED: True} if forwarded else None,
         )
-        return sent
 
     async def listening(self, event: StoredEvent) -> int:
         """Count the open streams and webhooks that want this event. Call it with what

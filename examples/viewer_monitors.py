@@ -52,7 +52,6 @@ class Watches:
                 *targets,
                 "every",
                 "name",
-                "retention",
                 "preview",
             }:
                 continue
@@ -202,7 +201,6 @@ class Watches:
                 "type",
                 "config",
                 "events",
-                "retention",
                 "status",
             )
         )

@@ -252,7 +252,7 @@ async def test_mcp_daily_percent_across_restarts(tmp_path, monkeypatch):
                 replay = await poll_events_mcp(
                     worker, "web-monitors", filters, cursor=cursor
                 )
-                assert [item.event_id for item in replay.events] == [event.event_id]
+                assert not replay.events
 
 
 async def test_price_is_opt_in_and_redacts_reader_failures(tmp_path):

@@ -63,7 +63,7 @@ class WebMonitors(Amenity):
             ai: A Dagster AI client that sets default models or limits the choice. Checks
                 have to run in this process to use it, with scheduler="local".
         """
-        super().__init__("web-monitors", follow="monitors")
+        super().__init__("web-monitors", retention=None, follow="monitors")
         self.filter(_of_kinds)
         limits = {
             "sites": None if sites is None else sorted(sites),

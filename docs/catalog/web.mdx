@@ -95,7 +95,7 @@ Use this for a Statuspage site outside the [built-in list](/catalog/incidents#se
   }
   ```
 
-  This subscription receives `status.incident` for investigations and resolutions. Intermediate updates such as `monitoring` stay in the monitor’s history. Use `payload.title` and `payload.url` to open the report. Omit `kinds` for [all updates](/catalog/incidents#incident-details).
+  This subscription receives `status.incident` for investigations and resolutions. It leaves out intermediate updates such as `monitoring`. Use `payload.title` and `payload.url` to open the report. Omit `kinds` for [all updates](/catalog/incidents#incident-details).
 </Accordion>
 
 ## Troubleshoot a check

@@ -37,7 +37,7 @@ Include a short guide with your contribution. Show how to enable the source, sub
 
 ## Implement a store
 
-The [Store protocol](src/croncierge/storage.py) defines the transaction boundaries. For custom backends, `install` must accept the optional `expected_sources` keyword. Check each supplied `(name, id)` pair inside the same transaction that attaches the monitors. Keep a declared clock’s completion until explicit deletion, even after its event history expires. See the [SQLite tests](tests/test_broker_store.py) for both cases.
+The [Store protocol](src/croncierge/storage.py) defines the transaction boundaries. For custom backends, `install` must accept the optional `expected_sources` keyword. Check each supplied `(name, id)` pair inside the same transaction that attaches the monitors. Commit what clocks and monitors send together with their next deadline or cursor, and return it from `take` once. The server gives it to FastMCP. Keep a declared clock’s completion until explicit deletion. See the [SQLite tests](tests/test_broker_store.py) for both cases.
 
 ## Rehearse a release
 

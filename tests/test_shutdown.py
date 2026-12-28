@@ -86,7 +86,7 @@ async def test_ctrl_c_is_quiet_and_preserves_future_alarms(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX terminal signals")
-async def test_restart_materializes_overdue_clock_and_replays_same_durable_event(
+async def test_restart_materializes_overdue_clock(
     tmp_path,
 ):
     filters = {"clocks": ["review"]}
@@ -116,19 +116,13 @@ async def test_restart_materializes_overdue_clock_and_replays_same_durable_event
             == result.structured_content["next_at"]
         )
     async with running_server(tmp_path) as restarted:
+        # The next process neither fires the clock again nor knows what it sent.
         replay = await poll_events_mcp(restarted, "clocks", filters, cursor=cursor)
-        assert replay.events == [event]
-        followup = await poll_events_mcp(
-            restarted, "clocks", filters, cursor=replay.cursor
-        )
-        assert followup.events == []
-        assert not (await poll_events_mcp(restarted, "clocks", filters)).events
+        assert replay.truncated and not replay.events
         history = await restarted.call_tool(
             "list_events", {"amenity": "clocks", "name": "review"}
         )
-        assert [item["event_id"] for item in history.structured_content["events"]] == [
-            event.event_id
-        ]
+        assert history.structured_content["events"] == []
 
 
 @pytest.mark.parametrize(

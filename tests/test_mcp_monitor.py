@@ -4,7 +4,6 @@ import asyncio
 import json
 import logging
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
-from datetime import UTC, datetime
 from typing import cast
 
 import pytest
@@ -203,7 +202,7 @@ async def test_mcp_feed_projects_upstream_push_to_two_local_clients(tmp_path):
             assert (await alarm).data["name"] == "review-clock"
 
 
-async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
+async def test_mcp_feed_resumes_from_sqlite_and_repeats_an_event_id_on_retry(
     tmp_path,
 ):
     upstream = Upstream()
@@ -230,8 +229,7 @@ async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
             await upstream.emit("committed-private-id", branch="already-seen")
             original = await incoming
             committed = await wait_checkpoint(first_store, old=after_skip)
-            [durable] = first_store.history(SOURCE, now=datetime.now(UTC)).events
-            assert durable.event_id == original.event_id
+            assert not first_store.waiting()
 
         # Upstream stays online while the downstream process is stopped.
         await upstream.emit("offline-private-id", branch="during-downtime")
@@ -244,30 +242,30 @@ async def test_mcp_feed_resumes_from_sqlite_with_durable_replay_and_retry_dedup(
         ):
             requested, _ = await upstream.active.get()
             assert requested == committed
-            while len(reopened.history(SOURCE, now=datetime.now(UTC)).events) < 3:
+            while len((await restarted.list_events("web-monitors", SOURCE)).events) < 2:
                 await asyncio.sleep(0.01)
             resumed = checkpoint(reopened)
             assert resumed != committed
             replay = await poll_events_mcp(
                 host, "web-monitors", OUTGOING, cursor=downstream_cursor
             )
-            assert not replay.truncated
+            assert replay.truncated
             assert [
                 event.data["payload"]["context"]["branch"] for event in replay.events
             ] == [
-                "already-seen",
                 "during-downtime",
                 "also-during-downtime",
             ]
-            assert replay.events[0].event_id == original.event_id
 
             await upstream.emit("committed-private-id", branch="already-seen")
             await wait_checkpoint(reopened, old=resumed)
-            assert not (
-                await poll_events_mcp(
+            while not (
+                again := await poll_events_mcp(
                     host, "web-monitors", OUTGOING, cursor=replay.cursor
                 )
-            ).events
+            ).events:
+                await asyncio.sleep(0.01)
+            assert [event.event_id for event in again.events] == [original.event_id]
             assert upstream.connections == 2
             assert upstream.methods.count("events/stream") == 2
             assert "events/poll" not in upstream.methods

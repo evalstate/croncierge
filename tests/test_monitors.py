@@ -3,7 +3,6 @@
 import asyncio
 import sqlite3
 from contextlib import AsyncExitStack, aclosing, closing
-from datetime import UTC, datetime
 from types import MappingProxyType
 
 import pytest
@@ -171,9 +170,13 @@ async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
             assert await upstream.requests.get() == "processed"
             upstream.reply(latest)
             assert await upstream.requests.get() == "processed"
-            [original] = (
-                await poll_events_mcp(first, "web-monitors", REVIEWS, cursor=initial)
-            ).events
+            while not (
+                found := await poll_events_mcp(
+                    first, "web-monitors", REVIEWS, cursor=initial
+                )
+            ).events:
+                await asyncio.sleep(0.01)
+            [original] = found.events
             assert original.event_id
 
         async with client(
@@ -183,17 +186,19 @@ async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
             resumed = await poll_events_mcp(
                 restarted, "web-monitors", REVIEWS, cursor=initial
             )
-            assert [event.event_id for event in resumed.events] == [original.event_id]
-            assert not resumed.truncated
+            # The new process says that it can't tell what the client missed.
+            assert resumed.truncated and not resumed.events
 
-            # A replayed upstream key advances the checkpoint without appending.
+            # A monitor that repeats an upstream key sends the same event ID.
             upstream.reply(Batch(cursor="overlap", events=latest.events))
             assert await upstream.requests.get() == "overlap"
-            assert not (
-                await poll_events_mcp(
+            while not (
+                again := await poll_events_mcp(
                     restarted, "web-monitors", REVIEWS, cursor=resumed.cursor
                 )
-            ).events
+            ).events:
+                await asyncio.sleep(0.01)
+            assert [event.event_id for event in again.events] == [original.event_id]
 
 
 async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
@@ -207,8 +212,8 @@ async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
     store = SQLiteStore(path)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("""
-            CREATE TRIGGER fail_second_review BEFORE INSERT ON entries
-            WHEN NEW.feed='reviews' AND NEW.body LIKE '%Second review%'
+            CREATE TRIGGER fail_second_review BEFORE INSERT ON outgoing
+            WHEN NEW.body LIKE '%Second review%'
             BEGIN
                 SELECT RAISE(ABORT, 'temporary event sink failure');
             END
@@ -234,7 +239,7 @@ async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
         upstream.reply(batch)
         assert await upstream.requests.get() == "previous"
         assert store.position(store.get("reviews")) == "previous"
-        assert not store.history("reviews", now=datetime.now(UTC)).events
+        assert not (await server.list_events("web-monitors", "reviews")).events
 
         alarm, _ = await next_push(host, "clocks", {"all": True}, stack, tasks)
         await host.call_tool(
@@ -247,9 +252,12 @@ async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
             db.execute("DROP TRIGGER fail_second_review")
         upstream.reply(batch)
         assert await upstream.requests.get() == "committed"
-        delivered = await poll_events_mcp(
-            host, "web-monitors", REVIEWS, cursor=initial_cursor
-        )
+        while not (
+            delivered := await poll_events_mcp(
+                host, "web-monitors", REVIEWS, cursor=initial_cursor
+            )
+        ).events:
+            await asyncio.sleep(0.01)
         assert [event.data["payload"]["message"] for event in delivered.events] == [
             "First review",
             "Second review",

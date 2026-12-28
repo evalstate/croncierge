@@ -116,7 +116,7 @@ async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
             )
             assert replay.events == [event]
 
-        # A fresh server receives the same entries in another order.
+        # A fresh server receives the same entries in another order, and sends nothing.
         current = rss(FIRST, NEW, SECOND)
         async with (
             serve(server().http_app()) as (url, _),
@@ -126,4 +126,4 @@ async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
             replay = await poll_events_mcp(
                 client, "web-monitors", filters, cursor=cursor
             )
-            assert replay.events == [event]
+            assert not replay.events

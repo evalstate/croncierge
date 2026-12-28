@@ -25,7 +25,7 @@ from fastmcp_events import (
     poll_events_mcp,
     subscribe_events,
 )
-from support import build_server, next_push, serve, skip_ahead
+from support import build_server, next_push, sent, serve, skip_ahead
 
 from croncierge import (
     AllowedWebhooks,
@@ -189,7 +189,7 @@ def test_documented_event_matches_the_documented_request(tmp_path):
     store = SQLiteStore(tmp_path / "clock.db")
     store.create(definition)
     store.tick(definition.clock.next_at)
-    [actual] = store.history(definition.name, now=definition.clock.next_at).events
+    [actual] = sent(store)
     assert datetime.fromisoformat(event.timestamp) == actual.timestamp
     assert event.data == actual.data.model_dump(mode="json")
 
