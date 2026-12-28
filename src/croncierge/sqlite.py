@@ -469,6 +469,16 @@ class SQLStore(ABC):
         with self._transaction(write=True) as db:
             db.execute(f"UPDATE feeds SET grouping=? WHERE {old}", (kind, *params))
 
+    def plugin_types(self) -> set[str]:
+        """The types that plugins of their own have saved something under, including
+        plugins that this server no longer has."""
+        with self._transaction() as db:
+            rows = db.execute(
+                """SELECT DISTINCT grouping FROM feeds
+                WHERE grouping NOT IN ('channel','clock','feed')"""
+            ).fetchall()
+        return {kind for (kind,) in rows}
+
     def create(self, definition: Definition, *, preview: bool = False) -> Definition:
         with self._transaction(write=True) as db:
             _save(db, definition, new=True)

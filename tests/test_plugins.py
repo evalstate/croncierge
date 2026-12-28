@@ -17,7 +17,15 @@ from pydantic import BaseModel, Field
 from support import build_server, skip_ahead
 from test_postgres import dsn  # noqa: F401
 
-from croncierge import Addressed, Clocks, Croncierge, Plugin, Sender, SQLiteStore
+from croncierge import (
+    Addressed,
+    Clocks,
+    CodeMonitors,
+    Croncierge,
+    Plugin,
+    Sender,
+    SQLiteStore,
+)
 from croncierge._builtin import default_plugins
 from croncierge.plugins import _run_timer
 from croncierge.postgres import PostgresStore
@@ -147,6 +155,20 @@ async def until(check, expected):
         while (found := await check()) != expected:
             await asyncio.sleep(0.02)
     return found
+
+
+async def test_a_removed_plugin_leaves_nothing_in_the_monitor_list(store):
+    async with connect(store, notebook()) as client:
+        await call(client, "save_note", book="main", key="a", text="x", from_="me")
+    monitors = CodeMonitors(types=["pypi"])
+    async with connect(store, monitors) as client:
+        assert await call(client, "list_code_monitors") == []
+        with pytest.raises(ToolError, match="No monitor is named 'main'"):
+            await call(client, "get_code_monitor", name="main")
+        assert await call(client, "delete_code_monitor", name="main") is False
+    # Its data is still there if the plugin comes back.
+    async with connect(store, notebook()) as client:
+        assert await sent(client, "main") == ["note.saved"]
 
 
 async def test_tools_events_and_instructions_reach_agents(store):
