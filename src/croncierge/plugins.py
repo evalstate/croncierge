@@ -31,6 +31,7 @@ from .sqlite import (
     _delete_event,
     _key,
     _named,
+    _pass_on,
     _refusal,
     _save,
     _valid_number,
@@ -189,7 +190,7 @@ class Transaction:
         return result.rowcount == 1
 
     def names(self) -> list[str]:
-        """Every name that this plugin has sent an event under."""
+        """Every name that this plugin has emitted an event under."""
         accepted = filter(self._plugin._accepts, _definitions(self._db))
         return list(dict.fromkeys(feed.name for feed in accepted))
 
@@ -218,10 +219,9 @@ class Transaction:
     ) -> StoredEvent:
         """Send an event under a name, which is what agents list when they subscribe.
         Any name works. Choose a unique event_id when the event or a record has to
-        contain it."""
+        contain it. If the plugin's retention is None, the event goes to FastMCP as soon
+        as this transaction is saved, and Croncierge keeps no copy."""
         db, plugin = self._writable(), self._plugin
-        if plugin.retention is None:
-            raise ValueError(f"{plugin.name} saves no events. Use send instead.")
         data = plugin._wrap(name, event)
         definition = self._saved(name)
         if definition is None:
@@ -229,7 +229,7 @@ class Transaction:
                 name=name,
                 type=plugin._feed_type,
                 config={},
-                retention=plugin.retention,
+                retention=plugin.retention or DEFAULT_RETENTION,
             )
             _save(db, definition, new=True, group=plugin._feed_type)
         if definition.paused or definition.completed_at:
@@ -239,7 +239,9 @@ class Transaction:
             timestamp=self.now,
             data=data,
         )
-        if not _append(db, item, _key(db, definition)):
+        if plugin.retention is None:
+            _pass_on(db, item, plugin.name)
+        elif not _append(db, item, _key(db, definition)):
             raise ValueError(f"An event with the ID {item.event_id!r} already exists.")
         return item
 
@@ -307,8 +309,8 @@ class Plugin(LocalProvider):
             name: Identifies saved data. Changing it leaves the data behind. Agents
                 subscribe to this name.
             instructions: Tells agents when to use this, in the server's instructions.
-            retention: How long to keep events, such as 24h or 30d. None saves none of
-                them. Send those with send, and they go to whoever is listening.
+            retention: How long to keep events, such as 24h or 30d. None keeps none of
+                them. FastMCP then holds each one just long enough to deliver it.
             follow: What a subscription calls the list of names to hear about, such as
                 boards.
         """
@@ -379,7 +381,7 @@ class Plugin(LocalProvider):
         return Event.wrap(name, NamedEvent(kind, event))
 
     async def send(self, name: str, event: BaseModel) -> StoredEvent:
-        """Send an event without saving it, from a plugin whose retention is None.
+        """Send an event outside a transaction, from a plugin whose retention is None.
         FastMCP holds it in this process just long enough to deliver it."""
         if self.retention is not None:
             raise ValueError(f"{self.name} saves its events. Use tx.emit instead.")
@@ -496,7 +498,7 @@ class Plugin(LocalProvider):
         self._model = broker.events.offer(self)
         if self.retention is None:
             broker.log.unsaved.add(self.name)
-        elif isinstance(broker.store, SQLStore):
+        if self._keeps_records and isinstance(broker.store, SQLStore):
             broker.store.group_feeds(self._feed_type)
         self._broker = broker
         broker.plugins[self.name] = self

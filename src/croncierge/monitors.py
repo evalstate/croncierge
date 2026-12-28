@@ -202,7 +202,15 @@ class Handle:
         plugin = broker.plugin_name(saved)
         if plugin in broker.log.unsaved:
             await broker.deliver()
-            return await broker.log.history(plugin, saved.id, limit=limit, after=after)
+            # Clocks and monitors put their ID in each event's. Other plugins can't.
+            keeps = broker.plugins[plugin]._keeps_records
+            return await broker.log.history(
+                plugin,
+                saved.id,
+                named=saved.name if keeps else None,
+                limit=limit,
+                after=after,
+            )
         return await asyncio.to_thread(
             broker.store.history,
             self._feed_name,

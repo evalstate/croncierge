@@ -7,13 +7,15 @@ from fastmcp import Client
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 from fastmcp_events import (
     EventsClientExtension,
+    WebhookDelivery,
     new_webhook_secret,
     subscribe_webhook,
     verify_webhook,
 )
 from fastmcp_events.webhook_delivery import _Failure
+from mcp.shared.exceptions import MCPError
 from starlette.applications import Starlette
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 from support import serve
 
@@ -134,3 +136,45 @@ async def test_removed_origin_cannot_receive_a_previously_authorized_delivery():
     with pytest.raises(_Failure) as exc:
         await hooks._pinned_address("old.example.org", 443)
     assert exc.value.retry is False
+
+
+async def test_without_a_list_any_receiver_can_confirm_but_not_redirect(tmp_path):
+    secret = new_webhook_secret()
+    received = asyncio.Queue()
+
+    async def receive(request):
+        message = verify_webhook(secret, request.headers, await request.body())
+        if message.get("type") == "verification":
+            return JSONResponse({"challenge": message["challenge"]})
+        received.put_nowait(message)
+        return Response(status_code=204)
+
+    async def elsewhere(request):
+        return RedirectResponse("/receive", status_code=307)
+
+    receiver = Starlette(
+        routes=[
+            Route("/receive", receive, methods=["POST"]),
+            Route("/elsewhere", elsewhere, methods=["POST"]),
+        ]
+    )
+    async with serve(receiver, tmp_path) as (origin, tls), asyncio.timeout(15):
+        hooks = WebhookDelivery(allow_private_addresses=True, ssl_context=tls)
+        auth = StaticTokenVerifier(tokens={"t": {"client_id": "test", "sub": "owner"}})
+        server = create_server(tmp_path / "cron.db", auth=auth, webhooks=hooks)
+        async with (
+            serve(server.http_app()) as (url, _),
+            Client(
+                url + "/mcp", auth="t", extensions=[EventsClientExtension()]
+            ) as host,
+        ):
+            args = "tasks", {"agent": "worker", "boards": ["reviews"]}
+            with pytest.raises(MCPError, match="could not be verified"):
+                await subscribe_webhook(
+                    host, *args, url=origin + "/elsewhere", secret=secret
+                )
+            await subscribe_webhook(host, *args, url=origin + "/receive", secret=secret)
+            await host.call_tool(
+                "create_task", {"board": "reviews", "title": "Look", "from": "lead"}
+            )
+            assert (await received.get())["data"]["type"] == "task.available"

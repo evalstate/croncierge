@@ -12,8 +12,11 @@ from fastmcp_events import (
     EventOccurrence,
     EventsClientExtension,
     list_events,
+    new_webhook_secret,
     subscribe_events,
+    subscribe_webhook,
 )
+from mcp.shared.exceptions import MCPError
 from support import EVENT_NAMES, serve
 
 from croncierge.cli import main
@@ -33,6 +36,8 @@ def isolated_cli(monkeypatch):
         (["--webhook-origin", "https://example.org"], "test", "CRONCIERGE_WEBHOOK_KEY"),
         (["--stdio"], "test", "Use HTTP"),
         (["--stdio", "--webhook-origin", "https://example.org"], None, "Use HTTP"),
+        (["--webhooks"], None, "CRONCIERGE_TOKEN"),
+        (["--webhooks"], "test", "CRONCIERGE_WEBHOOK_KEY"),
     ],
 )
 def test_refuses_unsafe_transport_before_opening_storage(
@@ -49,8 +54,16 @@ def test_refuses_unsafe_transport_before_opening_storage(
     assert not path.exists()
 
 
+@pytest.mark.parametrize(
+    ("flags", "refusal"),
+    [
+        (["--webhook-origin", "https://example.org"], "not authorized"),
+        # FastMCP looks up the address, then refuses to connect to a private one.
+        (["--webhooks"], "could not be verified"),
+    ],
+)
 async def test_cli_loads_webhook_settings_and_defaults_to_loopback(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, flags, refusal
 ):
     path = tmp_path / "agenda.db"
     monkeypatch.setenv("CRONCIERGE_TOKEN", "operator")
@@ -58,7 +71,7 @@ async def test_cli_loads_webhook_settings_and_defaults_to_loopback(
     monkeypatch.setattr(
         sys,
         "argv",
-        ["croncierge", "--db", str(path), "--webhook-origin", "https://example.org"],
+        ["croncierge", "--db", str(path), *flags],
     )
     launched = []
 
@@ -84,6 +97,14 @@ async def test_cli_loads_webhook_settings_and_defaults_to_loopback(
         events = {event.name: event for event in await list_events(host)}
         assert list(events) == EVENT_NAMES
         assert set(events["messages"].delivery) == {"webhook", "push", "poll"}
+        with pytest.raises(MCPError, match=refusal):
+            await subscribe_webhook(
+                host,
+                "clocks",
+                {"clocks": ["test"]},
+                url="https://127.0.0.1/receive",
+                secret=new_webhook_secret(),
+            )
 
 
 @pytest.fixture

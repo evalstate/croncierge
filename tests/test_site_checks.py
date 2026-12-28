@@ -992,7 +992,9 @@ def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
         timeout=600,
         max_tokens=100_000,
     )
-    monitors = WebMonitors(sites=[ORIGIN], min_every="5m", ai=ai, max_turns=50)
+    monitors = WebMonitors(
+        sites=[ORIGIN], min_every="5m", ai=ai, max_turns=50, max_page_text=90_000
+    )
     server = Croncierge(tmp_path / "broker.db", plugins=[monitors])
     embedded = server._broker.embedded
     assert embedded is not None
@@ -1009,6 +1011,7 @@ def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
     monitor = build("decision", url=URL, question="Is it?")
     assert monitor.config.model == "openai:gpt-6-luna"
     assert monitor.ai.fallbacks == {"decide": "typesafe:jev-latest"}
+    assert (monitor.limits.page_text, monitor.limits.new_links) == (90_000, 5)
     browse = {"task": "Look", "model": "openai:gpt-4o"}
     agent = build("agent", **browse)
     assert (agent.ai.timeout, agent.ai.max_tokens) == (600, 100_000)
@@ -1040,3 +1043,33 @@ async def test_decision_reads_a_long_page_to_the_end(upstream, decider):
         await monitor.read(None)
     with pytest.raises(MonitorError, match="larger than 2,048 KiB"):
         await monitor.read(None)
+
+
+async def test_the_operator_sets_how_much_a_decision_monitor_reads(upstream, decider):
+    ai, asked = decider
+    kind = decision_monitor_type(
+        ai, max_page_text=50_000, max_page_bytes=60_000, max_links=3, max_new_links=2
+    )
+
+    def build(**config):
+        return kind.build(kind.config_model(question="FastMCP?", **config))
+
+    upstream.extend(["x" * 45_000, "x" * 50_001, "x" * 60_001])
+    page = build(url=URL)
+    await page.read(None)
+    assert len(asked.pop()) == 45_000
+    with pytest.raises(MonitorError, match="The limit is 50,000"):
+        await page.read(None)
+    with pytest.raises(MonitorError, match="larger than"):
+        await page.read(None)
+
+    links = build(url=BLOG, links="/blog/")
+    upstream.append(listing("one"))
+    first = await links.read(None)
+    upstream.extend([listing("one", "fastmcp-a", "fastmcp-b"), "text", "text"])
+    assert len((await links.read(first.cursor)).events) == 2
+    upstream.append(listing("one", "two", "three", "four"))
+    with pytest.raises(MonitorError, match="more than 3 links"):
+        await links.read(first.cursor)
+    with pytest.raises(ValueError, match="at least 1"):
+        decision_monitor_type(ai, max_links=0)
