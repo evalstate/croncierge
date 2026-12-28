@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal, TypeVar
 import fastmcp
 from fastmcp import FastMCP
 from fastmcp.server.auth import AuthProvider
+from fastmcp_events import WebhookDelivery
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
 from . import _splash
@@ -48,7 +49,6 @@ from .runtime import commit
 from .sqlite import SQLiteStore, SQLStore
 from .storage import History, Store, StoredEvent
 from .web_monitors import WebMonitors
-from .webhooks import AllowedWebhooks
 
 # Older embedders install only the schedule tools on a separate server.
 __all__ = [
@@ -273,7 +273,7 @@ class Croncierge(FastMCP):
         *,
         store: Store | None = None,
         auth: AuthProvider | None = None,
-        webhooks: AllowedWebhooks | None = None,
+        webhooks: WebhookDelivery | None = None,
         plugins: Sequence[Plugin] | None = None,
         scheduler: Literal["local", "embedded", "dagster"]
         | DagsterDeployment = "embedded",
@@ -473,7 +473,7 @@ class Croncierge(FastMCP):
             # Someone may already watch this source under another name. This says so.
             await asyncio.to_thread(store.get, name)
         found = self._broker.plugins.get(plugin)
-        if found and found.retention is None and plugin not in NOUNS:
+        if found and not found._keeps_records and plugin not in NOUNS:
             raise ValueError(f"Nothing in {plugin} is saved, so there is no history.")
         noun = NOUNS.get(plugin)
         where = f"No {noun} is" if noun else f"Nothing in {plugin} is"
@@ -791,8 +791,9 @@ class Croncierge(FastMCP):
         after: str | None = None,
     ) -> History:
         """Catch up on what has already been sent under a name, oldest first. Works
-        without a subscription. Messages and tasks are saved. For a clock or a monitor,
+        without a subscription. Messages are saved. For a board, a clock or a monitor,
         this returns recent events only, and none from before the server last started.
+        list_tasks shows the tasks themselves.
         Pass next_cursor as after for another page. Reading does not delete events or
         change a live subscription."""
         return await (await self._find(plugin, name)).list_events(limit, after)

@@ -887,7 +887,7 @@ class SQLStore(ABC):
         ]
 
     def waiting(self) -> bool:
-        """Whether clocks or monitors have events that FastMCP hasn't been given."""
+        """Whether there are events that FastMCP hasn't been given."""
         with self._transaction() as db:
             return db.execute("SELECT 1 FROM outgoing LIMIT 1").fetchone() is not None
 

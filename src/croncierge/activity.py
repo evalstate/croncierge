@@ -29,8 +29,6 @@ SUBJECTS = ("message", "title", "note", "summary", "text", "name", "url")
 WATCHED = "web-monitors"
 # Catalog sources that have another name than the type for them.
 KINDS = {"status": "incidents", "earthquakes": "earthquake"}
-# Croncierge saves some events, and FastMCP holds the rest while it delivers them.
-SOURCES = ("saved", "clocks", "web-monitors")
 DETAILS = ("blocker", "result", "reason")
 
 
@@ -119,10 +117,12 @@ class Activity(Plugin):
                 for each in feeds
                 if name in (None, each.name) and plugin in (None, groups[each.id])
             ]
-        positions = before.split("|") if before else [""] * len(SOURCES)
-        if len(positions) != len(SOURCES):
+        # Croncierge saves some events. FastMCP holds the rest while it delivers them.
+        sources = ["saved", *sorted(broker.log.unsaved)]
+        positions = before.split("|") if before else [""] * len(sources)
+        if len(positions) != len(sources):
             raise ValueError("Pass older from a previous call as before.")
-        marks = dict(zip(SOURCES, positions, strict=True))
+        marks = dict(zip(sources, positions, strict=True))
         saved = await asyncio.to_thread(
             self._store.recent,
             now=datetime.now(UTC),
@@ -138,8 +138,8 @@ class Activity(Plugin):
             ]
         ]
         await broker.deliver()
-        for group in SOURCES[1:]:
-            if group not in broker.plugins or plugin not in (None, group):
+        for group in sources[1:]:
+            if plugin not in (None, group):
                 continue
             held = await broker.log.held(group)
             if mark := marks[group]:

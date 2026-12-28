@@ -13,7 +13,13 @@ from pydantic import Field
 from ._ai import installed
 from ._producers import declarations
 from .agent_monitors import agent_monitor_type
-from .decision_monitors import decision_monitor_type
+from .decision_monitors import (
+    MAX_LINKS,
+    MAX_NEW_LINKS,
+    MAX_PAGE_BYTES,
+    MAX_PAGE_TEXT,
+    decision_monitor_type,
+)
 from .definitions import PUBLIC_TYPES, MonitorType, Producer
 from .events import Event, Names
 from .plugins import Plugin
@@ -22,6 +28,7 @@ from .weather import rain
 
 # Scheduled checks run in another process, which reads the operator's settings here.
 LIMITS = "CRONCIERGE_WEB_MONITORS"
+_OF_AGENTS = ("min_every", "max_turns", "agent_retries")
 
 
 class WebMonitors(Plugin):
@@ -48,6 +55,10 @@ class WebMonitors(Plugin):
         ai: Any = None,
         max_turns: int | None = None,
         agent_retries: int | None = None,
+        max_page_text: int = MAX_PAGE_TEXT,
+        max_page_bytes: int = MAX_PAGE_BYTES,
+        max_links: int = MAX_LINKS,
+        max_new_links: int = MAX_NEW_LINKS,
     ) -> None:
         """
         Args:
@@ -69,6 +80,12 @@ class WebMonitors(Plugin):
                 settings. Put them in a module that its workers import.
             max_turns: Dagster AI's max_turns for every agent monitor.
             agent_retries: Dagster AI's agent_retries for every agent monitor.
+            max_page_text: The most characters of text that a decision monitor reads from
+                a page. A longer page fails the check.
+            max_page_bytes: The largest page that a decision monitor downloads.
+            max_links: The most links that a decision monitor follows on one page.
+            max_new_links: How many new links a decision monitor asks its model about in
+                one check. The rest wait for the next one.
         """
         super().__init__("web-monitors", retention=None, follow="monitors")
         self.filter(_of_kinds)
@@ -77,6 +94,10 @@ class WebMonitors(Plugin):
             "min_every": min_every,
             "max_turns": max_turns,
             "agent_retries": agent_retries,
+            "max_page_text": max_page_text,
+            "max_page_bytes": max_page_bytes,
+            "max_links": max_links,
+            "max_new_links": max_new_links,
         }
         # Dagster AI's own client is only settings. A subclass can hold live objects.
         plain = ai is not None and type(ai) is import_module("dagster_ai").AI
@@ -118,8 +139,10 @@ def _of_kinds(
 def _ready_made(limits: dict[str, Any], ai: Any = None) -> tuple[MonitorType[Any], ...]:
     # Check the limits even where Dagster AI isn't available, as on Python 3.14.
     models = (
-        decision_monitor_type(ai, sites=limits["sites"]),
-        agent_monitor_type(ai, **{k: v for k, v in limits.items() if k != "sites"}),
+        decision_monitor_type(
+            ai, **{k: v for k, v in limits.items() if k not in _OF_AGENTS}
+        ),
+        agent_monitor_type(ai, **{k: v for k, v in limits.items() if k in _OF_AGENTS}),
     )
     checks = site_check_types(limits["sites"])
     return (*checks, *models) if ai is not None or installed() else checks

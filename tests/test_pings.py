@@ -106,18 +106,32 @@ async def test_a_ping_is_not_saved(store):  # noqa: F811
             await client.call_tool("list_events", {"plugin": "pings", "name": "fixer"})
 
 
-async def test_an_plugin_saves_all_of_its_events_or_none(tmp_path):
+async def test_a_plugin_saves_a_change_and_only_passes_its_event_on(store):  # noqa: F811
     class Note(BaseModel):
         text: str
 
     kept, live = Plugin("kept"), Plugin("live", retention=None)
     for plugin in (kept, live):
         plugin.event(f"{plugin.name}.note")(Note)
-    Croncierge(tmp_path / "a.db", plugins=[kept, live], scheduler="local")
+    opened = store()
+    server = Croncierge(store=opened, plugins=[kept, live], scheduler="local")
     with pytest.raises(ValueError, match=r"Use tx\.emit"):
         await kept.send("a", Note(text="hi"))
-    with pytest.raises(ValueError, match="Use send"), live.transaction() as tx:
-        tx.emit("a", Note(text="hi"))
+    async with connect(server) as client:
+        with pytest.raises(RuntimeError), live.transaction() as tx:
+            tx.put("1", Note(text="lost"))
+            tx.emit("a", Note(text="lost"))
+            raise RuntimeError
+        with live.transaction() as tx:
+            tx.put("1", Note(text="hi"))
+            sent = tx.emit("a", Note(text="hi"))
+        where = {"plugin": "live", "name": "a"}
+        found = (await client.call_tool("list_events", where)).data
+        assert [event.event_id for event in found.events] == [sent.event_id]
+        assert opened.recent(now=datetime.now(UTC), limit=10) == []
+        with live.transaction(write=False) as tx:
+            assert tx.names() == ["a"]
+            assert tx.get(Note, "1") == Note(text="hi")
 
 
 async def test_a_webhook_counts_as_listening(tmp_path):

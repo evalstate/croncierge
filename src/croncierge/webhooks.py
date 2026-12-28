@@ -1,4 +1,4 @@
-"""Pin outgoing webhook traffic to operator-approved HTTPS origins."""
+"""Limit webhooks to HTTPS origins that the operator approved."""
 
 from __future__ import annotations
 
@@ -12,6 +12,9 @@ from fastmcp_events import WebhookDelivery
 from fastmcp_events.webhook_delivery import _Failure
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
+
+# A host can stay away for this long before its subscription ends.
+LEASE = timedelta(days=1)
 
 
 def _origin(url: str, *, config: bool = False) -> tuple[str, int]:
@@ -44,9 +47,11 @@ def encrypted_store(directory: Path, key: str):
 
 
 class AllowedWebhooks(WebhookDelivery):
-    """FastMCP handles the challenge, signing, leases and retries.
+    """FastMCP's webhooks, sent only to approved origins. Use WebhookDelivery itself to
+    let signed-in clients register any public address.
 
-    The two protected hooks are isolated here for the pinned Events release.
+    FastMCP handles the challenge, signing, leases and retries, blocks private addresses
+    and follows no redirects. The two protected hooks are isolated here for the pinned Events release.
     Check the origin again before connecting, including for previously stored leases.
     """
 
@@ -54,7 +59,7 @@ class AllowedWebhooks(WebhookDelivery):
         self,
         origins: Iterable[str],
         *,
-        max_ttl: timedelta = timedelta(days=1),
+        max_ttl: timedelta = LEASE,
         **kwargs: Any,
     ):
         self.origins = frozenset(_origin(url, config=True) for url in origins)

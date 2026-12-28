@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -28,8 +29,13 @@ def _belongs(data: dict[str, Any]) -> str:
 class BrokerLog(EventLog):
     """One shared log for every plugin's events. A write wakes all connected streams."""
 
-    def __init__(self, store: Store):
+    def __init__(
+        self, store: Store, deliver: Callable[[], Awaitable[None]] | None = None
+    ):
         self.store = store
+        # Brings in what is saved but not yet handed over, so that a client that polls
+        # right after a change finds its events.
+        self._deliver = deliver
         self._changed = asyncio.Event()
         # Plugins that save no events. FastMCP decides how long to hold theirs.
         self.unsaved: set[str] = set()
@@ -47,6 +53,8 @@ class BrokerLog(EventLog):
 
     async def read(self, name: str, cursor: str, *, count: int) -> LogRead:
         if name in self.unsaved:
+            if self._deliver:
+                await self._deliver()
             return await self._memory.read(name, cursor, count=count)
         page = await asyncio.to_thread(
             self.store.read, cursor, count=count, now=datetime.now(UTC)
@@ -96,9 +104,16 @@ class BrokerLog(EventLog):
         return found
 
     async def history(
-        self, name: str, identity: str, *, limit: int, after: str | None
+        self,
+        name: str,
+        identity: str,
+        *,
+        named: str | None = None,
+        limit: int,
+        after: str | None,
     ) -> History:
-        """The events that FastMCP holds from one clock or monitor, by its ID."""
+        """The events that FastMCP holds from one clock or monitor, by its ID, or that a
+        plugin emitted under a name."""
         if not 1 <= limit <= 100:
             raise ValueError("Use a page size between 1 and 100.")
         source, _, cursor = (after or f"{identity}:").rpartition(":")
@@ -107,7 +122,11 @@ class BrokerLog(EventLog):
         found = [
             (position, event)
             for position, event in await self.held(name, cursor)
-            if event.event_id.startswith(f"{identity}:")
+            if (
+                event.event_id.startswith(f"{identity}:")
+                if named is None
+                else event.data.name == named
+            )
         ]
         return History(
             events=[event for _, event in found[:limit]],

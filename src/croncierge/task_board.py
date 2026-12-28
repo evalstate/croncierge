@@ -165,7 +165,7 @@ INSTRUCTIONS = (
     'A worker subscribes to tasks once, e.g. {"agent":"fixer","boards":'
     '["reviews"]}, to hear about new tasks on the reviews board, tasks assigned to '
     "it, and warnings before its leases end. list_tasks shows a "
-    "board, whether or not you subscribe. If you can't go on, call update_task "
+    "board, whether or not you subscribe, so call it to catch up after you were away. If you can't go on, call update_task "
     "with blocked=true and say what you need."
 )
 
@@ -196,7 +196,9 @@ class Tasks(Plugin):
             lease_minutes: How long an agent holds a task if it doesn't say. Pass None to
                 let agents hold tasks without a lease.
         """
-        super().__init__("tasks", instructions=INSTRUCTIONS, follow="boards")
+        super().__init__(
+            "tasks", instructions=INSTRUCTIONS, retention=None, follow="boards"
+        )
         _build(self, lease_minutes)
 
 
