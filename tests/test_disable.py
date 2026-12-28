@@ -10,10 +10,11 @@ from support import EVENT_NAMES, build_server, skip_ahead
 from test_plugins import call, sent, store, until  # noqa: F401
 from test_postgres import dsn  # noqa: F401
 
-from croncierge import Clock, Clocks, Croncierge, Messages, Tasks
+from croncierge import Clocks, CodeMonitors, Croncierge, Messages, Tasks
 from croncierge._ai import installed
-from croncierge._builtin import PLUGINS
+from croncierge._builtin import default_plugins
 from croncierge.broker import datetime as real_datetime
+from croncierge.cli import main
 
 OWNED = {
     "activity": ({"show_activity"}, set()),
@@ -44,21 +45,20 @@ OWNED = {
         {"create_task", "claim_task", "list_tasks", "delete_board"},
         {"tasks"},
     ),
-    "web-monitors": (
-        {"create_pypi_monitor", "create_json_monitor", "list_monitors"}
-        | {"get_monitor", "update_monitor", "delete_monitor"}
-        | (
-            {"create_decision_monitor", "create_agent_monitor"}
-            if installed()
-            else set()
-        ),
-        {"web-monitors"},
+    "code-monitors": (
+        {"create_pypi_monitor", "create_json_monitor", "list_code_monitors"}
+        | {"get_code_monitor", "update_code_monitor", "delete_code_monitor"},
+        {"code-monitors"},
     ),
 }
+if installed():
+    for kind in ("agent", "decision"):
+        names = {f"{verb}_{kind}_monitor" for verb in ("create", "get", "delete")}
+        OWNED[f"{kind}-monitors"] = (names, {f"{kind}-monitors"})
 
 
 def without(*names):
-    return [build() for name, build in PLUGINS.items() if name not in names]
+    return [build() for name, build in default_plugins().items() if name not in names]
 
 
 def connect(server):
@@ -71,9 +71,9 @@ async def surface(server):
         return tools, {event.name for event in await list_events(client)}
 
 
-@pytest.mark.parametrize("name", PLUGINS)
+@pytest.mark.parametrize("name", OWNED)
 async def test_one_plugin_leaves_with_its_tools_and_events(tmp_path, name):
-    tools, events = await surface(Croncierge(tmp_path / "all.db"))
+    tools, events = await surface(build_server(tmp_path / "all.db"))
     remaining, advertised = await surface(
         build_server(tmp_path / "some.db", off=[name])
     )
@@ -95,7 +95,6 @@ async def test_only_an_alarm_clock(tmp_path):
         "update_clock",
         "delete_clock",
         "list_events",
-        "delete_event",
     }
     for missing in (
         "create_agent_monitor",
@@ -113,7 +112,7 @@ async def test_clocks_wait_while_turned_off(store, monkeypatch):  # noqa: F811
             build_server(
                 store=store(),
                 scheduler="local",
-                **{"off": ["web-monitors"], **options},
+                **{"monitors": False, **options},
             )
         )
 
@@ -121,12 +120,12 @@ async def test_clocks_wait_while_turned_off(store, monkeypatch):  # noqa: F811
         await call(client, "create_clock", name="soon", when="in 60s", note="Look")
         await call(client, "create_clock", name="other", when="in 60m")
     skip(monkeypatch, timedelta(minutes=2))
-    async with server(off=["clocks", "web-monitors"]) as client:
+    async with server(off=["clocks"]) as client:
         ticks = count_ticks(client, monkeypatch)
         await asyncio.sleep(0.5)
         # An overdue clock must not keep the server busy.
         assert len(ticks) < 5
-        details = await client.transport.server.get_clock("soon")
+        details = await (await client.transport.server._find("clocks", "soon")).get()
         assert (details.status, details.next_at) == ("unavailable", None)
         assert details.upcoming == []
         assert (await details.list_events()).events == []
@@ -168,7 +167,7 @@ def count_ticks(client, monkeypatch):
 
 
 async def test_a_clock_subscription_lists_clocks_by_name(tmp_path):
-    server = build_server(tmp_path / "b.db", off=["web-monitors"], scheduler="local")
+    server = build_server(tmp_path / "b.db", monitors=False, scheduler="local")
     async with connect(server) as client:
         filters = {"one": {"clocks": ["a"]}, "every": {"all": True}}
         cursors = {
@@ -190,15 +189,51 @@ async def test_a_clock_subscription_lists_clocks_by_name(tmp_path):
         assert await notes("one") == [("a", "aa")]
 
 
-def test_a_clock_cannot_be_declared_with_clocks_off(tmp_path):
-    with pytest.raises(ValueError, match="clocks turned off"):
-        Croncierge(
-            tmp_path / "b.db",
-            plugins=[Messages(), Tasks()],
-        ).add_clock(Clock("daily", when="every 1h"))
+def test_a_server_says_which_plugin_it_lacks(tmp_path):
+    server = Croncierge(tmp_path / "b.db", plugins=[Messages(), Tasks()])
+    assert isinstance(server.get_plugin(Tasks), Tasks)
+    with pytest.raises(ValueError, match="no Clocks plugin"):
+        server.get_plugin(Clocks)
 
 
 def test_every_plugin_and_event_is_covered():
-    assert OWNED.keys() == PLUGINS.keys()
+    assert OWNED.keys() == {*default_plugins(), "code-monitors"}
     owned = set().union(*(events for _, events in OWNED.values()))
     assert owned == set(EVENT_NAMES)
+
+
+def test_enable_turns_on_one_type_of_code_monitor(tmp_path, monkeypatch, caplog):
+    servers = []
+    monkeypatch.setattr(Croncierge, "run", lambda self, **_: servers.append(self))
+
+    def start(*args):
+        command = ["croncierge", "--db", str(tmp_path / "b.db"), *args]
+        monkeypatch.setattr("sys.argv", command)
+        main()
+        return servers[-1]
+
+    assert "code-monitors" not in start()._broker.plugins
+    server = start("--enable", "pypi", "--enable", "weather")
+    monitors = server.get_plugin(CodeMonitors)
+    assert set(monitors._types) == {"rain"}
+    assert set(monitors._models) == {"pypi", "rain", "catalog"}
+
+
+async def test_a_saved_monitor_says_how_to_turn_it_back_on(tmp_path, caplog):
+    path = tmp_path / "b.db"
+    on = Croncierge(path, plugins=[CodeMonitors(types=["pypi"])], scheduler="local")
+    monitors = on.get_plugin(CodeMonitors)
+    await monitors.create_monitor("fastmcp", "pypi", {"package": "fastmcp"})
+    async with connect(Croncierge(path, scheduler="local")):
+        pass
+    assert "Not running these saved monitors: fastmcp" in caplog.text
+    assert "--enable pypi" in caplog.text
+    other = Croncierge(path, plugins=[CodeMonitors(types=["npm"])], scheduler="local")
+    details = await other.get_plugin(CodeMonitors).get_monitor("fastmcp")
+    assert details.status == "unavailable"
+    assert "--enable pypi" in (details.error or "")
+
+
+def test_an_unknown_code_monitor_lists_the_choices():
+    with pytest.raises(ValueError, match="No code monitor is named 'rss'.*articles"):
+        CodeMonitors(types=["rss"])

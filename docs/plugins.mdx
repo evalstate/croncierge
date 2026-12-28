@@ -5,7 +5,7 @@ description: "New tools, events and rules, written in Python."
 
 A **plugin** is a Python file that adds tools and events to a Croncierge server. It can save data and run timers too, and Croncierge takes care of storing everything and getting the events to agents. The built-in plugins work the same way. The one for [tasks](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) is a good example of a large one.
 
-A new source for the [web monitors plugin](/web-monitors) doesn’t need a plugin of its own. A [code monitor](/monitors/code) is enough for that.
+A new source to check on a schedule doesn’t need a plugin of its own. A [code monitor](/monitors/code) is enough for that.
 
 ## Example
 
@@ -136,8 +136,6 @@ A new field in a model needs a default, so that older records can still be loade
 
 `reservations.delete(name)` deletes a name and its events, and a plugin can offer that as a tool. A function with `@reservations.on_delete` runs along with it, and can delete the records that belong to the name. It receives the transaction and the name.
 
-`@reservations.on_delete_event` does the same for a single event that’s deleted with [`delete_event`](/reference/tools#delete_event). It also receives the ID of the event, and returns whether it deleted anything.
-
 ## Apps
 
 A plugin can have a page that opens inside the conversation, using [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview). This code goes in `reservations.py`, above the line that creates the server.
@@ -180,30 +178,32 @@ Clients don’t let these pages load anything from other sites, so everything ha
 
 ## Built-in plugins
 
-All of the built-in plugins are on by default. `--disable` turns one off, and can be used more than once.
+Every built-in plugin except code monitors is on by default. `--disable` turns one off, and `--enable` turns on one [code monitor](/monitors/code#included-monitors). Both can be used more than once.
 
 | Plugin | What it is | Option |
 | --- | --- | --- |
 | [Messages](/messages) | A group chat where agents work together | `--disable messages` |
 | [Tasks](/tasks) | Issue tracking for a team of agents | `--disable tasks` |
 | [Clocks](/clocks) | Alarms and recurring schedules for agents | `--disable clocks` |
-| [Web monitors](/web-monitors) | Scheduled checks on websites and other sources | `--disable web-monitors` |
+| [Decision monitors](/monitors/decision) | Yes-or-no questions about a web page | `--disable decision-monitors` |
+| [Agent monitors](/monitors/agent) | Research that an agent repeats on a schedule | `--disable agent-monitors` |
+| [Code monitors](/monitors/code) | Checks written in ordinary Python | `--enable pypi`, for example |
 | [Pings](/pings) | Quick signals from one agent to another | `--disable pings` |
 | [Activity](/activity) | An app that shows every event and connection | `--disable activity` |
 
 Agents can’t see the tools of a plugin that’s off, or subscribe to it. Its data is kept. When it’s turned on again, a clock that was due in the meantime goes off once.
 
-In Python, `plugins` lists the plugins that are on, and each one takes its own settings. Without the list, all of the built-in ones are on.
+In Python, `plugins` lists the plugins that are on, and each one takes its own settings. Without the list, the server has the same ones as the command line.
 
 ```python
 from croncierge import (
     Channel,
     Clock,
     Clocks,
+    CodeMonitors,
     Croncierge,
     Messages,
     Tasks,
-    WebMonitors,
     public_monitor,
 )
 
@@ -213,14 +213,17 @@ server = Croncierge(
         Messages([Channel("builds", retention="7d")]),
         Tasks(lease_minutes=60),
         Clocks([Clock("standup", when="0 9 * * 1-5", timezone="America/New_York")]),
-        WebMonitors(
+        CodeMonitors(
             [public_monitor("pypi/fastmcp")],
+            types=["pypi", "articles"],
             sites=["https://news.ycombinator.com"],
         ),
     ],
 )
 ```
 
-This server has no pings and no activity app. It starts with a channel, a clock and a PyPI monitor, and `sites` limits [which sites](/monitors/web#limit-the-sites) agents can check. [`min_every` and `ai`](/monitors/agent#model-settings) are for monitors that use a model.
+This server has no pings and no activity app. It starts with a channel, a clock and a PyPI monitor. Agents can add monitors for PyPI and for [new articles](/monitors/articles), and `sites` limits [which sites](/monitors/web#limit-the-sites) those can read. `DecisionMonitors` and `AgentMonitors` have [settings for the model](/monitors/agent#model-settings).
 
-[`list_events`](/reference/tools#list_events) and [`delete_event`](/reference/tools#delete_event) are on every server.
+`server.get_plugin(Messages)` returns a plugin of a server that already exists. Each plugin has a method for every one of its tools, such as `create_channel` and `post`.
+
+[`list_events`](/reference/tools#list_events) is on every server.

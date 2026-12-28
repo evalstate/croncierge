@@ -13,18 +13,22 @@ import uvicorn
 from fastmcp_events import subscribe_events
 from pydantic import BaseModel
 
-from croncierge import Channel, Clock, Clocks, Croncierge, Messages, WebMonitors
-from croncierge._builtin import PLUGINS
+from croncierge import (
+    Channel,
+    Clock,
+    Clocks,
+    CodeMonitors,
+    Croncierge,
+    DecisionMonitors,
+    Messages,
+)
+from croncierge._ai import installed
+from croncierge._builtin import default_plugins
 from croncierge._producers import check, worker_source
+from croncierge.definitions import CODE_MONITORS, MONITORS
 
-# What a server advertises with every built-in plugin on.
-EVENT_NAMES = [
-    "clocks",
-    "messages",
-    "pings",
-    "tasks",
-    "web-monitors",
-]
+# What a server advertises with every plugin on.
+EVENT_NAMES = sorted({*default_plugins(), "code-monitors"} - {"activity"})
 
 
 def due_polls(store, now=None):
@@ -63,28 +67,44 @@ def build_server(
     module=None,
     sites=None,
     off=(),
+    monitors=True,
     also=(),
     **options,
 ):
     """A server that starts with these channels, clocks and monitors. It has every
-    built-in plugin except those in off, and any others in also."""
+    built-in plugin and type of code monitor except those in off, and any others in
+    also, which can replace one. Without monitors, it has none of the plugins for them."""
+    own = {each.name for each in types}
     made = {
         "messages": lambda: Messages([i for i in items if isinstance(i, Channel)]),
         "clocks": lambda: Clocks([i for i in items if isinstance(i, Clock)]),
-        "web-monitors": lambda: WebMonitors(
+        "code-monitors": lambda: CodeMonitors(
             [i for i in items if not isinstance(i, (Channel, Clock))],
-            types=types,
+            types=[*(n for n in CODE_MONITORS if n not in own), *types],
             module=module,
             sites=sites,
         ),
     }
-    plugins = [made.get(n, build)() for n, build in PLUGINS.items() if n not in off]
+    # As in the default list, these need Dagster AI.
+    if installed():
+        made["decision-monitors"] = lambda: DecisionMonitors(sites=sites)
+    if not monitors:
+        off = {*off, *MONITORS}
+    off = {*off, *(each.name for each in also)}
+    builds = sorted((default_plugins() | made).items())
+    plugins = [build() for name, build in builds if name not in off]
     return Croncierge(database, plugins=[*plugins, *also], **options)
 
 
 def sent(store):
     """Take what clocks and monitors sent, in place of a running server."""
     return [item.event for item in store.take()]
+
+
+def forget(store, event):
+    """Remove one saved message, as deleting it does."""
+    with store._transaction() as db:
+        db.execute("DELETE FROM entries WHERE event_id=?", (event.event_id,))
 
 
 def skip_ahead(monkeypatch, delay):

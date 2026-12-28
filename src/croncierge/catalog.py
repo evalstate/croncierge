@@ -196,7 +196,7 @@ def public_sources() -> tuple[SourceInfo, ...]:
             id=source.id,
             description=source.description,
             every_seconds=source.default_seconds,
-            event="web-monitors",
+            event="code-monitors",
             arguments={"monitors": [source.id]},
             kinds=source.kinds,
         )

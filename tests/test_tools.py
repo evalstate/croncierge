@@ -9,14 +9,13 @@ from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, list_events
 from support import EVENT_NAMES, build_server
 
-from croncierge import Croncierge
 from croncierge._ai import installed
 
 
 @pytest.fixture
 async def client(tmp_path):
     async with Client(
-        Croncierge(tmp_path / "broker.db"), extensions=[EventsClientExtension()]
+        build_server(tmp_path / "broker.db"), extensions=[EventsClientExtension()]
     ) as client:
         yield client
 
@@ -38,18 +37,21 @@ async def listing(client, **filters):
 async def test_standalone_tool_surface(client):
     tools = {tool.name: tool for tool in await client.list_tools()}
     # Dagster AI needs Python below 3.14.
-    monitors = (
-        {"create_agent_monitor", "create_decision_monitor"} if installed() else set()
-    )
+    monitors = {
+        f"{verb}_{kind}_monitor{'s' if verb == 'list' else ''}"
+        for verb in ("create", "list", "get", "update", "delete")
+        for kind in ("agent", "decision")
+        if installed()
+    }
     assert set(tools) == monitors | {
         "list_clocks",
         "get_clock",
         "update_clock",
         "delete_clock",
-        "list_monitors",
-        "get_monitor",
-        "update_monitor",
-        "delete_monitor",
+        "list_code_monitors",
+        "get_code_monitor",
+        "update_code_monitor",
+        "delete_code_monitor",
         "update_channel",
         "delete_channel",
         "delete_board",
@@ -83,13 +85,13 @@ async def test_standalone_tool_surface(client):
         "send_ping",
         "show_activity",
         "list_events",
-        "delete_event",
+        "delete_message",
     }
     for name in (
         "list_clocks",
         "get_clock",
-        "list_monitors",
-        "get_monitor",
+        "list_code_monitors",
+        "get_code_monitor",
         "list_events",
     ):
         assert tools[name].annotations.read_only_hint
@@ -97,8 +99,8 @@ async def test_standalone_tool_surface(client):
         "delete_channel",
         "delete_board",
         "delete_clock",
-        "delete_monitor",
-        "delete_event",
+        "delete_code_monitor",
+        "delete_message",
     ):
         assert tools[name].annotations.destructive_hint
         assert tools[name].annotations.idempotent_hint
@@ -124,7 +126,7 @@ async def test_standalone_tool_surface(client):
         },
         "update_channel": {"name", "paused", "retention"},
         "update_clock": {"name", "config", "paused", "snooze_until"},
-        "update_monitor": {
+        "update_code_monitor": {
             "name",
             "config",
             "paused",
@@ -132,13 +134,13 @@ async def test_standalone_tool_surface(client):
             "stop_at",
         },
         "get_clock": {"name"},
-        "get_monitor": {"name"},
+        "get_code_monitor": {"name"},
         "delete_channel": {"name"},
         "delete_board": {"board"},
         "delete_clock": {"name"},
-        "delete_monitor": {"name"},
+        "delete_code_monitor": {"name"},
         "list_clocks": {"status", "limit", "offset"},
-        "list_monitors": {"status", "limit", "offset"},
+        "list_code_monitors": {"status", "limit", "offset"},
         "post": {"channel", "message", "context", "from", "to"},
         "reply": {"message_id", "message", "context", "from", "to"},
         "read_board": {
@@ -167,7 +169,7 @@ async def test_standalone_tool_surface(client):
         "label_message": {"message_id", "add", "remove", "from"},
         "mark_read": {"message_ids", "from"},
         "list_events": {"plugin", "name", "limit", "after"},
-        "delete_event": {"plugin", "name", "event_id"},
+        "delete_message": {"message_id", "from"},
     }.items():
         assert set(tools[name].input_schema["properties"]) == fields
 
@@ -391,8 +393,7 @@ async def test_core_tools_explain_the_settings_an_agent_must_fill_in(client):
 
 @pytest.mark.parametrize("catalog", [True, False])
 async def test_instructions_name_only_tools_the_server_offers(tmp_path, catalog):
-    off = [] if catalog else ["web-monitors"]
-    server = build_server(tmp_path / "broker.db", off=off)
+    server = build_server(tmp_path / "broker.db", monitors=catalog)
     async with Client(server) as client:
         offered = {tool.name for tool in await client.list_tools()}
     named = set(re.findall(r"create_[a-z]+(?:_monitor)?\b", server.instructions or ""))
@@ -401,7 +402,7 @@ async def test_instructions_name_only_tools_the_server_offers(tmp_path, catalog)
 
 
 async def test_results_are_structured_without_repeating_their_schema(tmp_path):
-    async with Client(Croncierge(tmp_path / "cron.sqlite3")) as client:
+    async with Client(build_server(tmp_path / "cron.sqlite3")) as client:
         tools = await client.list_tools()
         arguments = {"name": "standup", "when": "every 1h"}
         clock = await client.call_tool("create_clock", arguments)

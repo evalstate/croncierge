@@ -8,7 +8,7 @@ import pytest
 from fastmcp import Client
 from support import build_server, run_due
 
-from croncierge import Croncierge, SQLiteStore, weather
+from croncierge import CodeMonitors, SQLiteStore, weather
 
 SEATTLE = {"latitude": 47.6062, "longitude": -122.3321}
 ZONE = ZoneInfo("America/Los_Angeles")
@@ -76,7 +76,7 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
 
     path = tmp_path / "rain.db"
     store = SQLiteStore(path)
-    server = Croncierge(path, scheduler="dagster")
+    server = build_server(path, scheduler="dagster")
     forecast = hourly(
         datetime.now(UTC).replace(minute=0, second=0, microsecond=0), 72, "Cloudy"
     )
@@ -116,14 +116,16 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
             db.execute("UPDATE feed_polls SET checked=0,retry_after=0")
 
     async with Client(server), asyncio.timeout(8):
-        await server.create_monitor("umbrella", type="rain", config=SEATTLE)
+        await server.get_plugin(CodeMonitors).create_monitor(
+            "umbrella", type="rain", config=SEATTLE
+        )
         await wait_due(store, "umbrella")
         assert await run_due(store) == (1, 1)
         feed = store.get("umbrella")
         baseline = store.position(feed)
         assert (
             baseline
-            and not (await server.list_events("web-monitors", "umbrella")).events
+            and not (await server.list_events("code-monitors", "umbrella")).events
         )
         make_due()
         assert await run_due(store) == (1, 0)
@@ -133,26 +135,30 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
         make_due()
         assert await run_due(store) == (1, 1)
         while not (
-            events := (await server.list_events("web-monitors", "umbrella")).events
+            events := (await server.list_events("code-monitors", "umbrella")).events
         ):
             await asyncio.sleep(0.01)
         [event] = events
         assert event.data.type == "rain.forecast"
         assert event.data.payload["date"] == store.position(feed)
-        await server.update_monitor("umbrella", config={"every": "2h"})
+        await server.get_plugin(CodeMonitors).update_monitor(
+            "umbrella", config={"every": "2h"}
+        )
         await wait_due(store, "umbrella", datetime.now(UTC).timestamp() + 7300)
-    restarted = Croncierge(path, scheduler="dagster")
+    restarted = build_server(path, scheduler="dagster")
     async with Client(restarted):
         make_due()
         await wait_due(store, "umbrella")
         assert await run_due(store) == (1, 1)
-        assert not (await restarted.list_events("web-monitors", "umbrella")).events
+        assert not (await restarted.list_events("code-monitors", "umbrella")).events
 
 
 async def test_rain_discovery_and_operator_disable(tmp_path):
     path = tmp_path / "feeds.db"
-    server = Croncierge(path)
-    details = await server.create_monitor("park", type="rain", config=SEATTLE)
+    server = build_server(path)
+    details = await server.get_plugin(CodeMonitors).create_monitor(
+        "park", type="rain", config=SEATTLE
+    )
     assert details.config == {
         **SEATTLE,
         "threshold": 50,
@@ -168,9 +174,10 @@ async def test_rain_discovery_and_operator_disable(tmp_path):
         {"url": "https://example.com"},
     ):
         with pytest.raises(ValueError):
-            await server.update_monitor("park", config=patch)
-    disabled = build_server(path, off=["web-monitors"])
+            await server.get_plugin(CodeMonitors).update_monitor("park", config=patch)
+    disabled = build_server(path, monitors=False)
     assert "rain" not in disabled._broker.models
-    assert (await disabled.get_monitor("park")).status == "unavailable"
-    with pytest.raises(ValueError, match="reserved"):
+    [saved] = disabled._broker.store.list_feeds()
+    assert "--enable weather" in disabled._broker.load_error(saved)
+    with pytest.raises(ValueError, match="same name"):
         build_server(path, types=[weather.rain])

@@ -11,7 +11,15 @@ from mcp.shared.exceptions import MCPError
 from support import build_server
 from test_postgres import dsn  # noqa: F401
 
-from croncierge import Channel, Clocks, Croncierge, PostgresStore, SQLiteStore, Tasks
+from croncierge import (
+    Channel,
+    Clocks,
+    Croncierge,
+    Messages,
+    PostgresStore,
+    SQLiteStore,
+    Tasks,
+)
 from croncierge.definitions import Definition
 from croncierge.plugins import run_timers
 
@@ -20,9 +28,7 @@ NOW = datetime(2026, 12, 22, 16, 2, tzinfo=UTC)
 
 @pytest.fixture
 async def client(tmp_path):
-    server = build_server(
-        tmp_path / "broker.db", off=["web-monitors"], scheduler="local"
-    )
+    server = build_server(tmp_path / "broker.db", monitors=False, scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         yield client
 
@@ -237,9 +243,9 @@ async def test_replies_stay_readable_after_their_message_is_deleted(client):
     first = await call(client, "post", channel="builds", message="First", from_="a")
     thread = first["event_id"]
     await call(client, "reply", message_id=thread, message="One", from_="b")
-    await call(
-        client, "delete_event", plugin="messages", name="builds", event_id=thread
-    )
+    with pytest.raises(ToolError, match="Only a can delete"):
+        await call(client, "delete_message", message_id=thread, from_="b")
+    assert await call(client, "delete_message", message_id=thread, from_="a")
     [left] = (await call(client, "read_channel", channel="builds"))["threads"]
     assert (left["thread"], left["message"], left["reply_count"]) == (thread, None, 1)
 
@@ -373,7 +379,7 @@ def store(request, tmp_path, monkeypatch):
 
 
 def open_board(store):
-    server = build_server(store=store, off=["web-monitors"], scheduler="local")
+    server = build_server(store=store, monitors=False, scheduler="local")
     board = server._broker.board
     assert board is not None
     return board
@@ -444,12 +450,12 @@ def test_deleting_messages_and_channels_clears_the_board(store):
     second = board.publish("builds", "Second", from_="a", in_reply_to=first.event_id)
     kept = board.publish("deploys", "Kept", from_="a")
     page = board.read_thread(first.event_id, limit=1)
-    assert broker.delete_event("builds", first.event_id)
-    assert not broker.delete_event("builds", first.event_id)
+    assert board.delete_message(first.event_id, from_="a")
+    assert not board.delete_message(first.event_id, from_="a")
     # The cursor still works after its message is gone.
     rest = board.read_thread(second.event_id, after=page.next_cursor)
     assert [post.message for post in rest.messages] == ["Second"]
-    assert broker.delete_event("builds", second.event_id)
+    assert board.delete_message(second.event_id, from_="a")
     assert [t.thread for t in board.read_board().threads] == [kept.event_id]
     assert broker.delete("deploys")
     assert rows(store) == ["Poster"]
@@ -491,13 +497,8 @@ async def test_turning_messages_off_removes_its_subscription(tmp_path):
         assert not tools & {"post", "reply", "read_board"}
         assert "read_board" not in (server.instructions or "")
         assert "messages" not in {event.name for event in await list_events(client)}
-        channel = await server.get_channel("builds")
-        event = await channel.publish("Green")
-        assert (await channel.list_events()).events == [event]
-        with pytest.raises(ValueError, match="messages plugin"):
-            await channel.publish("Again", in_reply_to=event.event_id)
-        with pytest.raises(RuntimeError, match="turned off"):
-            await server.post("builds", "Hi", from_="ci")
+        with pytest.raises(ValueError, match="no Messages plugin"):
+            server.get_plugin(Messages)
 
 
 async def test_an_agent_catches_up_on_what_it_has_not_read(client):
@@ -559,9 +560,7 @@ async def test_the_sender_can_edit_a_message(client):
     assert [t["message"]["message"] for t in page["threads"]] == ["Later", "The plan"]
     assert "edited_at" not in page["threads"][0]["message"]
     assert await heard(opened) == {}
-    await call(
-        client, "delete_event", plugin="messages", name="a", event_id=sent["event_id"]
-    )
+    await call(client, "delete_message", message_id=sent["event_id"], from_="ann")
     with pytest.raises(ToolError, match="not found"):
         await call(client, "edit_message", **edit, from_="ann")
 

@@ -10,8 +10,16 @@ import dagster as dg
 import httpx2
 import pytest
 from fastmcp import Client
+from support import build_server
 
-from croncierge import Batch, Croncierge, Monitor, SQLiteStore, _components, _producers
+from croncierge import (
+    Batch,
+    CodeMonitors,
+    Monitor,
+    SQLiteStore,
+    _components,
+    _producers,
+)
 from croncierge._components import MonitorComponent, definitions, snapshot
 from croncierge._producers import worker_store
 from croncierge._registrations import Registration
@@ -234,11 +242,15 @@ async def test_in_flight_and_queued_jobs_cannot_overwrite_later_edits(
         elif change == "revoke":
             store.schedule_polls([])
         else:
-            server = Croncierge(store=store, scheduler="dagster")
+            server = build_server(store=store, scheduler="dagster")
             if change == "pause":
-                await server.update_monitor(feed.name, paused=True)
+                await server.get_plugin(CodeMonitors).update_monitor(
+                    feed.name, paused=True
+                )
             else:
-                await server.update_monitor(feed.name, config={"every": "30m"})
+                await server.get_plugin(CodeMonitors).update_monitor(
+                    feed.name, config={"every": "30m"}
+                )
                 store.schedule_polls([(store.get(feed.name), 1800)])
     finally:
         release.set()
@@ -256,7 +268,7 @@ async def test_in_flight_and_queued_jobs_cannot_overwrite_later_edits(
 
 async def test_mcp_preview_clocks_and_topics_never_activate_dagster(tmp_path):
     path = tmp_path / "server.db"
-    server = Croncierge(path)
+    server = build_server(path)
     async with Client(server) as client:
         await client.call_tool(
             "create_pypi_monitor",

@@ -209,6 +209,40 @@ PUBLIC_TYPES: dict[
 }
 
 
+# The code monitors that come with Croncierge, by the name that turns each one on, with
+# the type it's saved under.
+CODE_MONITORS = {
+    "articles": "articles",
+    "earthquake": "earthquake",
+    "github": "github",
+    "incident": "incidents",
+    "json": "json",
+    "npm": "npm",
+    "pypi": "pypi",
+    "statuspage": "statuspage",
+    "uptime": "uptime",
+    "weather": "rain",
+}
+# The plugin for each saved type. "ai" is a decision monitor from 0.1.0a1.
+_PLUGINS = {
+    "channel": "messages",
+    "clock": "clocks",
+    "decision": "decision-monitors",
+    "ai": "decision-monitors",
+    "agent": "agent-monitors",
+}
+MONITORS = ("decision-monitors", "agent-monitors", "code-monitors")
+# Catalog sources whose first part differs from the type for them.
+_FAMILIES = {"status": "incidents", "earthquakes": "earthquake"}
+# Saved types that nobody can use as a name.
+RESERVED = frozenset({*_PLUGINS, *PUBLIC_TYPES, "rain", "installed", "feed"})
+
+
+def plugin_of(kind: str) -> str:
+    """The built-in plugin for a saved type. Every other monitor is a code monitor."""
+    return _PLUGINS.get(kind, "code-monitors")
+
+
 def _names(fields: str | tuple[str, ...] | None) -> set[str]:
     return {fields} if isinstance(fields, str) else set(fields or ())
 
@@ -324,6 +358,18 @@ class Definition(BaseModel):
         if self.type in UNSTOPPABLE and (self.stop_n or self.stop_at):
             raise ValueError(f"A {self.type} does not take stop conditions.")
         return self
+
+    @property
+    def kind(self) -> str:
+        """The type of monitor, also for one that is saved with only its source."""
+        source = self.config.get("source")
+        if self.type not in ("catalog", "installed") or not isinstance(source, str):
+            return self.type
+        try:
+            family = resolve_source(source).id.partition("/")[0]
+        except ValueError:  # A source that this version no longer has.
+            return self.type
+        return _FAMILIES.get(family, family)
 
     @property
     def public_source(self) -> tuple[Source, float] | None:

@@ -18,7 +18,7 @@ from fastmcp_events.extension import Event as LogEvent
 from fastmcp_events.log import LogRead
 from pydantic import TypeAdapter
 
-from .definitions import ClockConfig, Definition
+from .definitions import ClockConfig, Definition, plugin_of
 from .events import CLOCK_FIRED, ClockFired, Event, Published
 from .messages import MESSAGE_EVENT
 from .models import Context, Schedule, Topic
@@ -248,21 +248,6 @@ def _delete(db: Transaction, name: str, expected_id: str | None) -> bool:
     return (
         db.execute(
             "DELETE FROM feeds WHERE title=? AND id=?", (name, expected_id)
-        ).rowcount
-        == 1
-    )
-
-
-def _delete_event(
-    db: Transaction, name: str, event_id: str, expected_id: str | None = None
-) -> bool:
-    feed = _lookup(db, name, expected_id)
-    if feed.type != "channel":
-        raise ValueError("Only messages in a channel can be deleted one by one.")
-    return (
-        db.execute(
-            "DELETE FROM entries WHERE feed=? AND event_id=?",
-            (_key(db, feed), event_id),
         ).rowcount
         == 1
     )
@@ -790,7 +775,7 @@ class SQLStore(ABC):
                 event = StoredEvent(
                     event_id=f"{definition.id}:{digest}", timestamp=now, data=data
                 )
-                _pass_on(db, event, "web-monitors", forwarded=forwarded)
+                _pass_on(db, event, plugin_of(definition.type), forwarded=forwarded)
                 sent += 1
                 if sent == limit:
                     done = True
@@ -882,12 +867,6 @@ class SQLStore(ABC):
             Outgoing(plugin, StoredEvent.model_validate_json(body), bool(forwarded))
             for plugin, body, forwarded in rows
         ]
-
-    def delete_event(
-        self, name: str, event_id: str, *, expected_id: str | None = None
-    ) -> bool:
-        with self._transaction(write=True) as db:
-            return _delete_event(db, name, event_id, expected_id)
 
     def head(self) -> str:
         with self._transaction() as db:

@@ -39,6 +39,11 @@ from examples.worker import Conflict, Worker, connected
 
 logger = logging.getLogger(__name__)
 EXAMPLES = Path(__file__).resolve().parent / "examples"
+# The code monitors that the viewer has a form for.
+ENABLED = [
+    f"--enable={name}"
+    for name in ("pypi", "github", "npm", "incident", "earthquake", "weather")
+]
 LOCAL = "127.0.0.1"
 
 
@@ -403,11 +408,7 @@ async def main():
                         [
                             "-m",
                             "croncierge.cli",
-                            *(
-                                ["--disable", "web-monitors"]
-                                if args.no_monitors
-                                else []
-                            ),
+                            *([] if args.no_monitors else ENABLED),
                             "--db",
                             str(Path(tmp) / "agenda.db"),
                             "--port",

@@ -219,7 +219,7 @@ async def test_mcp_daily_percent_across_restarts(tmp_path, monkeypatch):
     async def wait_checked(host):
         while True:
             detail = (
-                await host.call_tool("get_monitor", {"name": "watch"})
+                await host.call_tool("get_code_monitor", {"name": "watch"})
             ).structured_content
             if detail.get("check") and detail["check"]["status"] == "ok":
                 return
@@ -233,12 +233,12 @@ async def test_mcp_daily_percent_across_restarts(tmp_path, monkeypatch):
                 {"name": "watch", "symbol": "ABC", "percent": 2},
             )
             await wait_checked(caller)
-            cursor = (await poll_events_mcp(caller, "web-monitors", filters)).cursor
+            cursor = (await poll_events_mcp(caller, "code-monitors", filters)).cursor
         now += timedelta(minutes=1)
         price = 102
         async with connect() as worker:
             sub = subscribe_events(
-                worker, "web-monitors", filters, cursor=cursor, delivery="push"
+                worker, "code-monitors", filters, cursor=cursor, delivery="push"
             )
             async with aclosing(aiter(sub)) as stream:
                 event = await anext(stream)
@@ -250,7 +250,7 @@ async def test_mcp_daily_percent_across_restarts(tmp_path, monkeypatch):
             async with connect() as worker:
                 await wait_checked(worker)
                 replay = await poll_events_mcp(
-                    worker, "web-monitors", filters, cursor=cursor
+                    worker, "code-monitors", filters, cursor=cursor
                 )
                 assert not replay.events
 

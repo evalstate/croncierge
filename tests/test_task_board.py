@@ -36,7 +36,7 @@ def clock(monkeypatch):
 
 @pytest.fixture
 async def client(store, clock):  # noqa: F811
-    server = build_server(store=store(), off=["web-monitors"], scheduler="local")
+    server = build_server(store=store(), monitors=False, scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         yield client
 
@@ -563,7 +563,7 @@ async def test_replacing_the_built_in_board_changes_the_default_lease(tmp_path):
 
 async def test_the_board_is_saved_and_its_events_are_not(store):  # noqa: F811
     opened = store()
-    server = build_server(store=opened, off=["web-monitors"], scheduler="local")
+    server = build_server(store=opened, monitors=False, scheduler="local")
     where = {"plugin": "tasks", "name": "reviews"}
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         task = await create(client)
@@ -573,7 +573,7 @@ async def test_the_board_is_saved_and_its_events_are_not(store):  # noqa: F811
         assert [e["type"] for e in shown["events"]] == ["task.available"]
         assert opened.recent(now=datetime.now(UTC), limit=10) == []
 
-    server = build_server(store=store(), off=["web-monitors"], scheduler="local")
+    server = build_server(store=store(), monitors=False, scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         [saved] = await listed(client, board="reviews")
         assert saved["task_id"] == task["task_id"]

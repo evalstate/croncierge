@@ -32,7 +32,7 @@ def rss(*articles):
 
 async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
     guide = dict(arguments("monitors/articles.mdx"))
-    request, filters = guide["create_articles_monitor"], guide["web-monitors"]
+    request, filters = guide["create_articles_monitor"], guide["code-monitors"]
     name = request["name"]
     current = rss(FIRST, SECOND)
     served = asyncio.Queue()
@@ -66,7 +66,7 @@ async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
             pass
         while True:
             detail = (
-                await client.call_tool("get_monitor", {"name": name})
+                await client.call_tool("get_code_monitor", {"name": name})
             ).structured_content
             check = detail.get("check") or {}
             if check.get("status") == "ok" and check["last_success_at"] != previous:
@@ -81,7 +81,7 @@ async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
             asyncio.TaskGroup() as tasks,
         ):
             incoming, cursor = await next_push(
-                client, "web-monitors", filters, stack, tasks
+                client, "code-monitors", filters, stack, tasks
             )
             receipt = (
                 await client.call_tool("create_articles_monitor", request)
@@ -91,14 +91,14 @@ async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
             checked = await observe_snapshot(client)
             assert not incoming.done()
             assert not (
-                await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
+                await poll_events_mcp(client, "code-monitors", filters, cursor=cursor)
             ).events
 
             current = rss(SECOND, FIRST)
             checked = await observe_snapshot(client, checked)
             assert not incoming.done()
             assert not (
-                await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
+                await poll_events_mcp(client, "code-monitors", filters, cursor=cursor)
             ).events
 
             current = rss(NEW, SECOND, FIRST)
@@ -112,7 +112,7 @@ async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
             checked = await observe_snapshot(client, checked)
             await observe_snapshot(client, checked)
             replay = await poll_events_mcp(
-                client, "web-monitors", filters, cursor=cursor
+                client, "code-monitors", filters, cursor=cursor
             )
             assert replay.events == [event]
 
@@ -124,6 +124,6 @@ async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
         ):
             await observe_snapshot(client)
             replay = await poll_events_mcp(
-                client, "web-monitors", filters, cursor=cursor
+                client, "code-monitors", filters, cursor=cursor
             )
             assert not replay.events

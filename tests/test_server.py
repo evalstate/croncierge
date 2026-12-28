@@ -143,7 +143,7 @@ async def test_authenticated_worker_composes_on_http_after_caller_disconnects(tm
             "worker-token": {"client_id": "worker", "sub": "owner"},
         }
     )
-    broker = build_server(tmp_path / "broker.db", auth=tokens, off=["web-monitors"])
+    broker = build_server(tmp_path / "broker.db", auth=tokens, monitors=False)
     reports = FastMCP("Reports")
 
     @reports.tool

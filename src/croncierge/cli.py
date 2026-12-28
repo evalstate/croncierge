@@ -14,13 +14,14 @@ from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 from fastmcp_events import WebhookDelivery
 
 from . import _listen
-from ._builtin import PLUGINS
+from ._builtin import default_plugins
 from ._location import DagsterDeployment
 from .catalog import public_monitor, public_sources, resolve_source
+from .definitions import CODE_MONITORS
+from .monitor_plugins import CodeMonitors, DecisionMonitors
 from .postgres import PostgresStore
 from .server import Croncierge
 from .store import AlreadyRunning
-from .web_monitors import WebMonitors
 from .webhooks import LEASE, AllowedWebhooks, encrypted_store
 
 MINT = "mint@4.3.204"
@@ -99,9 +100,10 @@ def _run(server: Croncierge, args: argparse.Namespace) -> None:
 
 
 def main() -> None:
+    plugins = default_plugins()
     parser = argparse.ArgumentParser(
         prog="croncierge",
-        description="Run Croncierge at http://127.0.0.1:8765/mcp for clocks, messages, tasks and web monitors.",
+        description="Run Croncierge at http://127.0.0.1:8765/mcp with messages, tasks, clocks, pings, decision monitors and agent monitors.",
         epilog="Connect your agent to the running server. In a second terminal, 'croncierge listen' prints every event that the server sends.",
         allow_abbrev=False,
     )
@@ -190,11 +192,20 @@ def main() -> None:
         help="Only let monitors read pages on this exact public HTTPS origin. Repeat to allow more. By default they can read any public page.",
     )
     parser.add_argument(
+        "--enable",
+        action="append",
+        default=[],
+        choices=sorted(CODE_MONITORS),
+        metavar="NAME",
+        help="Let agents create a type of code monitor: %(choices)s. Repeat for more.",
+    )
+    parser.add_argument(
         "--disable",
         action="append",
         default=[],
-        choices=sorted(PLUGINS),
-        help="Turn off a built-in plugin, with its tools and events. Its saved data stays. Repeat for more.",
+        choices=sorted({*plugins, "agent-monitors", "decision-monitors"}),
+        metavar="PLUGIN",
+        help="Turn off a plugin, with its tools and events: %(choices)s. Its saved data stays. Repeat for more.",
     )
     parser.add_argument(
         "--scheduler",
@@ -295,22 +306,26 @@ def main() -> None:
             parser.error("Pass each --monitor ID only once.")
     except ValueError as exc:
         parser.error(f"argument --monitor: invalid choice. {exc}")
-    limits = monitors or args.monitor_module or args.site
-    if limits and "web-monitors" in args.disable:
-        parser.error("--monitor, --monitor-module and --site need web monitors on.")
+    for name in args.disable:
+        plugins.pop(name, None)
+    if args.site and "decision-monitors" in plugins:
+        plugins["decision-monitors"] = lambda: DecisionMonitors(sites=args.site)
+    if monitors or args.enable or args.monitor_module:
+        plugins["code-monitors"] = lambda: CodeMonitors(
+            monitors,
+            types=list(dict.fromkeys(args.enable)),
+            module=args.monitor_module,
+            sites=args.site,
+        )
+    if args.site and not {"code-monitors", "decision-monitors"} & plugins.keys():
+        parser.error("--site needs decision monitors or code monitors.")
     try:
         server = Croncierge(
             None if dsn else args.db,
             store=PostgresStore(dsn) if dsn else None,
             auth=auth,
             webhooks=hooks,
-            plugins=[
-                WebMonitors(monitors, module=args.monitor_module, sites=args.site)
-                if name == "web-monitors"
-                else build()
-                for name, build in PLUGINS.items()
-                if name not in args.disable
-            ],
+            plugins=[build() for _, build in sorted(plugins.items())],
             scheduler=scheduler,
         )
     except ImportError:

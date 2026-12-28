@@ -128,11 +128,11 @@ async def test_registered_type_preview_cadences_and_shared_producer(
         )
         assert requests.empty()
         with pytest.raises(ToolError):
-            await second.call_tool("get_monitor", {"name": "fast-watch"})
+            await second.call_tool("get_code_monitor", {"name": "fast-watch"})
 
         arguments = {"monitors": ["fast-watch"]}
         cursors = [
-            (await poll_events_mcp(host, "web-monitors", arguments)).cursor
+            (await poll_events_mcp(host, "code-monitors", arguments)).cursor
             for host in (first, second)
         ]
         await first.call_tool("create_repository_monitor", settings)
@@ -149,18 +149,18 @@ async def test_registered_type_preview_cadences_and_shared_producer(
         assert (next_fast.repository, next_fast.cursor) == ("org/fast", "fast-1")
 
         result = (
-            await second.call_tool("get_monitor", {"name": "fast-watch"})
+            await second.call_tool("get_code_monitor", {"name": "fast-watch"})
         ).structured_content
         assert result is not None
         assert result["events"]["repo.release"]["required"] == ["version"]
         assert result["subscription"] == {
-            "name": "web-monitors",
+            "name": "code-monitors",
             "arguments": arguments,
         }
 
         received = [
             (
-                await poll_events_mcp(host, "web-monitors", arguments, cursor=cursor)
+                await poll_events_mcp(host, "code-monitors", arguments, cursor=cursor)
             ).events
             for host, cursor in zip((first, second), cursors, strict=True)
         ]
@@ -191,7 +191,7 @@ async def test_reconfigure_restarts_from_baseline_and_restart_preserves_new_posi
         assert old.cursor == "old-checkpoint"
 
         await host.call_tool(
-            "update_monitor",
+            "update_code_monitor",
             {"name": "watch", "config": {"repository": "org/replacement"}},
         )
         await old.stopped.wait()
@@ -213,7 +213,7 @@ async def test_reconfigure_restarts_from_baseline_and_restart_preserves_new_posi
         )
         history = (
             await host.call_tool(
-                "list_events", {"plugin": "web-monitors", "name": "watch"}
+                "list_events", {"plugin": "code-monitors", "name": "watch"}
             )
         ).structured_content
         assert history is not None
@@ -231,22 +231,24 @@ async def test_pause_cancels_poll_and_delete_cancels_resumed_producer(
         active = await requests.get()
 
         paused = (
-            await host.call_tool("update_monitor", {"name": "watch", "paused": True})
+            await host.call_tool(
+                "update_code_monitor", {"name": "watch", "paused": True}
+            )
         ).structured_content
         assert paused is not None and paused["status"] == "paused"
         await active.stopped.wait()
         assert active.reply.cancelled()
         assert requests.empty()
 
-        await host.call_tool("update_monitor", {"name": "watch", "paused": False})
+        await host.call_tool("update_code_monitor", {"name": "watch", "paused": False})
         resumed = await requests.get()
         assert resumed is not active
 
-        await host.call_tool("delete_monitor", {"name": "watch"})
+        await host.call_tool("delete_code_monitor", {"name": "watch"})
         await resumed.stopped.wait()
         assert resumed.reply.cancelled()
         with pytest.raises(ToolError):
-            await host.call_tool("get_monitor", {"name": "watch"})
+            await host.call_tool("get_code_monitor", {"name": "watch"})
         assert requests.empty()
 
 

@@ -12,8 +12,7 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import Implementation
 from support import build_server
 
-from croncierge import Croncierge, Plugin
-from croncierge.activity import _kind
+from croncierge import Plugin
 from croncierge.definitions import Definition
 
 
@@ -27,9 +26,7 @@ def connect(server, name):
 
 @pytest.fixture
 async def server(tmp_path):
-    return build_server(
-        tmp_path / "activity.db", off=["web-monitors"], scheduler="local"
-    )
+    return build_server(tmp_path / "activity.db", monitors=False, scheduler="local")
 
 
 async def show(client, **arguments):
@@ -124,7 +121,7 @@ async def test_it_pages_through_every_feed(server):
 
 
 async def test_each_feed_names_the_plugin_it_belongs_to(tmp_path):
-    server = Croncierge(tmp_path / "groups.db", scheduler="local")
+    server = build_server(tmp_path / "groups.db", scheduler="local")
     server.add_plugin(Plugin("reservations"))
     async with connect(server, "viewer") as client:
         await post(client, "hello")
@@ -139,7 +136,7 @@ async def test_each_feed_names_the_plugin_it_belongs_to(tmp_path):
         groups = {f["name"]: f["group"] for f in feeds}
         assert groups == {
             "builds": "messages",
-            "releases": "web-monitors",
+            "releases": "code-monitors",
             "standup": "clocks",
             "tests": "tasks",
         }
@@ -206,4 +203,4 @@ async def test_watching_marks_nothing_as_read(server):
 )
 def test_the_label_names_what_a_feed_follows(type, config, kind):
     feed = Definition.create("feed", type=type, config=config, now=datetime.now(UTC))
-    assert _kind(feed) == kind
+    assert feed.kind == kind

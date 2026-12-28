@@ -8,7 +8,7 @@ from fastmcp.exceptions import ToolError
 from pydantic import BaseModel, Field
 from support import Message, build_server
 
-from croncierge import Croncierge, MonitorType, monitor
+from croncierge import CodeMonitors, MonitorType, monitor
 from croncierge._ai import installed
 from croncierge._creation import creation_tool_name
 
@@ -36,17 +36,17 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
         types=[MonitorType("observations", Settings, lambda _: observations)],
         scheduler="local",
     )
-    right = Croncierge(tmp_path / "right.db")
+    right = build_server(tmp_path / "right.db")
     async with Client(left) as custom, Client(right) as standard:
         tools = {t.name: t for t in await custom.list_tools()}
         others = {t.name: t for t in await standard.list_tools()}
-        assert len(others) == 42 + 2 * installed()
+        assert len(others) == 42 + 10 * installed()
         assert set(tools) - set(others) == {"create_observations_monitor"}
         assert set(tools) > set(others)
         assert {
             "create_catalog_monitor",
         }.isdisjoint(tools | others)
-        created = await right.create_monitor(
+        created = await right.get_plugin(CodeMonitors).create_monitor(
             "dry", type="catalog", config={"source": "pypi/fastmcp"}, preview=True
         )
         assert created.config == {"source": "pypi/fastmcp"}
@@ -73,7 +73,7 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
                 await custom.call_tool(
                     "create_observations_monitor", {"name": "station", **invalid}
                 )
-        assert not await left.list_monitors()
+        assert not await left.get_plugin(CodeMonitors).list_monitors()
         for preview in (True, False):
             result = await custom.call_tool(
                 "create_observations_monitor",
@@ -88,8 +88,10 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
                 and result.data["preview"] == preview
             )
             assert result.data["config"] == {"station": "ABC", "every": 60}
-            assert bool(await left.list_monitors()) is not preview
-        assert not await right.list_monitors()
+            assert (
+                bool(await left.get_plugin(CodeMonitors).list_monitors()) is not preview
+            )
+        assert not await right.get_plugin(CodeMonitors).list_monitors()
 
 
 async def test_nested_settings_do_not_shadow_shared_controls(tmp_path):
@@ -184,7 +186,7 @@ async def test_custom_schema_references_resolve_at_the_tool_root(tmp_path):
     ) as client:
         tools = {t.name: t for t in await client.list_tools()}
         assert "quiet baseline" not in tools["create_articles_monitor"].description
-        assert "config" in tools["update_monitor"].description
+        assert "config" in tools["update_code_monitor"].description
         for kind in ("articles", "nested"):
             tool = tools[creation_tool_name(kind)]
             schema = tool.input_schema

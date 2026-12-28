@@ -9,7 +9,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from support import build_server
 
-from croncierge import Croncierge, Monitor, x_posts
+from croncierge import CodeMonitors, Croncierge, Monitor, x_posts
 from croncierge.x_posts import XConfig, x_monitor_type
 
 TOKEN = "synthetic-token"
@@ -199,7 +199,7 @@ async def test_explicit_operator_binding_and_mcp_preview_update(tmp_path, api):
         params = {"name": "updates", "username": "Demo"}
         preview = await host.call_tool("create_x_monitor", {**params, "preview": True})
         assert preview.data["config"] == {"username": "demo", "every": "15m"}
-        assert not await server.list_monitors()
+        assert not await server.get_plugin(CodeMonitors).list_monitors()
         assert TOKEN not in repr(preview)
         await host.call_tool("create_x_monitor", params)
         store = server._broker.store
@@ -211,7 +211,7 @@ async def test_explicit_operator_binding_and_mcp_preview_update(tmp_path, api):
             now=datetime.now(UTC),
         )
         await host.call_tool(
-            "update_monitor", {"name": "updates", "config": {"every": "30m"}}
+            "update_code_monitor", {"name": "updates", "config": {"every": "30m"}}
         )
         assert store.position(store.get("updates")) == "opaque"
         for patch in [
@@ -223,11 +223,13 @@ async def test_explicit_operator_binding_and_mcp_preview_update(tmp_path, api):
         ]:
             with pytest.raises(ToolError):
                 await host.call_tool(
-                    "update_monitor", {"name": "updates", "config": patch}
+                    "update_code_monitor", {"name": "updates", "config": patch}
                 )
         await host.call_tool(
-            "update_monitor", {"name": "updates", "config": {"username": "demo2"}}
+            "update_code_monitor", {"name": "updates", "config": {"username": "demo2"}}
         )
         assert store.position(store.get("updates")) is None
         assert not calls
-        assert TOKEN not in repr(await server.get_monitor("updates"))
+        assert TOKEN not in repr(
+            await server.get_plugin(CodeMonitors).get_monitor("updates")
+        )

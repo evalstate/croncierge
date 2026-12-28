@@ -5,12 +5,13 @@ from __future__ import annotations
 import inspect
 import logging
 import re
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar
 from uuid import uuid4
 
@@ -19,7 +20,13 @@ from pydantic import BaseModel, TypeAdapter
 from pydantic_core import to_json
 
 from ._apps import MIME_TYPE, build_page
-from .definitions import DEFAULT_RETENTION, PUBLIC_TYPES, Definition, Producer
+from .definitions import (
+    DEFAULT_RETENTION,
+    RESERVED,
+    Definition,
+    MonitorType,
+    Producer,
+)
 from .events import Addressed, Event, Filter
 from .models import Topic
 from .monitors import _FORWARDED, Channel, Clock, NamedEvent
@@ -28,7 +35,6 @@ from .sqlite import (
     _append,
     _definitions,
     _delete,
-    _delete_event,
     _key,
     _named,
     _pass_on,
@@ -47,9 +53,6 @@ Record = TypeVar("Record", bound=BaseModel)
 Handler = TypeVar("Handler", bound=Callable[["Transaction", str], None])
 DeleteHandler = TypeVar("DeleteHandler", bound=Callable[["Transaction", str], None])
 FilterHandler = TypeVar("FilterHandler", bound=Filter)
-EventDeleteHandler = TypeVar(
-    "EventDeleteHandler", bound=Callable[["Transaction", str, str], bool]
-)
 
 RETRY = timedelta(minutes=1)
 # An escaped NUL in JSON, as opposed to an escaped backslash before u0000.
@@ -290,9 +293,10 @@ class Plugin(LocalProvider):
     it saves and the timers it needs.
     """
 
-    # Built-in types whose creation tools come and go with this plugin.
-    _creates: frozenset[str] = frozenset()
     _keeps_records: ClassVar[bool] = True
+    # What agents can create in a built-in plugin, by the type it's saved under.
+    _models: Mapping[str, type[BaseModel]] = MappingProxyType({})
+    _types: Mapping[str, MonitorType[Any]] = MappingProxyType({})
     # What the operator put in it in Python.
     _declared: tuple[Producer | Channel | Clock, ...] = ()
 
@@ -330,7 +334,6 @@ class Plugin(LocalProvider):
         self._names: dict[type[BaseModel], str] = {}
         self._timers: dict[str, Callable[[Transaction, str], None]] = {}
         self._deleted: Callable[[Transaction, str], None] | None = None
-        self._event_deleted: Callable[[Transaction, str, str], bool] | None = None
         self._broker: Broker | None = None
         self._model: Any = None
 
@@ -443,13 +446,6 @@ class Plugin(LocalProvider):
         self._deleted = handler
         return handler
 
-    def on_delete_event(self, handler: EventDeleteHandler) -> EventDeleteHandler:
-        """Declare a function to call with a name and an event ID when someone
-        deletes that event. Return whether it deleted anything."""
-        _plain(handler)
-        self._event_deleted = handler
-        return handler
-
     def _accepts(self, feed: Definition) -> bool:
         return feed.type == self._feed_type
 
@@ -485,13 +481,9 @@ class Plugin(LocalProvider):
     def _attach(self, broker: Broker) -> None:
         if self._broker is not None and not self._broker.stopped:
             raise ValueError(f"{self.name!r} is attached to another server.")
-        if (
-            self.name in broker.models
-            or self.name in PUBLIC_TYPES
-            or self.name in broker.plugins
-            or self.name in ("installed", "feed")
-        ):
+        if self.name in {*broker.models, *broker.plugins, *RESERVED}:
             raise ValueError(f"Duplicate or reserved plugin name: {self.name}")
+        broker.offer(self)
         self._model = broker.events.offer(self)
         if self.retention is None:
             broker.log.unsaved.add(self.name)
@@ -508,14 +500,6 @@ class Plugin(LocalProvider):
             deleted = found is not None and _delete(tx._db, name, found.id)
             if deleted and self._deleted:
                 self._deleted(tx, name)
-        return deleted
-
-    def _delete_from(self, name: str, event_id: str, expected_id: str | None) -> bool:
-        """Delete one event along with whatever the plugin keeps for it."""
-        with self.transaction() as tx:
-            deleted = _delete_event(tx._db, name, event_id, expected_id)
-            if self._event_deleted:
-                deleted |= self._event_deleted(tx, name, event_id)
         return deleted
 
 

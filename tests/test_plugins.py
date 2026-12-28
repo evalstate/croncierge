@@ -18,7 +18,7 @@ from support import build_server, skip_ahead
 from test_postgres import dsn  # noqa: F401
 
 from croncierge import Addressed, Clocks, Croncierge, Plugin, Sender, SQLiteStore
-from croncierge._builtin import PLUGINS
+from croncierge._builtin import default_plugins
 from croncierge.plugins import _run_timer
 from croncierge.postgres import PostgresStore
 
@@ -122,7 +122,7 @@ def store(request, tmp_path):
 def connect(store, *plugins, **options):
     server = build_server(
         store=store(),
-        off=["web-monitors"],
+        monitors=False,
         scheduler="local",
         **options,
     )
@@ -326,7 +326,7 @@ async def test_it_offers_only_its_own_tools_and_can_delete_a_name(store):
 
 
 def attached(store, plugin):
-    server = build_server(store=store(), off=["web-monitors"], scheduler="local")
+    server = build_server(store=store(), monitors=False, scheduler="local")
     server.add_plugin(plugin)
     return server
 
@@ -477,7 +477,7 @@ def test_the_list_says_exactly_what_is_on(tmp_path):
         server = Croncierge(store=store, scheduler="local", **options)
         return set(server._broker.plugins)
 
-    assert names() == PLUGINS.keys()
+    assert names() == default_plugins().keys()
     assert names(plugins=[]) == set()
     assert names(plugins=[Clocks(), notebook()]) == {"clocks", "notes"}
     with pytest.raises(ValueError, match="Duplicate"):

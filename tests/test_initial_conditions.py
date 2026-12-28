@@ -50,7 +50,7 @@ async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
 
     async def history(host):
         result = await host.call_tool(
-            "list_events", {"plugin": "web-monitors", "name": "ready"}
+            "list_events", {"plugin": "code-monitors", "name": "ready"}
         )
         return result.structured_content["events"]
 
@@ -67,7 +67,7 @@ async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
             AsyncExitStack() as stack,
             asyncio.TaskGroup() as tasks,
         ):
-            pending, _ = await next_push(early, "web-monitors", FILTER, stack, tasks)
+            pending, _ = await next_push(early, "code-monitors", FILTER, stack, tasks)
             await early.call_tool(
                 "create_json_monitor",
                 {"name": "ready", "url": URL, "path": "/ready", "equals": True},
@@ -79,7 +79,9 @@ async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
                 "payload": {"url": URL, "matched": True},
             }
             async with client(url) as late:
-                fresh = await poll_events_mcp(late, "web-monitors", FILTER, cursor=None)
+                fresh = await poll_events_mcp(
+                    late, "code-monitors", FILTER, cursor=None
+                )
                 assert fresh.cursor is not None and not fresh.events
                 [stored] = await history(late)
                 assert stored["event_id"] == first.event_id
@@ -87,7 +89,9 @@ async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
 
         async with serve(server().http_app()) as (url, _), client(url) as restarted:
             while True:
-                detail = await restarted.call_tool("get_monitor", {"name": "ready"})
+                detail = await restarted.call_tool(
+                    "get_code_monitor", {"name": "ready"}
+                )
                 if (detail.structured_content.get("check") or {}).get("status") == "ok":
                     break
                 await asyncio.sleep(0.01)

@@ -13,7 +13,6 @@ from fastmcp.tools import ToolResult
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
 from ._connections import Receipt, SeenClient, Subscription
-from .definitions import Definition
 from .models import Topic
 from .plugins import Plugin, _position
 from .storage import StoredEvent
@@ -26,9 +25,7 @@ LONG = 300
 # What an event is about, by the first of these that its payload has.
 SUBJECTS = ("message", "title", "note", "summary", "text", "name", "url")
 # Where events go whose source was deleted.
-WATCHED = "web-monitors"
-# Catalog sources that have another name than the type for them.
-KINDS = {"status": "incidents", "earthquakes": "earthquake"}
+WATCHED = "code-monitors"
 DETAILS = ("blocker", "result", "reason")
 
 
@@ -88,7 +85,8 @@ class Activity(Plugin):
             str | None,
             Field(
                 description="Only events from this plugin: messages, tasks, "
-                "clocks, web-monitors, or the name of one someone added."
+                "clocks, decision-monitors, agent-monitors, code-monitors, "
+                "or the name of one someone added."
             ),
         ] = None,
         event_id: Annotated[
@@ -175,7 +173,7 @@ class Activity(Plugin):
             names=[
                 Watched(
                     name=each.name,
-                    kind=_kind(each),
+                    kind=each.kind,
                     group=groups[each.id],
                     type=each.type,
                     status="unavailable"
@@ -199,15 +197,6 @@ class Activity(Plugin):
         return ToolResult(
             content=_as_text(shown), structured_content=shown.model_dump(mode="json")
         )
-
-
-def _kind(feed: Definition) -> str:
-    source = feed.config.get("source")
-    if feed.type not in ("catalog", "installed") or not isinstance(source, str):
-        return feed.type
-    family, slash, _ = source.partition("/")
-    # The one source without a family is FastMCP itself, from PyPI.
-    return KINDS.get(family, family) if slash else "pypi"
 
 
 def _seen(

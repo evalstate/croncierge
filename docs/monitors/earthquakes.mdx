@@ -3,7 +3,13 @@ title: "Earthquakes"
 description: "Worldwide reports from the U.S. Geological Survey."
 ---
 
-The earthquake monitor reports earthquakes above a certain magnitude, using [data from the U.S. Geological Survey](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php). An agent can set it up from a prompt like this one.
+The earthquake monitor reports earthquakes above a certain magnitude, using [data from the U.S. Geological Survey](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php). This command starts a server that has it.
+
+```bash
+uvx croncierge --enable earthquake
+```
+
+An agent can then set it up from a prompt like this one.
 
 <Prompt description="Follow earthquakes">
 Subscribe to Croncierge’s USGS monitor for earthquakes of magnitude 4.5 or higher. Include the magnitude, location and a link to each report.
@@ -25,7 +31,7 @@ It checks every two minutes by default, and the first check skips the earthquake
 
 The agent then [subscribes](/subscriptions) to the monitor by name.
 
-```json web-monitors
+```json code-monitors
 {"monitors": ["quakes"]}
 ```
 

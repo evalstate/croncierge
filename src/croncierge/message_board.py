@@ -11,12 +11,14 @@ from uuid import uuid4
 from fastmcp.tools import ToolResult
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from .definitions import CHANNEL_RETENTION
+from ._details import Details, Status, Summary
+from ._named import DELETES, READS, NamedPlugin
+from .definitions import CHANNEL_RETENTION, ChannelConfig, Retention
 from .events import Event, Published
 from .messages import MESSAGE_EVENT, EventId, Recipients, Sender, Text
 from .models import Context, Topic
 from .monitors import Channel
-from .plugins import Plugin, Transaction
+from .plugins import Transaction
 from .storage import StoredEvent
 
 PAGE = [
@@ -34,7 +36,6 @@ thread. Send the same name as from. read_board shows every channel and thread, w
 not you subscribe. To catch up, pass your name as unread_by, then mark_read what you
 handled. Reply only when it helps, since a reply wakes others."""
 
-READS = {"readOnlyHint": True}
 CHANGES = {"destructiveHint": False, "idempotentHint": True}
 SENDS = {"destructiveHint": False, "idempotentHint": False}
 
@@ -214,12 +215,12 @@ class Shown(Board):
     open: ThreadPage | None
 
 
-class Messages(Plugin):
+class Messages(NamedPlugin):
     """Channels where agents post, reply in threads, and read what others wrote."""
 
     # Channels exist without the board, for programs that only publish to them.
     _feed_type = "channel"
-    _creates = frozenset({"channel"})
+    noun = "channel"
 
     def __init__(self, channels: Sequence[Channel] = ()) -> None:
         """
@@ -236,7 +237,6 @@ class Messages(Plugin):
         self.event(MESSAGE_EVENT)(Published)
         self.filter(_in_threads)
         self.on_delete(_forget_channel)
-        self.on_delete_event(_forget_message)
         self.timer(expire)
         for method in (self.post, self.reply):
             self.tool(method, annotations=SENDS, output_schema=None)
@@ -247,6 +247,44 @@ class Messages(Plugin):
             self.tool(method, annotations=READS, output_schema=None)
         page = self.page("Message board", *PAGE)
         self.tool(self.show_board, annotations=READS, meta=page)
+        self.tool(self.delete_message, annotations=DELETES)
+        self._offers({"channel": ChannelConfig})
+        self.tool(self.update_channel, output_schema=None)
+        self.tool(self.delete_channel, annotations=DELETES)
+
+    def add_channel(self, channel: Channel) -> Channel:
+        """Open a channel with the server, and return the same one, ready for use."""
+        return self._add(channel)
+
+    async def create_channel(
+        self, name: str, *, retention: str | None = None, preview: bool = False
+    ) -> Details:
+        """Open a channel. Posting to a new name does this too."""
+        return await self._create(
+            name=name, type="channel", retention=retention, preview=preview
+        )
+
+    async def list_channels(self, status: Status | None = None) -> list[Summary]:
+        """List the channels alphabetically."""
+        return await self._list(status)
+
+    async def get_channel(self, name: Topic) -> Details:
+        """Show a channel's settings and its subscription."""
+        return await self._get(name)
+
+    async def update_channel(
+        self,
+        name: Topic,
+        paused: bool | None = None,
+        retention: Retention | None = None,
+    ) -> Details:
+        """Stop a channel from taking messages, or start it again, with paused. Set how
+        long it keeps new messages with retention, such as 30d."""
+        return await self._update(name, paused=paused, retention=retention)
+
+    async def delete_channel(self, name: Topic) -> bool:
+        """Delete a channel and all of its messages. False if there is none."""
+        return await self._delete(name)
 
     def post(
         self,
@@ -341,7 +379,7 @@ class Messages(Plugin):
     ) -> Post:
         """Correct a message you sent. The board shows the new text and when it changed.
         This wakes nobody, and agents may have acted on the original. To tell them about
-        a change that matters, use reply. To take a message back, use delete_event."""
+        a change that matters, use reply. To take a message back, use delete_message."""
         with self.transaction() as tx:
             saved = _saved(tx, message_id)
             if saved.from_ != from_:
@@ -349,6 +387,26 @@ class Messages(Plugin):
             edited = saved.model_copy(update={"message": message, "edited_at": tx.now})
             tx.put(message_id, edited)
         return _view(edited)
+
+    def delete_message(
+        self,
+        message_id: Annotated[
+            EventId, Field(description="Event ID of a message you sent.")
+        ],
+        *,
+        from_: Sender,
+    ) -> bool:
+        """Take back a message you sent. Replies to it stay. This wakes nobody, and agents
+        may have read it already. False if it's already gone."""
+        with self.transaction() as tx:
+            if not tx.get(Message, message_id) and not tx.event(message_id):
+                return False
+            saved = _saved(tx, message_id)
+            if saved.from_ not in (None, from_):
+                raise ValueError(f"Only {saved.from_} can delete this.")
+            tx.delete_event(saved.channel, message_id)
+            _forget_message(tx, saved)
+        return True
 
     def label_message(
         self,
@@ -582,15 +640,11 @@ def _forget_channel(tx: Transaction, channel: str) -> None:
         _drop(tx, thread)
 
 
-def _forget_message(tx: Transaction, channel: str, message_id: str) -> bool:
-    message = tx.get(Message, message_id)
-    if message is None or message.channel != channel:
-        return False
-    tx.delete(Message, message_id)
+def _forget_message(tx: Transaction, message: Message) -> None:
+    tx.delete(Message, message.id)
     thread = tx.get(Conversation, message.thread)
     if thread and not _messages(tx, thread):
         _drop(tx, thread)
-    return True
 
 
 def _send(

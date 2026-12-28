@@ -13,9 +13,9 @@ from pathlib import Path
 import httpx
 import pytest
 from fastmcp import Client
-from support import serve
+from support import build_server, serve
 
-from croncierge import Croncierge, SQLiteStore
+from croncierge import CodeMonitors, Messages, SQLiteStore
 
 DEMO = Path(__file__).parents[1] / "demo.py"
 
@@ -400,7 +400,7 @@ async def test_ctrl_c_cleans_up_only_the_viewer_schedules(tmp_path, monkeypatch)
 
     monkeypatch.setattr(SQLiteStore, "delete", slow_delete)
     async with (
-        serve(Croncierge(tmp_path / "external.db").http_app()) as (base, _),
+        serve(build_server(tmp_path / "external.db").http_app()) as (base, _),
         Client(base + "/mcp") as owner,
     ):
         original = await owner.call_tool(
@@ -480,7 +480,7 @@ async def test_viewer_feed_controls_reject_unknown_calls_and_cross_origin(viewer
         {"type": "uptime", "config": {"url": "https://example.org"}},
         {"config": {"package": "https://example.org"}},
         {"config": {"package": "fastmcp", "every": "1s"}},
-        {"tool": "delete_monitor"},
+        {"tool": "delete_code_monitor"},
     ]:
         assert (await viewer.post("/monitors", json=data | bad)).status_code == 400
     assert (
@@ -518,7 +518,7 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
         )
 
     monkeypatch.setattr(type(public_monitor("github/prefecthq/fastmcp")), "poll", poll)
-    server = Croncierge(tmp_path / "server.db", scheduler="local")
+    server = build_server(tmp_path / "server.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         observed = asyncio.Event()
         log = []
@@ -566,7 +566,10 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
             await watches.stop({"id": item["id"]})
             with pytest.raises(Conflict):
                 await watches.stop({"id": item["id"]})
-            kept = [*await server.list_monitors(), *await server.list_channels()]
+            kept = [
+                *await server.get_plugin(CodeMonitors).list_monitors(),
+                *await server.get_plugin(Messages).list_channels(),
+            ]
             remaining = {each.name for each in kept}
             assert remaining == (
                 {"fastmcp-github", "unrelated"} if external else {"unrelated"}
@@ -591,7 +594,7 @@ async def test_private_viewer_stops_listening_without_deleting_a_stale_feed(
         return None
 
     monkeypatch.setattr(PublicMonitor, "read", no_upstream)
-    server = Croncierge(tmp_path / "stale-watch.db", scheduler="local")
+    server = build_server(tmp_path / "stale-watch.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         worker = Worker(
             client, client, "unused", tmp_path, lambda *args, **kwargs: None
@@ -611,11 +614,15 @@ async def test_private_viewer_stops_listening_without_deleting_a_stale_feed(
             listener = watches.listeners[item["id"]]
             if change == "pause":
                 await client.call_tool(
-                    "update_monitor", {"name": "fastmcp-github", "paused": True}
+                    "update_code_monitor", {"name": "fastmcp-github", "paused": True}
                 )
             else:
-                await client.call_tool("delete_monitor", {"name": "fastmcp-github"})
-            before = (await client.call_tool("list_monitors", {})).structured_content
+                await client.call_tool(
+                    "delete_code_monitor", {"name": "fastmcp-github"}
+                )
+            before = (
+                await client.call_tool("list_code_monitors", {})
+            ).structured_content
             assert [feed["status"] for feed in before["result"]] == (
                 ["paused"] if change == "pause" else []
             )
@@ -623,7 +630,9 @@ async def test_private_viewer_stops_listening_without_deleting_a_stale_feed(
                 await watches.stop({"id": item["id"]})
             assert watches.snapshot() == []
             assert listener.cancelled()
-            after = (await client.call_tool("list_monitors", {})).structured_content
+            after = (
+                await client.call_tool("list_code_monitors", {})
+            ).structured_content
             assert after == before
         finally:
             await watches.close()
@@ -731,7 +740,7 @@ async def test_viewer_status_uses_server_checks_without_emitting_events(
         return Batch("baseline")
 
     monkeypatch.setattr(type(public_monitor("pypi/fastmcp")), "poll", poll)
-    server = Croncierge(tmp_path / "checks.db", scheduler="local")
+    server = build_server(tmp_path / "checks.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         stages = []
         changed = asyncio.Event()
@@ -764,7 +773,9 @@ async def test_viewer_status_uses_server_checks_without_emitting_events(
             assert updated["check"]["status"] == outcome
             assert bool(updated["check"]["last_success_at"]) == (outcome == "ok")
             assert stages == ["created"]
-            await server.update_monitor("fastmcp-pypi", paused=True)
+            await server.get_plugin(CodeMonitors).update_monitor(
+                "fastmcp-pypi", paused=True
+            )
             await watches.refresh({"id": key})
             [changed_item] = watches.snapshot()
             assert changed_item["check"]["status"] == "changed"
@@ -792,13 +803,13 @@ async def test_viewer_holds_first_rain_match_until_create_returns(
     received = asyncio.Event()
     observed = asyncio.Event()
     events = []
-    server = Croncierge(tmp_path / "rain.db", scheduler="local")
+    server = build_server(tmp_path / "rain.db", scheduler="local")
     subscribe = viewer_monitors.subscribe_events
 
     # Keep the real MCP stream, and signal when it actually yields the event.
     class ObservedStream:
         def __init__(self, client, name, arguments, **options):
-            assert name == "web-monitors"
+            assert name == "code-monitors"
             assert arguments == {"monitors": ["rain-watch"], "types": ["rain.forecast"]}
             assert options == {"delivery": "push"}
             self.stream = subscribe(client, name, arguments, **options)
@@ -848,7 +859,7 @@ async def test_viewer_holds_first_rain_match_until_create_returns(
         try:
             await watches.add({"name": "rain-watch", "type": "rain", "config": config})
             await observed.wait()
-            [record] = (await server.list_events("web-monitors", "rain-watch")).events
+            [record] = (await server.list_events("code-monitors", "rain-watch")).events
             assert [e["eventId"] for e in events] == [record.event_id]
             assert events[0]["data"]["type"] == "rain.forecast"
             [task] = watches.listeners.values()
@@ -875,7 +886,7 @@ async def test_viewer_does_not_attach_on_failed_creation(
         return None
 
     monkeypatch.setattr(PublicMonitor, "read", silent)
-    server = Croncierge(tmp_path / "collision.db", scheduler="local")
+    server = build_server(tmp_path / "collision.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         worker = Worker(
             client, client, "unused", tmp_path, lambda *args, **kwargs: None
@@ -897,7 +908,7 @@ async def test_viewer_does_not_attach_on_failed_creation(
                 if failure == "cancelled":
                     raise asyncio.CancelledError
                 if failure == "conflict":
-                    await server.create_monitor(
+                    await server.get_plugin(CodeMonitors).create_monitor(
                         "collision", "npm", {"package": "react"}
                     )
                 receipt = await original_call(tool, args)
@@ -923,11 +934,11 @@ async def test_viewer_does_not_attach_on_failed_creation(
         [pending] = listeners
         assert pending and pending.done()
         if failure == "cancelled":
-            assert not await server.list_monitors()
+            assert not await server.get_plugin(CodeMonitors).list_monitors()
             return
-        assert (await server.get_monitor("collision")).type == (
-            "npm" if failure == "conflict" else "pypi"
-        )
+        assert (
+            await server.get_plugin(CodeMonitors).get_monitor("collision")
+        ).type == ("npm" if failure == "conflict" else "pypi")
 
 
 @pytest.mark.parametrize("stall", [False, True])
@@ -958,7 +969,7 @@ async def test_viewer_push_failure_prevents_creation(tmp_path, monkeypatch, stal
         viewer_monitors, "subscribe_events", lambda *a, **kw: RefusedStream()
     )
     monkeypatch.setattr(viewer_monitors, "_PUSH_TIMEOUT", 0.05)
-    server = Croncierge(tmp_path / "refused.db")
+    server = build_server(tmp_path / "refused.db")
     reports = []
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         worker = Worker(
@@ -980,4 +991,4 @@ async def test_viewer_push_failure_prevents_creation(tmp_path, monkeypatch, stal
             )
         assert closed.is_set() and not reports
         assert not watches.snapshot() and not watches.listeners and not watches.probes
-        assert not await server.list_monitors()
+        assert not await server.get_plugin(CodeMonitors).list_monitors()

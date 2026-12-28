@@ -3,7 +3,13 @@ title: "npm releases"
 description: "New versions of an npm package."
 ---
 
-The npm monitor reports new stable versions of one npm package. An agent can set it up from a prompt like this one.
+The npm monitor reports new stable versions of one npm package. This command starts a server that has it.
+
+```bash
+uvx croncierge --enable npm
+```
+
+An agent can then set it up from a prompt like this one.
 
 <Prompt description="Follow the MCP TypeScript SDK on npm">
 Subscribe to Croncierge’s npm monitor for @modelcontextprotocol/sdk. Send me the version, publication date and link for each new release.
@@ -25,7 +31,7 @@ It checks npm every ten minutes by default. The first check records the versions
 
 The agent then [subscribes](/subscriptions) to the monitor by name. Adding `"kinds": ["major"]` limits it to major versions.
 
-```json web-monitors
+```json code-monitors
 {"monitors": ["mcp-sdk"]}
 ```
 

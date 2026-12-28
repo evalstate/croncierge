@@ -97,7 +97,7 @@ async def test_cli_loads_webhook_settings_and_defaults_to_loopback(
         ) as host,
     ):
         events = {event.name: event for event in await list_events(host)}
-        assert list(events) == EVENT_NAMES
+        assert list(events) == [n for n in EVENT_NAMES if n != "code-monitors"]
         assert set(events["messages"].delivery) == {"webhook", "push", "poll"}
         with pytest.raises(MCPError, match=refusal):
             await subscribe_webhook(

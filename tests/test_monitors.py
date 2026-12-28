@@ -17,7 +17,7 @@ from fastmcp_events import (
 from pydantic import BaseModel
 from support import EVENT_NAMES, Message, build_server, next_push
 
-from croncierge import Batch, Monitor, NamedEvent, SQLiteStore, monitor
+from croncierge import Batch, CodeMonitors, Monitor, NamedEvent, SQLiteStore, monitor
 
 REVIEWS = {"monitors": ["reviews"]}
 MESSAGES = {"agent": "me", "channels": ["review-requests"]}
@@ -104,7 +104,7 @@ async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path)
                 "event_id"
             ]
             feed_event, _ = await next_push(
-                first, "web-monitors", REVIEWS, stack, tasks
+                first, "code-monitors", REVIEWS, stack, tasks
             )
             assert upstream.requests.empty()
 
@@ -122,7 +122,7 @@ async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path)
             for host, start in ((first, first_cursor), (second, second_cursor)):
                 for plugin, filters, expected in (
                     ("messages", MESSAGES, await direct),
-                    ("web-monitors", REVIEWS, produced),
+                    ("code-monitors", REVIEWS, produced),
                 ):
                     batch = await poll_events_mcp(host, plugin, filters, cursor=start)
                     assert batch.events == [expected]
@@ -146,13 +146,13 @@ async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
             build_server(path, items=[reviews], scheduler="local")
         ) as first:
             assert await upstream.requests.get() is None
-            initial = (await poll_events_mcp(first, "web-monitors", REVIEWS)).cursor
+            initial = (await poll_events_mcp(first, "code-monitors", REVIEWS)).cursor
             upstream.reply(Batch(cursor="initial"))
             assert await upstream.requests.get() == "initial"
             upstream.reply(None)
             assert await upstream.requests.get() == "initial"
             assert not (
-                await poll_events_mcp(first, "web-monitors", REVIEWS, cursor=initial)
+                await poll_events_mcp(first, "code-monitors", REVIEWS, cursor=initial)
             ).events
 
             latest = Batch(
@@ -165,7 +165,7 @@ async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
             assert await upstream.requests.get() == "processed"
             while not (
                 found := await poll_events_mcp(
-                    first, "web-monitors", REVIEWS, cursor=initial
+                    first, "code-monitors", REVIEWS, cursor=initial
                 )
             ).events:
                 await asyncio.sleep(0.01)
@@ -177,7 +177,7 @@ async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
         ) as restarted:
             assert await upstream.requests.get() == "processed"
             resumed = await poll_events_mcp(
-                restarted, "web-monitors", REVIEWS, cursor=initial
+                restarted, "code-monitors", REVIEWS, cursor=initial
             )
             # The new process says that it can't tell what the client missed.
             assert resumed.truncated and not resumed.events
@@ -187,7 +187,7 @@ async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
             assert await upstream.requests.get() == "overlap"
             while not (
                 again := await poll_events_mcp(
-                    restarted, "web-monitors", REVIEWS, cursor=resumed.cursor
+                    restarted, "code-monitors", REVIEWS, cursor=resumed.cursor
                 )
             ).events:
                 await asyncio.sleep(0.01)
@@ -221,7 +221,7 @@ async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
         assert await upstream.requests.get() is None
         upstream.reply(Batch(cursor="previous"))
         assert await upstream.requests.get() == "previous"
-        initial_cursor = (await poll_events_mcp(host, "web-monitors", REVIEWS)).cursor
+        initial_cursor = (await poll_events_mcp(host, "code-monitors", REVIEWS)).cursor
         batch = Batch(
             cursor="committed",
             events={
@@ -232,7 +232,7 @@ async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
         upstream.reply(batch)
         assert await upstream.requests.get() == "previous"
         assert store.position(store.get("reviews")) == "previous"
-        assert not (await server.list_events("web-monitors", "reviews")).events
+        assert not (await server.list_events("code-monitors", "reviews")).events
 
         alarm, _ = await next_push(host, "clocks", {"all": True}, stack, tasks)
         await host.call_tool(
@@ -247,7 +247,7 @@ async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
         assert await upstream.requests.get() == "committed"
         while not (
             delivered := await poll_events_mcp(
-                host, "web-monitors", REVIEWS, cursor=initial_cursor
+                host, "code-monitors", REVIEWS, cursor=initial_cursor
             )
         ).events:
             await asyncio.sleep(0.01)
@@ -279,7 +279,7 @@ async def test_custom_feed_declares_payload_schema_and_delivers_by_type(tmp_path
         assert await upstream.requests.get() is None
         assert [event.name for event in await list_events(host)] == EVENT_NAMES
         result = (
-            await host.call_tool("get_monitor", {"name": "component.changed"})
+            await host.call_tool("get_code_monitor", {"name": "component.changed"})
         ).structured_content
         assert result is not None
         schema = result["events"]["component.changed"]
@@ -287,7 +287,7 @@ async def test_custom_feed_declares_payload_schema_and_delivers_by_type(tmp_path
         assert schema["properties"]["component"]["type"] == "string"
 
         incoming, _ = await next_push(
-            host, "web-monitors", {"monitors": ["component.changed"]}, stack, tasks
+            host, "code-monitors", {"monitors": ["component.changed"]}, stack, tasks
         )
         upstream.reply(
             Batch(
@@ -298,7 +298,7 @@ async def test_custom_feed_declares_payload_schema_and_delivers_by_type(tmp_path
             )
         )
         received = await incoming
-        assert received.name == "web-monitors"
+        assert received.name == "code-monitors"
         assert received.data == {
             "name": "component.changed",
             "type": "component.changed",
@@ -332,7 +332,7 @@ async def test_declared_event_filters_by_type_and_kind(tmp_path):
     ):
         assert await upstream.requests.get() is None
         arguments = {"monitors": ["components"], "types": ["fixed"], "kinds": ["timer"]}
-        cursor = (await poll_events_mcp(host, "web-monitors", arguments)).cursor
+        cursor = (await poll_events_mcp(host, "code-monitors", arguments)).cursor
         upstream.reply(
             Batch(
                 cursor="done",
@@ -358,7 +358,7 @@ async def test_declared_event_filters_by_type_and_kind(tmp_path):
         )
         assert await upstream.requests.get() == "done"
         [selected] = (
-            await poll_events_mcp(host, "web-monitors", arguments, cursor=cursor)
+            await poll_events_mcp(host, "code-monitors", arguments, cursor=cursor)
         ).events
         assert selected.data == {
             "name": "components",
@@ -390,7 +390,7 @@ async def test_malformed_item_does_not_advance_cursor_or_emit(
         ) as host,
     ):
         assert await upstream.requests.get() is None
-        cursor = (await poll_events_mcp(host, "web-monitors", REVIEWS)).cursor
+        cursor = (await poll_events_mcp(host, "code-monitors", REVIEWS)).cursor
         upstream.reply(
             Batch(
                 cursor="bad",
@@ -402,7 +402,7 @@ async def test_malformed_item_does_not_advance_cursor_or_emit(
         )
         assert await upstream.requests.get() is None
         assert not (
-            await poll_events_mcp(host, "web-monitors", REVIEWS, cursor=cursor)
+            await poll_events_mcp(host, "code-monitors", REVIEWS, cursor=cursor)
         ).events
 
 
@@ -426,7 +426,7 @@ async def test_feed_names_do_not_register_additional_mcp_events(tmp_path):
     ) as host:
         assert [event.name for event in await list_events(host)] == EVENT_NAMES
         for source in sources:
-            response = await host.call_tool("get_monitor", {"name": source.name})
+            response = await host.call_tool("get_code_monitor", {"name": source.name})
             assert response.structured_content is not None
             assert set(response.structured_content["events"]) == {source.name}
 
@@ -455,7 +455,7 @@ async def test_class_feed_instances_expose_shared_event_schemas(tmp_path):
         assert (fast.every, slow.every) == (5, 60)
         for source in (fast, slow):
             discovered = (
-                await host.call_tool("get_monitor", {"name": source.name})
+                await host.call_tool("get_code_monitor", {"name": source.name})
             ).structured_content
             assert discovered is not None
             assert discovered["name"] == source.name
@@ -482,16 +482,16 @@ async def test_adding_a_producer_while_serving_starts_its_poll_loop(tmp_path):
 
     server = build_server(tmp_path / "broker.db", scheduler="local")
     async with client(server) as host, asyncio.timeout(10):
-        start = await poll_events_mcp(host, "web-monitors", REVIEWS)
-        assert (await host.call_tool("list_monitors", {})).data == []
-        assert server.add_monitor(reviews) is reviews
+        start = await poll_events_mcp(host, "code-monitors", REVIEWS)
+        assert (await host.call_tool("list_code_monitors", {})).data == []
+        assert server.get_plugin(CodeMonitors).add_monitor(reviews) is reviews
         assert await upstream.requests.get() is None
 
         upstream.reply(
             Batch("next", {"release": Change(component="fastmcp", revision=2)})
         )
         subscription = subscribe_events(
-            host, "web-monitors", REVIEWS, delivery="push", cursor=start.cursor
+            host, "code-monitors", REVIEWS, delivery="push", cursor=start.cursor
         )
         async with aclosing(aiter(subscription)) as stream:
             change = await anext(stream)
@@ -513,7 +513,7 @@ async def test_operator_installed_producer_cannot_be_deleted_over_python_or_mcp(
         with pytest.raises(ValueError, match="Pause this monitor"):
             await reviews.delete()
         with pytest.raises(ToolError, match="Pause this monitor"):
-            await host.call_tool("delete_monitor", {"name": reviews.name})
+            await host.call_tool("delete_code_monitor", {"name": reviews.name})
         assert (await reviews.get()).status == "active"
         await reviews.pause()
         assert (await reviews.get()).status == "paused"

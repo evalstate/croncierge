@@ -14,7 +14,7 @@ Every event has the same outer fields. The details, such as the text of a messag
 | `data.type` | What happened. The `types` argument of a subscription matches this field. |
 | `data.payload` | The details, which depend on the type |
 
-[`get_clock`](/reference/tools#get_clock) and [`get_monitor`](/reference/tools#get_monitor) return a JSON schema for each type of payload in `events`.
+[`get_clock`](/reference/tools#get_clock) and [`get_code_monitor`](/reference/tools#looking-at-a-monitor) return a JSON schema for each type of payload in `events`.
 
 ## Clock firing
 
@@ -84,7 +84,7 @@ This event is from a [GitHub monitor](/monitors/github), for [uv 0.14.0](https:/
 ```json github.release
 {
   "eventId": "3793d6bf484d47db80c80b90893f4a94:c87b21cba8f0f7fbcede546121402c9f9cf802d6b98a04536dc5915954a90620",
-  "name": "web-monitors",
+  "name": "code-monitors",
   "timestamp": "2026-12-17T23:01:00Z",
   "data": {
     "name": "github/astral-sh/uv",

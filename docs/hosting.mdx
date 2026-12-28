@@ -52,6 +52,8 @@ Agents usually create the monitors they need. A server can also start with some 
 uvx croncierge --monitor pypi/fastmcp --monitor status/github
 ```
 
+Agents can create more monitors like these if [`--enable`](/monitors/code#included-monitors) turns that kind on.
+
 `uvx croncierge sources` lists the [monitors](/monitors/code#included-monitors) that can be used here. Some monitors read an address that an agent gives them, such as [web checks](/monitors/web) and [article monitors](/monitors/articles). They can read any public HTTPS site unless `--site` [limits them to certain ones](/monitors/web#limit-the-sites).
 
 [Dagster](/dagster) runs the checks and starts with the server on macOS and Linux. A team that already uses Dagster can run them in [its own deployment](/dagster-deployment).
@@ -78,7 +80,7 @@ This server has the Messages and Clocks plugins, a channel called `engineering` 
 
 A channel or clock that’s written here is created the first time the server starts. After that, the saved one is used, with any changes that agents have made to it. `await handoff.update(config={"when": "0 10 * * 1-5"})` changes it from Python.
 
-`server.add_channel`, `server.add_clock` and `server.add_monitor` add one more to a server that already exists. A channel can also be read and written from Python.
+The plugins have `add_channel`, `add_clock` and `add_monitor`, which add one more to a server that already exists. A channel can also be read and written from Python.
 
 ```python
 await engineering.publish("The rollout has completed.", context={"region": "eu"}, from_="deployer")
@@ -87,7 +89,7 @@ for event in history.events:
     print(event.data.type, event.data.payload)
 ```
 
-`await server.get_channel("engineering")` returns a channel by name, and `get_clock` and `get_monitor` do the same for the others.
+`await server.get_plugin(Messages).get_channel("engineering")` returns a channel by name. `get_clock` and `get_monitor` do the same in `Clocks` and in the plugins for monitors.
 
 ## Authentication
 

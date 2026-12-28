@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastmcp import FastMCP
 from fastmcp_events import WebhookDelivery, subscribe_events
+from pydantic import BaseModel
 
 from ._deployment import DeploymentSync
 from ._embedded import EmbeddedDagster
@@ -20,21 +21,26 @@ from ._location import DagsterDeployment
 from ._polls import watch_polls
 from ._producers import check
 from ._registrations import Registration
-from .definitions import BUILTINS, PUBLIC_TYPES, Definition, MonitorType, Producer
+from .definitions import (
+    CODE_MONITORS,
+    PUBLIC_TYPES,
+    Definition,
+    MonitorType,
+    Producer,
+    plugin_of,
+)
 from .events import Event, PluginEvents, event_schema, producer_event
-from .log import GROUPS, BrokerLog
+from .log import BrokerLog
 from .message_board import Messages
 from .monitors import Check, MCPMonitor, Monitor, ProjectionError, failure
 from .plugins import Plugin, run_timers
 from .postgres import PostgresStore
 from .runtime import Timer, commit
-from .sqlite import SQLiteStore, SQLStore, _group, _wrong_type
+from .sqlite import SQLiteStore, SQLStore, _wrong_type
 from .storage import StoredEvent
-from .weather import rain
 
 if TYPE_CHECKING:
     from .server import Croncierge
-    from .web_monitors import WebMonitors
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +52,6 @@ class Broker:
         store: SQLStore,
         webhooks: WebhookDelivery | None,
         *,
-        web: WebMonitors | None,
-        clocks: bool,
         scheduler: str | DagsterDeployment,
     ):
         self.embedded = None
@@ -72,26 +76,9 @@ class Broker:
         self.address: str | None = None
         self.running = False
         self.stopped = False
-        self.models = dict(BUILTINS)
-        if web is None:
-            for kind in PUBLIC_TYPES:
-                del self.models[kind]
-        self.clocks = clocks
-        if not clocks:
-            del self.models["clock"]
+        # What the plugins offer, by the type it's saved under.
+        self.models: dict[str, type[BaseModel]] = {}
         self.custom: dict[str, MonitorType[Any]] = {}
-        if web:
-            self.models[rain.name] = rain.config_model
-            self.custom[rain.name] = rain
-        for item in web._types if web else ():
-            if (
-                item.name in self.models
-                or item.name in PUBLIC_TYPES
-                or item.name in {"installed", rain.name}
-            ):
-                raise ValueError(f"Duplicate or reserved type: {item.name}")
-            self.models[item.name] = item.config_model
-            self.custom[item.name] = item
         self.installed: dict[str, Producer] = {}
         self.plugins: dict[str, Plugin] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -108,13 +95,22 @@ class Broker:
         # A replacement factory can reject saved settings even if its Pydantic
         # model hasn't changed. Check before serving tools, outside write locks.
         self._unavailable: dict[str, tuple[dict[str, Any], str]] = {}
-        if self.custom:
-            for saved in store.list_feeds():
-                if saved.type in self.custom:
-                    try:
-                        event_schema(saved, self.producer(saved))
-                    except Exception as error:  # noqa: BLE001 - isolate operator code
-                        self._unavailable_source(saved, error)
+
+    def offer(self, plugin: Plugin) -> None:
+        """Let agents create what is in a plugin."""
+        for kind in plugin._models:
+            if kind in self.models or kind in self.plugins:
+                raise ValueError(f"Duplicate or reserved type: {kind}")
+        self.models |= plugin._models
+        self.custom |= plugin._types
+        if not plugin._types:
+            return
+        for saved in self.store.list_feeds():
+            if saved.type in plugin._types:
+                try:
+                    event_schema(saved, self.producer(saved))
+                except Exception as error:  # noqa: BLE001 - isolate operator code
+                    self._unavailable_source(saved, error)
 
     def _unavailable_source(self, feed: Definition, error: Exception) -> None:
         reason = failure(error)
@@ -129,15 +125,27 @@ class Broker:
         if feed.type == "aggregate":
             return "Croncierge no longer combines monitors. Delete this one, and list each of them when you subscribe."
         config, reason = self._unavailable.get(feed.id, (None, None))
-        return reason if config == feed.config else None
+        if config == feed.config:
+            return reason
+        if name := self._off(feed):
+            return (
+                f"This type of monitor is off. Start the server with --enable {name}."
+            )
+        return None
+
+    def _off(self, feed: Definition) -> str | None:
+        """What to enable to run a saved code monitor, if its type is off."""
+        if feed.type == "installed" or feed.kind in self.models:
+            return None
+        return next((n for n, kind in CODE_MONITORS.items() if kind == feed.kind), None)
 
     def producer(self, definition: Definition) -> Producer | None:
         """Resolve only trusted sources configured on this server."""
         if definition.type == "installed":
             return self.installed.get(definition.name)
         if definition.type in PUBLIC_TYPES:
-            if "catalog" not in self.models:
-                raise ValueError("The server operator has turned off web monitors.")
+            if self._off(definition):
+                raise ValueError(self.load_error(definition))
             public = definition.public_source
             assert public is not None
             source, seconds = public
@@ -160,14 +168,13 @@ class Broker:
             return feed.name in self.installed
         if feed.type in self.plugins:
             return True
-        return feed.type in self.models and self.load_error(feed) is None
+        return feed.kind in self.models and self.load_error(feed) is None
 
     def plugin_name(self, feed: Definition) -> str:
         """The plugin a feed belongs to, even if this server doesn't offer it."""
-        group = _group(feed.type)
-        if group == "feed" and feed.type in (*self.plugins, "tasks"):
+        if feed.type in (*self.plugins, "tasks"):
             return feed.type
-        return GROUPS[group]
+        return plugin_of(feed.type)
 
     @property
     def board(self) -> Messages | None:
@@ -183,21 +190,13 @@ class Broker:
         expected_id: str | None = None,
         **options: Any,
     ) -> StoredEvent:
-        """Store a message, and show it on the message board if there is one."""
+        """Store a message."""
         if expected_id is not None:
             feed = self.store.get(name, expected_id=expected_id)
             if feed.type != "channel":
                 raise ValueError(_wrong_type(feed))
         if self.board is None:
-            if in_reply_to is not None:
-                raise ValueError("Replies need the messages plugin. Turn it on.")
-            return self.store.publish(
-                name,
-                message,
-                now=datetime.now(UTC),
-                expected_id=expected_id,
-                **options,
-            )
+            raise ValueError("The messages plugin is turned off.")
         return self.board.publish(name, message, in_reply_to=in_reply_to, **options)
 
     def owner(self, name: str, expected_id: str | None = None) -> Plugin | None:
@@ -213,13 +212,6 @@ class Broker:
         if owner := self.owner(name, expected_id):
             return owner.delete(name)
         return self.store.delete(name, expected_id=expected_id)
-
-    def delete_event(
-        self, name: str, event_id: str, *, expected_id: str | None = None
-    ) -> bool:
-        if owner := self.owner(name, expected_id):
-            return owner._delete_from(name, event_id, expected_id)
-        return self.store.delete_event(name, event_id, expected_id=expected_id)
 
     def notify(self) -> None:
         """Wake each delivery mechanism only after events are committed."""
@@ -280,7 +272,7 @@ class Broker:
 
     async def _tick(self, now: datetime, started_at: datetime) -> datetime | None:
         count, deadline = await asyncio.to_thread(
-            self.store.tick, now, clocks=self.clocks
+            self.store.tick, now, clocks="clocks" in self.plugins
         )
         if count:
             self.outgoing.set()
@@ -288,6 +280,19 @@ class Broker:
             self.sources_changed.set()
         timer = await asyncio.to_thread(run_timers, self.store, self.plugins)
         return min((d for d in (deadline, timer) if d), default=None)
+
+    def _say_what_is_off(self) -> None:
+        off = {
+            feed.name: name
+            for feed in self.store.list_feeds()
+            if not feed.paused and not feed.completed_at and (name := self._off(feed))
+        }
+        if off:
+            logger.warning(
+                "Not running these saved monitors: %s. Start the server with %s.",
+                ", ".join(off),
+                " ".join(f"--enable {name}" for name in sorted(set(off.values()))),
+            )
 
     @asynccontextmanager
     async def lifespan(self, server: FastMCP) -> AsyncGenerator[dict, None]:
@@ -300,6 +305,7 @@ class Broker:
             # in Dagster mode with fewer trusted declarations or without web monitors.
             self.store.schedule_polls([])
             await asyncio.to_thread(self.store.install, [])
+            await asyncio.to_thread(self._say_what_is_off)
             self.sources_changed.set()
             # Workers can have recorded events while no server was running.
             self.outgoing.set()

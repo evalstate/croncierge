@@ -2,8 +2,9 @@
 
 import httpx2
 import pytest
+from support import build_server
 
-from croncierge import Croncierge, npm, public_monitor
+from croncierge import CodeMonitors, npm, public_monitor
 from croncierge.monitors import Monitor
 
 
@@ -51,8 +52,8 @@ async def test_scoped_registry_source_uses_public_origin_and_tracks_stable_chang
         "_client",
         lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(reply)),
     )
-    server = Croncierge(tmp_path / "db", scheduler="local")
-    details = await server.create_monitor(
+    server = build_server(tmp_path / "db", scheduler="local")
+    details = await server.get_plugin(CodeMonitors).create_monitor(
         "news", type="npm", config={"package": package}
     )
     assert details.config == {"package": package, "every": "10m"}
@@ -79,18 +80,18 @@ async def test_scoped_registry_source_uses_public_origin_and_tracks_stable_chang
 
 
 async def test_scoped_duplicates_across_config_forms(tmp_path):
-    server = Croncierge(tmp_path / "db")
-    await server.create_monitor(
+    server = build_server(tmp_path / "db")
+    await server.get_plugin(CodeMonitors).create_monitor(
         "fast", type="npm", config={"package": "@scope/news", "every": "1h"}
     )
     with pytest.raises(ValueError, match="@scope/news.*fast"):
-        await server.create_monitor(
+        await server.get_plugin(CodeMonitors).create_monitor(
             "copy", type="catalog", config={"source": "npm/@scope/news", "every": "60m"}
         )
-    await server.create_monitor(
+    await server.get_plugin(CodeMonitors).create_monitor(
         "slow", type="catalog", config={"source": "npm/@scope/news", "every": "3d"}
     )
-    assert len(await server.list_monitors()) == 2
+    assert len(await server.get_plugin(CodeMonitors).list_monitors()) == 2
     assert public_monitor("npm/typescript", every="5m").every == 300
 
 

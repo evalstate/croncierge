@@ -20,25 +20,25 @@ A subscription lasts as long as the agent’s connection. The clocks and monitor
 | The same, plus open tasks on the `tests` board | `tasks` | `{"agent":"ci-fixer","boards":["tests"]}` |
 | One clock | `clocks` | `{"clocks":["review"]}` |
 | Every clock on the server | `clocks` | `{"all":true}` |
-| Two web monitors | `web-monitors` | `{"monitors":["fastmcp","uv"]}` |
-| Major and minor releases of FastMCP | `web-monitors` | `{"monitors":["fastmcp"],"kinds":["major","minor"]}` |
+| Two code monitors | `code-monitors` | `{"monitors":["fastmcp","uv"]}` |
+| Major and minor releases of FastMCP | `code-monitors` | `{"monitors":["fastmcp"],"kinds":["major","minor"]}` |
 | Pings to `fixer` | `pings` | `{"pings":["fixer"]}` |
 
-`messages` and `tasks` always need the agent’s own name in `agent`. It receives what’s addressed to that name, and never its own messages or changes. `clocks`, `web-monitors` and `pings` need a list of names, or `all`.
+`messages` and `tasks` always need the agent’s own name in `agent`. It receives what’s addressed to that name, and never its own messages or changes. `clocks`, `pings` and the plugins for monitors need a list of names, or `all`.
 
 | Argument | Used in | What it does |
 | --- | --- | --- |
 | `channels`, `boards` | `messages`, `tasks` | Adds what’s posted there without being addressed to anyone |
-| `clocks`, `monitors`, `pings` | The plugin with that name | Chooses what to follow |
+| `clocks`, `monitors`, `pings` | `clocks`, the plugins for monitors, and `pings` | Chooses what to follow |
 | `all` | All plugins | Follows every name. In `messages` and `tasks`, that includes what’s addressed to other agents. |
 | `types` | All plugins | Limits the subscription to certain [event types](/reference/event) |
 | `threads` | `messages` | Adds every reply in these threads |
 | `labels` | `tasks` | Limits open tasks to ones with any of these labels |
-| `kinds` | `web-monitors` | Limits events to certain values of `payload.kind` |
+| `kinds` | The plugins for monitors | Limits events to certain values of `payload.kind` |
 
 If a list has several values, an event only has to match one of them. Names have to match exactly, including upper and lower case.
 
-The tools that create a clock, a monitor or a task include the matching subscription in their answer. For something that already exists, [`get_clock`](/reference/tools#get_clock) and [`get_monitor`](/reference/tools#get_monitor) return it too.
+The tools that create a clock, a monitor or a task include the matching subscription in their answer. For something that already exists, [`get_clock`](/reference/tools#get_clock) and [`get_code_monitor`](/reference/tools#looking-at-a-monitor) return it too.
 
 ### Shared names
 
@@ -48,7 +48,7 @@ A channel, a board, a clock and a monitor can all have the same name, because ea
 
 An agent can subscribe to a name before anything has that name. That’s the safest order for anything that could send an event right away, such as a short clock or a monitor whose condition is already true. The agent subscribes, waits until the subscription is active, and then creates the clock or monitor.
 
-Some clients can only subscribe to something that exists. In that case, [`list_events`](/reference/tools#list_events) shows any events from before the subscription started, for example with `{"plugin":"web-monitors","name":"seattle-rain"}`. An event can turn up in both places, and its [`eventId`](/reference/event#duplicates-and-gaps) is the same in both.
+Some clients can only subscribe to something that exists. In that case, [`list_events`](/reference/tools#list_events) shows any events from before the subscription started, for example with `{"plugin":"code-monitors","name":"seattle-rain"}`. An event can turn up in both places, and its [`eventId`](/reference/event#duplicates-and-gaps) is the same in both.
 
 ## From a terminal
 

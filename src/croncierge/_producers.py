@@ -91,7 +91,7 @@ def worker_source(feed: Definition) -> Monitor:
     """Build a monitor on a team's own Dagster workers, from what they can import."""
     if feed.public_source or feed.type == rain.name:
         return resolve(feed, (), ())
-    from .web_monitors import worker_types
+    from .monitor_plugins import worker_types
 
     # The operator's own type of the same name wins.
     own, found = declarations(os.getenv("CRONCIERGE_MONITORS_MODULE"))

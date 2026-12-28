@@ -16,7 +16,7 @@ MESSAGE_EVENT = "message.published"
 
 @pytest.fixture
 def server(tmp_path):
-    return build_server(tmp_path / "broker.db", off=["web-monitors"])
+    return build_server(tmp_path / "broker.db", monitors=False)
 
 
 @pytest.fixture
@@ -159,15 +159,14 @@ async def test_history_pages_independent_repeats_with_bounded_unicode_payload(cl
     assert next_page == {"events": [second], "next_cursor": None}
 
 
-async def test_delete_event_removes_a_message_from_a_channel(client):
+async def test_delete_message_removes_a_message_from_a_channel(client):
     await call(client, "create_channel", name="regular")
     event = await call(
         client, "post", **{"from": "ci"}, channel="regular", message="Take this back"
     )
     for expected in (True, False):
         deletion = await client.call_tool(
-            "delete_event",
-            {"plugin": "messages", "name": "regular", "event_id": event["event_id"]},
+            "delete_message", {"message_id": event["event_id"], "from": "ci"}
         )
         assert deletion.data is expected
     assert (await call(client, "list_events", plugin="messages", name="regular"))[
