@@ -24,7 +24,7 @@ When a source has a ready-made monitor, use it. Use a decision monitor when read
 
 ## Decision monitor
 
-You give it a URL and a question. Each check reads the page and asks a small decision model only when the text has changed. It reports when the answer becomes yes, and again when it clears.
+You give it a URL and a question. Each check reads the page and asks a model only when the text has changed. It reports when the answer becomes yes, and again when it clears.
 
 <Prompt description="A page says yes">
 Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.

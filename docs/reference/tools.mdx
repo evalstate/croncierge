@@ -127,7 +127,7 @@ Delete a channel and all of its messages. Returns `false` if there is none.
 
 ## create_decision_monitor
 
-Ask a decision model a yes-or-no `question` [about a page](/monitors/decision). It sends an event when the answer turns to yes, and another when it turns back to no. `url` is any public HTTPS page, unless the operator limits the sites. With `links`, it follows new links under a path instead. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
+Ask a model a yes-or-no `question` [about a page](/monitors/decision). It sends an event when the answer turns to yes, and another when it turns back to no. `url` is any public HTTPS page, unless the operator limits the sites. With `links`, it follows new links under a path instead. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
 
 ```json create_decision_monitor
 {

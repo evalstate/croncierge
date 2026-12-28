@@ -17,7 +17,7 @@ The first check skips existing versions. On later checks, Croncierge sends each 
 | [New articles](../docs/monitors/articles.mdx) | New posts from an RSS feed | 5 min |
 | [Web checks](../docs/monitors/web.mdx) | HTTP status or a JSON field on a site | 5 min |
 | [Agent monitor](../docs/monitors/agent.mdx) | Tell me when PyCon US opens its call for proposals | 1 hour |
-| [Decision monitor](../docs/monitors/decision.mdx) | A question about one page, with a decision model | 5 min |
+| [Decision monitor](../docs/monitors/decision.mdx) | A question about one page, answered by a model | 5 min |
 | [AI prompts](../docs/monitors/decision.mdx#ask-about-approved-pages) | A model chooses which approved pages to read | 1 hour |
 | [Stock alerts](../docs/monitors/stocks.mdx) | A 2% rise in MSFT, using connected US market data | 5 min |
 | [Product prices](../docs/monitors/prices.mdx) | A price below 50 USD in a connected catalog | 5 min |

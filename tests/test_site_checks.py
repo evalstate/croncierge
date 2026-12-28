@@ -238,7 +238,7 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
     with pytest.raises(ValueError, match="model"):
         check("decision", question="Is there an incident?")
-    # Without a client, each feed names any native decision model.
+    # Without a client, each monitor names any model Dagster AI accepts.
     chosen = check(
         "decision",
         question="Is there an incident?",
@@ -249,9 +249,13 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
         "typesafe:jev-latest",
         0.7,
     )
-    with pytest.raises(ValueError, match="native decision"):
-        decision_monitor_type(
-            dagster_ai.AI(decision_model="openai:gpt-4o", allow_external=True)
+    for model in ("openai:gpt-6-luna", "anthropic:claude-haiku-5-5"):
+        assert check("decision", question="Is it?", model=model).ai
+    with pytest.raises(ValueError, match="Cannot use this model"):
+        check(
+            "decision",
+            question="Is it?",
+            model="cloudflare-decisions:@cf/cloudflare/clairic",
         )
     seen = []
 
@@ -731,11 +735,55 @@ async def test_decision_asks_only_about_new_links(upstream, decider):
     assert (await feed.read(third.cursor)) is None or len(asked) == count
 
 
+async def test_ordinary_language_model_answers(upstream, monkeypatch):
+    pytest.importorskip("dagster_ai")
+    models = pytest.importorskip("pydantic_ai.models")
+    function = pytest.importorskip("pydantic_ai.models.function")
+    messages = pytest.importorskip("pydantic_ai.messages")
+
+    def reply(history, info):
+        # An ordinary model estimates how likely a yes is.
+        call = messages.ToolCallPart(info.output_tools[0].name, {"p_yes": 0.97})
+        return messages.ModelResponse(parts=[call])
+
+    infer = models.infer_model
+    monkeypatch.setattr(
+        models,
+        "infer_model",
+        lambda model, *args, **kwargs: (
+            function.FunctionModel(reply)
+            if model == "openai:gpt-6-luna"
+            else infer(model, *args, **kwargs)
+        ),
+    )
+    upstream.append("outage")
+    feed = check("decision", question="Is it down?", model="openai:gpt-6-luna")
+    first = await feed.read(None)
+    assert first.events["1"].name == "monitor.matched"
+
+
+@pytest.mark.parametrize(
+    ("model", "key"),
+    [
+        ("typesafe:jev-latest", "TYPESAFE_API_KEY"),
+        ("openai:gpt-6-luna", "OPENAI_API_KEY"),
+        ("anthropic:claude-haiku-5-5", "ANTHROPIC_API_KEY"),
+    ],
+)
+async def test_missing_key_is_named(upstream, monkeypatch, model, key):
+    pytest.importorskip("dagster_ai")
+    monkeypatch.delenv(key, raising=False)
+    upstream.append("outage")
+    feed = check("decision", question="Is it down?", model=model)
+    with pytest.raises(MonitorError, match=f"Set {key} where the checks run"):
+        await feed.read(None)
+
+
 def test_links_alone_need_no_model():
     pytest.importorskip("dagster_ai")
     feed = check("decision", url=BLOG, links="/blog/")
     assert feed.timeout == 60
-    with pytest.raises(ValueError, match="Name the decision model"):
+    with pytest.raises(ValueError, match="Name the model"):
         check("decision", url=BLOG, links="/blog/", question="FastMCP?")
 
 
@@ -745,7 +793,7 @@ async def test_decision_links_keep_their_place_after_a_failure(upstream, decider
     upstream.append(listing("one"))
     first = await feed.read(None)
     upstream.extend([listing("one", "two"), "broken-model"])
-    with pytest.raises(MonitorError, match="decision model failed") as error:
+    with pytest.raises(MonitorError, match="model failed") as error:
         await feed.read(first.cursor)
     assert "secret" not in str(error.value)
     upstream.extend([listing("one", "two"), "fastmcp"])
