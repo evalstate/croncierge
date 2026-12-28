@@ -591,6 +591,7 @@ dependencies = [
     { name = "packaging" },
     { name = "py-key-value-aio", extra = ["filetree", "wrappers-encryption"] },
     { name = "pydantic" },
+    { name = "rich" },
     { name = "tzdata" },
     { name = "watchfiles" },
 ]
@@ -627,6 +628,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2,<4" },
     { name = "py-key-value-aio", extras = ["filetree", "wrappers-encryption"], specifier = ">=0.5,<0.6" },
     { name = "pydantic", specifier = ">=2.12,<3" },
+    { name = "rich", specifier = ">=13.9" },
     { name = "tzdata", specifier = ">=2025.2" },
     { name = "watchfiles", specifier = ">=1.0,<2" },
 ]

@@ -96,7 +96,7 @@ def _run(server: Croncierge, args: argparse.Namespace) -> None:
                 "Croncierge server with a different database.\n"
                 f"Choose another port, for example --port {args.port % 65535 + 1}."
             )
-    server.run(transport="http", host=args.host, port=args.port, show_banner=False)
+    server.run(transport="http", host=args.host, port=args.port)
 
 
 def main() -> None:

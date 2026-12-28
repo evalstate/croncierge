@@ -14,6 +14,7 @@ from fastmcp import FastMCP
 from fastmcp.server.auth import AuthProvider
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
+from . import _splash
 from ._builtin import AMENITIES, Clocks
 from ._creation import creation_tools
 from ._location import DagsterDeployment
@@ -320,7 +321,9 @@ class Croncierge(FastMCP):
         self.tool(self.list_events, annotations=READS)
         self.tool(self.delete_event, annotations=DELETES)
 
-    async def run_http_async(self, *args: Any, **kwargs: Any) -> None:
+    async def run_http_async(
+        self, show_banner: bool = True, *args: Any, **kwargs: Any
+    ) -> None:
         """Serve over HTTP, and tell anyone who starts a second server where this is."""
         host = kwargs.get("host") or fastmcp.settings.host
         host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
@@ -328,8 +331,11 @@ class Croncierge(FastMCP):
         port = kwargs.get("port") or fastmcp.settings.port
         path = kwargs.get("path") or fastmcp.settings.streamable_http_path
         self._broker.address = f"http://{host}:{port}{path}"
+        if show_banner:
+            _splash.show(self._broker.address)
         try:
-            await super().run_http_async(*args, **kwargs)
+            # The splash screen takes the place of FastMCP's banner.
+            await super().run_http_async(False, *args, **kwargs)
         finally:
             self._broker.address = None
 
