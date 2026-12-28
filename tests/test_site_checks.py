@@ -37,12 +37,14 @@ def upstream(monkeypatch):
     answers = deque()
 
     async def resolve(host, port):
-        assert host.endswith(".example.com") and port == 443
+        assert host.endswith(".example.com") and port in {443, 8443}
         return ["1.1.1.1"]
 
     def respond(request):
         assert request.url.host == "1.1.1.1"
-        assert request.headers["host"] == request.extensions["sni_hostname"]
+        host, _, port = request.headers["host"].partition(":")
+        assert host == request.extensions["sni_hostname"]
+        assert request.url.port == (int(port) if port else None)
         assert request.method == "GET"
         assert "authorization" not in request.headers
         answer = answers.popleft()
@@ -130,12 +132,12 @@ async def test_mcp_discovery_preview_and_policy(tmp_path, monkeypatch):
         "https://127.0.0.1",
         "https://[::1]",
         "https://user:pass@status.example.com",
+        ORIGIN + ":0",
+        ORIGIN + ":99999",
         ORIGIN + ":8443",
         ORIGIN + ".other.com",
-        URL + "?token=secret",
-        URL + "#fragment",
-        URL + ";token=secret",
         ORIGIN + "\\@elsewhere.com",
+        URL + "\nHost: elsewhere.com",
     ],
 )
 def test_reject_unapproved_url(url):
@@ -207,6 +209,60 @@ async def test_json_transitions_ignore_bad_samples(upstream):
             await feed.read(yes.cursor)
     no = await feed.read(yes.cursor)
     assert no.events["2"].name == "json.cleared"
+
+
+@pytest.mark.parametrize(
+    ("url", "host", "path"),
+    [
+        (URL + "?id=1&tag=a%26b", "status.example.com", b"/health?id=1&tag=a%26b"),
+        (ORIGIN + ":8443/health", "status.example.com:8443", b"/health"),
+        (ORIGIN + ":443/health", "status.example.com", b"/health"),
+        (URL + "#top", "status.example.com", b"/health"),
+        (ORIGIN + "/wiki/Foo_(bar);v=1", "status.example.com", b"/wiki/Foo_(bar);v=1"),
+        (
+            "https://b\u00fccher.example.com/\u00fc",
+            "xn--bcher-kva.example.com",
+            b"/%C3%BC",
+        ),
+    ],
+)
+async def test_ordinary_addresses_are_requested_as_written(
+    upstream, monkeypatch, url, host, path
+):
+    sent = []
+    stream = httpx2.AsyncClient.stream
+
+    def record(self, method, address, **kwargs):
+        sent.append((kwargs["headers"]["Host"], httpx2.URL(address).raw_path))
+        return stream(self, method, address, **kwargs)
+
+    monkeypatch.setattr(httpx2.AsyncClient, "stream", record)
+    kind = next(each for each in site_check_types() if each.name == "uptime")
+    monitor = kind.build(kind.config_model(url=url))
+    assert isinstance(monitor, Monitor)
+    upstream.append(500)
+    assert await monitor.read(None)
+    assert sent == [(host, path)]
+
+
+async def test_articles_and_links_keep_their_query(upstream):
+    pytest.importorskip("dagster_ai")
+    item = ORIGIN + "/item?id="
+    feed = check("articles", path_prefix="/item")
+    upstream.extend([rss(item + "1"), rss(item + "1", item + "2")])
+    first = await feed.read(None)
+    second = await feed.read(first.cursor)
+    assert [each.url for each in second.events.values()] == [item + "2"]
+
+    def page(*ids):
+        links = "".join(f'<a href="/item?id={n}#top">Item {n}</a>' for n in ids)
+        return links + '<a href="/item">All</a>'
+
+    feed = check("decision", url=ORIGIN + "/newest?p=1", links="/item")
+    upstream.extend([page(1), page(2, 1)])
+    first = await feed.read(None)
+    second = await feed.read(first.cursor)
+    assert list(second.events) == [item + "2"]
 
 
 async def test_custom_statuspage(upstream):
@@ -499,7 +555,6 @@ async def test_articles_are_opt_in_and_emit_all_new_safe_links(upstream):
         "https://another.example.com/blog/other",
         ORIGIN + "/blog/../private",
         ORIGIN + "/blog/%2E%2E/private",
-        ORIGIN + "/blog/post?token=private",
         ORIGIN + "/other",
     ]
     upstream.extend(
@@ -874,7 +929,6 @@ async def test_decision_follows_redirects_to_public_pages(upstream, decider):
     "location",
     [
         "http://status.example.com/",
-        "https://status.example.com:8443/",
         "file:///etc/passwd",
         "https://localhost/",
         "https://169.254.169.254/latest",
@@ -962,7 +1016,6 @@ async def test_threshold_is_for_dagster_ai_to_refuse(upstream, decider):
         "https://127.0.0.1",
         "https://2130706433",
         "https://[::1]",
-        ORIGIN + ":8443",
         "https://user:pass@status.example.com",
     ],
 )
