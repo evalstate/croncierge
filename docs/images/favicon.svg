@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Croncierge">
-  <path d="M3.5 25a12.5 11.5 0 0 1 25 0z" fill="#ffc72e"/>
-  <path d="M20 14.2A12.5 11.5 0 0 1 28.5 25H22a18 18 0 0 0-2-10.8z" fill="#ff9330"/>
-  <rect x="1" y="26" width="30" height="5" rx="2.3" fill="#1f5fe6"/>
-  <path d="M16 1.6v12.4M10.63 4.7l10.74 6.2M21.37 4.7l-10.74 6.2" stroke="#1f5fe6" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M3.5 25a12.5 11.5 0 0 1 25 0z" fill="#ff9ac8"/>
+  <path d="M20 14.2A12.5 11.5 0 0 1 28.5 25H22a18 18 0 0 0-2-10.8z" fill="#ff6258"/>
+  <rect x="1" y="26" width="30" height="5" rx="2.3" fill="#6a4be0"/>
+  <path d="M16 1.6v12.4M10.63 4.7l10.74 6.2M21.37 4.7l-10.74 6.2" stroke="#6a4be0" stroke-width="3.2" stroke-linecap="round"/>
 </svg>

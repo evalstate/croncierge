@@ -5,9 +5,9 @@
   "name": "Croncierge",
   "description": "Wake-up calls for agents.",
   "colors": {
-    "primary": "#1F55D6",
-    "light": "#8FB6FF",
-    "dark": "#2A62E4"
+    "primary": "#C43D7D",
+    "light": "#F293BD",
+    "dark": "#C43D7D"
   },
   "favicon": "/images/favicon.svg",
   "navigation": {
@@ -93,7 +93,7 @@
   "background": {
     "color": {
       "light": "#FFFFFF",
-      "dark": "#171932"
+      "dark": "#161618"
     }
   },
   "logo": {

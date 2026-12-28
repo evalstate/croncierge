@@ -30,9 +30,9 @@
 }
 [data-layout-item="page-title"] {
   text-wrap: balance;
-  color: light-dark(#171d42, #f6f7ff);
+  color: light-dark(#18181b, #f4f4f5);
   letter-spacing: -0.035em;
 }
 [data-layout-item="sidebar-item"][aria-current="page"] {
-  background-color: light-dark(#e6ebff, #273254);
+  background-color: light-dark(#fbeaf2, #2b1f26);
 }
