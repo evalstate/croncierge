@@ -85,13 +85,12 @@ uvx croncierge --enable pypi --enable articles
 | [PyPI releases](/monitors/pypi) | `pypi` | The name of a Python package |
 | [npm releases](/monitors/npm) | `npm` | The name of a package, with its scope if it has one |
 | [GitHub releases](/monitors/github) | `github` | The owner and name of a repository |
-| [Service incidents](/monitors/incidents) | `incident` | A supported service, such as GitHub or Cloudflare |
+| [Service incidents](/monitors/incidents) | `statuspage` | A service such as GitHub or Cloudflare, or the address of its Statuspage site |
 | [Earthquakes](/monitors/earthquakes) | `earthquake` | A minimum magnitude, such as 4.5 |
 | [Weather](/monitors/rain) | `weather` | A place in the US and a chance of rain |
 | [New articles](/monitors/articles) | `articles` | The address of an RSS feed, Atom feed or sitemap |
-| [Web checks](/monitors/web) | `uptime`, `json`, `statuspage` | A site, and the HTTP status or JSON field to watch |
+| [Web checks](/monitors/web) | `uptime`, `json` | A site, and the HTTP status or JSON field to watch |
 | [Stock alerts](/monitors/stocks) | `stock` | A ticker and a price, on a server with keys for Alpaca |
-| [Product prices](/monitors/prices) | Added in Python | A product ID and a price, on a server with a catalog |
 | [X posts](/monitors/x) | `x` | A public username, on a server with a token for the X API |
 
 <Accordion title="Supported status pages">
@@ -161,6 +160,8 @@ After a restart, the server has a tool called `create_wheels_monitor`. The docst
 This creates a monitor named `builds` that checks every 30 seconds, and agents subscribe to it by that name.
 
 `cadence_field` names the setting that holds the interval. When an agent changes only that setting with [`update_code_monitor`](/reference/tools#changing-a-monitor), the monitor keeps its cursor. Croncierge calls the function that builds the monitor whenever it needs the event descriptions, so that function should be quick, and network requests belong in `poll`.
+
+The [price monitor](/monitors/prices) is a longer example, which keeps an alert from repeating.
 
 A type that needs an API key reads it from the environment, and `env` names the variable, as in `MonitorType("wheels", Settings, build_wheels, env="WHEELS_TOKEN")`. The server then checks for it when it starts. `env` also takes a tuple of names.
 

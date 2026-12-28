@@ -312,7 +312,6 @@ const typeLabels = {
   pypi: "PyPI releases",
   github: "GitHub releases",
   npm: "npm releases",
-  incidents: "Service incidents",
   earthquake: "Earthquakes",
   rain: "Weather (US)",
 };

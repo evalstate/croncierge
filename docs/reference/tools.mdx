@@ -182,18 +182,6 @@ Follows [published GitHub releases](/monitors/github) for a public repository. T
 }
 ```
 
-### create_incident_monitor
-
-Follows [incident reports and updates](/monitors/incidents#services) for a supported service. The default interval is two minutes.
-
-```json create_incident_monitor
-{
-  "name": "github-status",
-  "service": "github",
-  "preview": true
-}
-```
-
 ### create_earthquake_monitor
 
 Follows [USGS earthquake reports](/monitors/earthquakes). The default minimum magnitude is 4.5 and the default interval is two minutes.
@@ -261,12 +249,12 @@ Reports when a [field in a JSON document](/monitors/web#compare-a-json-field) re
 
 ### create_statuspage_monitor
 
-Follows incidents on [any site that uses Statuspage](/monitors/web#add-a-statuspage-site).
+Follows [incidents and their updates](/monitors/incidents) for a listed `service`, or for any site on Statuspage with its `url`. The default interval is two minutes.
 
 ```json create_statuspage_monitor
 {
-  "name": "twilio-status",
-  "url": "https://status.twilio.com",
+  "name": "github-status",
+  "service": "github",
   "preview": true
 }
 ```
@@ -278,7 +266,6 @@ These tools need something from the person running the server. Their pages expla
 | Tool | What it needs |
 | --- | --- |
 | [`create_stock_monitor`](/monitors/stocks) | A `symbol`, and one of `above`, `below` or `percent` |
-| [`create_price_monitor`](/monitors/prices) | A `product`, and either `above` or `below` |
 | [`create_x_monitor`](/monitors/x) | A `username` without the `@` |
 
 [Configurable monitor types](/monitors/code#configurable-types) add tools of their own. A type called `wheels`, for example, adds `create_wheels_monitor`.

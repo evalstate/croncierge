@@ -14,12 +14,9 @@ from support import build_server
 
 from croncierge import Monitor, markets
 from croncierge.markets import (
-    PriceConfig,
-    ProductPrice,
     StockConfig,
     StockQuote,
     alpaca_iex,
-    price_monitor_type,
     stock_monitor_type,
 )
 
@@ -60,39 +57,6 @@ def test_stock_configuration(settings):
     with pytest.raises(ValueError) as error:
         StockConfig.model_validate({"symbol": "ABC"} | settings)
     assert "hidden" not in str(error.value)
-
-
-@pytest.mark.parametrize(
-    "product", ["../id", "https://example.com", "#token", "123?name=x", "X" * 65]
-)
-def test_reject_invalid_product_ids(product):
-    with pytest.raises(ValueError):
-        PriceConfig(product=product, below=45)
-
-
-async def test_product_crossings_preserve_state_and_currency():
-    prices = deque([40, 55, 50, 45, 45, 40, 52, 48])
-
-    async def lookup(product):
-        assert product == "item-1"
-        price = prices.popleft()
-        return ProductPrice(price=price, currency="EUR" if price == 55 else "USD")
-
-    source = build(price_monitor_type(lookup), product="item-1", below=50)
-    first = await source.read(None)
-    assert first.events["1"].price == 40
-    with pytest.raises(ValueError, match="currency"):
-        await source.read(first.cursor)
-    armed = await source.read(first.cursor)
-    assert not armed.events
-    hit = await source.read(armed.cursor)
-    assert source.named_event(hit.events["2"]).name == "price.below"
-    assert hit.events["2"].price == 45
-    assert hit == await source.read(armed.cursor)
-    assert await source.read(hit.cursor) is None
-    reset = await source.read(hit.cursor)
-    again = await source.read(reset.cursor)
-    assert list(again.events) == ["3"]
 
 
 async def test_stock_absolute_crossing_ignores_old_samples(monkeypatch):
@@ -253,30 +217,6 @@ async def test_mcp_daily_percent_across_restarts(tmp_path, monkeypatch):
                     worker, "code-monitors", filters, cursor=cursor
                 )
                 assert not replay.events
-
-
-async def test_price_is_opt_in_and_redacts_reader_failures(tmp_path):
-    async def reader(product):
-        raise RuntimeError("secret-provider-credential")
-
-    price = price_monitor_type(reader)
-    server = build_server(tmp_path / "market.db", types=[price], scheduler="local")
-    async with Client(server) as client:
-        available = {tool.name for tool in await client.list_tools()}
-        assert (
-            "create_price_monitor" in available
-            and "create_stock_monitor" not in available
-        )
-        settings = {"product": "sku-001", "above": 10}
-        preview = await client.call_tool(
-            "create_price_monitor",
-            {"name": "alert", "preview": True, **settings},
-        )
-        assert set(preview.structured_content["events"]) == {"price.above"}
-    source = build(price, **settings)
-    with pytest.raises(ValueError, match="reader failed") as error:
-        await source.read(None)
-    assert "secret-provider-credential" not in str(error.value)
 
 
 async def test_initial_daily_match_stays_silent_after_same_day_rearm(monkeypatch):

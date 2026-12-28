@@ -15,12 +15,11 @@ These are the [web monitors](../docs/web-monitors.mdx) that come with Croncierge
 | [New articles](../docs/monitors/articles.mdx) | Posts in an RSS feed | 5 min |
 | [Web checks](../docs/monitors/web.mdx) | An HTTP status or a JSON field | 5 min |
 | [Stock alerts](../docs/monitors/stocks.mdx) | A 2% rise in MSFT | 5 min |
-| [Product prices](../docs/monitors/prices.mdx) | A price below 50 USD | 5 min |
 | [X posts](../docs/monitors/x.mdx) | New posts from NASA | 15 min |
 
 **Service incidents** · `atlassian`, `claude`, `cloudflare`, `discord`, `docker`, `figma`, `github`, `hashicorp`, `netlify`, `npm`, `openai`, `python`, `reddit`, `render`, `supabase`, `vercel`
 
-Stock alerts and X posts need an account, and product prices need a data source that’s connected to the server. `uvx croncierge --enable pypi` turns one of the others on, and `uvx croncierge --help` lists the names.
+Stock alerts and X posts need an account with a key. `uvx croncierge --enable pypi` turns one of the others on, and `uvx croncierge plugins` lists the names.
 
 Two more kinds of web monitor use an AI model. A [decision monitor](../docs/monitors/decision.mdx) answers a yes-or-no question about one page, and an [agent monitor](../docs/monitors/agent.mdx) searches the web.
 

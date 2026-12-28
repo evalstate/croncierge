@@ -149,7 +149,7 @@ class EarthquakeConfig(BaseModel):
 
 
 class IncidentsConfig(BaseModel):
-    """Watch incident updates from a supported public status page."""
+    """A monitor from before the Statuspage one took a service. It has no tool."""
 
     model_config = ConfigDict(extra="forbid")
     service: str = Field(
@@ -164,7 +164,7 @@ class IncidentsConfig(BaseModel):
     def known_service(cls, value: str) -> str:
         if value not in STATUS_SERVICES:
             raise ValueError(
-                "Choose a service listed in the schema of create_incident_monitor."
+                "Choose a service listed in the schema of create_statuspage_monitor."
             )
         return value
 
@@ -215,7 +215,6 @@ CODE_MONITORS = {
     "articles": "articles",
     "earthquake": "earthquake",
     "github": "github",
-    "incident": "incidents",
     "json": "json",
     "npm": "npm",
     "pypi": "pypi",

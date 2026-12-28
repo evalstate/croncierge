@@ -669,18 +669,7 @@ async def test_feed_dialog_uses_available_schemas(chrome, viewer):
             await route.fulfill(status=409, body="Preview only")
 
         await page.route("**/monitors", intercept)
-        await dialog.get_by_label("Monitor type").select_option("incidents")
         assert not await dialog.locator('option[value="catalog"]').count()
-        await chrome.expect(
-            dialog.get_by_role("combobox", name="Service", exact=True)
-        ).to_have_value("github")
-        await dialog.get_by_role("combobox", name="Service", exact=True).select_option(
-            "vercel"
-        )
-        await chrome.expect(dialog.get_by_label("Check every")).to_have_value("2m")
-        await dialog.get_by_role("button", name="Create monitor").click()
-        await chrome.expect(dialog.get_by_role("alert")).to_have_text("Preview only")
-        assert submissions[-1]["config"] == {"service": "vercel", "every": "2m"}
         await dialog.get_by_label("Monitor type").select_option("earthquake")
         magnitude = dialog.get_by_label("Minimum magnitude")
         await chrome.expect(magnitude).to_have_value("4.5")

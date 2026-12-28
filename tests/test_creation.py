@@ -40,7 +40,7 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
     async with Client(left) as custom, Client(right) as standard:
         tools = {t.name: t for t in await custom.list_tools()}
         others = {t.name: t for t in await standard.list_tools()}
-        assert len(others) == 42 + 10 * installed()
+        assert len(others) == 41 + 10 * installed()
         assert set(tools) - set(others) == {"create_observations_monitor"}
         assert set(tools) > set(others)
         assert {
@@ -59,9 +59,9 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
         assert "subscription" in others["create_clock"].description
         assert (
             "github"
-            in others["create_incident_monitor"].input_schema["properties"]["service"][
-                "enum"
-            ]
+            in others["create_statuspage_monitor"].input_schema["properties"][
+                "service"
+            ]["anyOf"][0]["enum"]
         )
         for invalid in [
             {"station": "x"},
@@ -130,7 +130,6 @@ async def test_nested_settings_do_not_shadow_shared_controls(tmp_path):
 
 async def test_name_mapping_is_portable_unambiguous_and_order_independent(tmp_path):
     names = [
-        "incident",
         "weather",
         "sensor/data",
         "sensor.data",
@@ -145,7 +144,7 @@ async def test_name_mapping_is_portable_unambiguous_and_order_independent(tmp_pa
     )
     tools = {creation_tool_name(kind) for kind in names}
     assert len(tools) == len(names)
-    assert not tools.intersection({"create_incident_monitor", "create_weather_monitor"})
+    assert not tools.intersection({"create_weather_monitor"})
     assert all(re.fullmatch(r"[A-Za-z0-9_]{1,64}", name) for name in tools)
     for index, order in enumerate((names, list(reversed(names)))):
         types = [MonitorType(kind, Settings, lambda _: observations) for kind in order]

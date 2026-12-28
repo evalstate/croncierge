@@ -22,7 +22,6 @@ TARGETS = {
     "pypi": ("package",),
     "github": ("repository",),
     "npm": ("package",),
-    "incidents": ("service",),
     "earthquake": ("min_magnitude",),
     "rain": ("latitude", "longitude", "day", "threshold"),
 }
@@ -56,8 +55,6 @@ class Watches:
             }:
                 continue
             fields = {k: properties[k] for k in (*targets, "every")}
-            if kind == "incidents" and not fields["service"].get("enum"):
-                continue
             if all(
                 t in schema.get("required", []) or "default" in fields[t]
                 for t in targets

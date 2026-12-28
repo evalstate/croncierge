@@ -64,7 +64,6 @@ async def test_standalone_tool_surface(client):
         "create_pypi_monitor",
         "create_npm_monitor",
         "create_github_monitor",
-        "create_incident_monitor",
         "create_earthquake_monitor",
         "create_weather_monitor",
         "post",

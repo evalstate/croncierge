@@ -1,4 +1,4 @@
-"""Sampled price crossings. Operators choose the data source and hold credentials."""
+"""Sampled stock prices. Operators choose the data source and hold credentials."""
 
 from __future__ import annotations
 
@@ -30,38 +30,19 @@ from .monitors import Batch, MonitorError
 ALPACA = ("APCA_API_KEY_ID", "APCA_API_SECRET_KEY")
 _US = ZoneInfo("America/New_York")
 Amount = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
-Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 Symbol = Annotated[str, Field(pattern=r"^[A-Z]{1,6}(\.[A-Z])?$")]
 _SYMBOL = TypeAdapter(Symbol)
 
 
-class _Threshold(BaseModel):
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-    above: Amount | None = None
-    below: Amount | None = None
-    every: Interval = "5m"
-
-    @model_validator(mode="after")
-    def one_condition(self) -> Self:
-        names = ["above", "below"]
-        if isinstance(self, StockConfig):
-            names.append("percent")
-        if sum(getattr(self, key) is not None for key in names) != 1:
-            raise ValueError(f"Choose exactly one of {', '.join(names)}.")
-        return self
-
-    def matches(self, price: float) -> bool:
-        if self.above is not None:
-            return price > self.above
-        assert self.below is not None
-        return price < self.below
-
-
-class StockConfig(_Threshold):
+class StockConfig(BaseModel):
     """US stock in USD. Choose above, below or a signed percent from the daily open.
     Alert on an initial match. Percent fires at most once per New York trading date.
     """
 
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    above: Amount | None = None
+    below: Amount | None = None
+    every: Interval = "5m"
     symbol: Symbol
     percent: (
         Annotated[float, Field(strict=True, gt=-100, allow_inf_nan=False)] | None
@@ -71,26 +52,18 @@ class StockConfig(_Threshold):
     )
 
     @model_validator(mode="after")
-    def nonzero(self) -> Self:
+    def one_condition(self) -> Self:
+        if [self.above, self.below, self.percent].count(None) != 2:
+            raise ValueError("Choose exactly one of above, below, percent.")
         if self.percent == 0:
             raise ValueError("Use a nonzero signed percent.")
         return self
 
-
-class PriceConfig(_Threshold):
-    """An operator's product ID and one price threshold, above or below.
-    Alert on an initial match. Crossing back re-arms the alert.
-    """
-
-    product: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
-    currency: Currency = "USD"
-
-
-class ProductPrice(BaseModel):
-    """Current single-item price from an authorized reader."""
-
-    price: Amount
-    currency: Currency
+    def matches(self, price: float) -> bool:
+        if self.above is not None:
+            return price > self.above
+        assert self.below is not None
+        return price < self.below
 
 
 class StockQuote(BaseModel):
@@ -100,11 +73,6 @@ class StockQuote(BaseModel):
     timestamp: AwareDatetime
     open_price: Amount | None = None
     open_timestamp: AwareDatetime | None = None
-
-
-class ProductAlert(ProductPrice):
-    product: str
-    threshold: Amount
 
 
 class StockAlert(BaseModel):
@@ -117,7 +85,6 @@ class StockAlert(BaseModel):
 
 
 StockReader = Callable[[str], Awaitable[StockQuote]]
-PriceReader = Callable[[str], Awaitable[ProductPrice]]
 
 
 class _Position(BaseModel):
@@ -133,13 +100,13 @@ def _now() -> datetime:
 
 @dataclass(frozen=True)
 class _Market(PublicMonitor):
-    config: StockConfig | PriceConfig = field(kw_only=True)
-    reader: StockReader | PriceReader = field(kw_only=True, repr=False)
+    config: StockConfig = field(kw_only=True)
+    reader: StockReader = field(kw_only=True, repr=False)
 
     async def poll(self, cursor: str | None) -> Batch | None:
         config = self.config
         pos = _Position.model_validate_json(cursor) if cursor else _Position()
-        key = config.symbol if isinstance(config, StockConfig) else config.product
+        key = config.symbol
         try:
             async with asyncio.timeout(20):
                 sample = await self.reader(key)
@@ -150,70 +117,54 @@ class _Market(PublicMonitor):
 
         threshold = config.above or config.below
         daily: date | None = None
-        if isinstance(config, PriceConfig):
+        if not isinstance(sample, StockQuote):
+            raise TypeError("Expected a stock quote.")
+        at = sample.timestamp.astimezone(UTC)
+        now = _now()
+        day = at.astimezone(_US).date()
+        if (
+            not now - timedelta(minutes=15) <= at <= now
+            or day != now.astimezone(_US).date()
+            or pos.last_trade
+            and at <= pos.last_trade
+        ):
+            return None
+        new_day = (
+            pos.last_trade is not None and day != pos.last_trade.astimezone(_US).date()
+        )
+        pos.last_trade = at
+        move = None
+        if config.percent is not None:
+            daily = day
+            if pos.alerted_day == day:
+                return None
+            opening = sample.open_timestamp
             if (
-                not isinstance(sample, ProductPrice)
-                or sample.currency != config.currency
-            ):
-                raise ValueError("Expected a product price in the configured currency.")
-            assert threshold is not None
-            matched = config.matches(sample.price)
-            alert = ProductAlert(
-                product=key,
-                price=sample.price,
-                currency=sample.currency,
-                threshold=threshold,
-            )
-        else:
-            if not isinstance(sample, StockQuote):
-                raise TypeError("Expected a stock quote.")
-            at = sample.timestamp.astimezone(UTC)
-            now = _now()
-            day = at.astimezone(_US).date()
-            if (
-                not now - timedelta(minutes=15) <= at <= now
-                or day != now.astimezone(_US).date()
-                or pos.last_trade
-                and at <= pos.last_trade
+                not opening
+                or opening > at
+                or opening.astimezone(_US).date() != day
+                or sample.open_price is None
             ):
                 return None
-            new_day = (
-                pos.last_trade is not None
-                and day != pos.last_trade.astimezone(_US).date()
-            )
-            pos.last_trade = at
-            move = None
-            if config.percent is not None:
-                daily = day
-                if pos.alerted_day == day:
-                    return None
-                opening = sample.open_timestamp
-                if (
-                    not opening
-                    or opening > at
-                    or opening.astimezone(_US).date() != day
-                    or sample.open_price is None
-                ):
-                    return None
-                # Compare at the threshold before rounding for presentation.
-                threshold = config.percent
-                base = Decimal(str(sample.open_price))
-                move = (Decimal(str(sample.price)) - base) * 100 / base
-                target = Decimal(str(threshold))
-                matched = move >= target if threshold > 0 else move <= target
-                if new_day:
-                    pos.matched = False
-            else:
-                matched = config.matches(sample.price)
-            assert threshold is not None
-            alert = StockAlert(
-                symbol=key,
-                price=sample.price,
-                timestamp=at,
-                threshold=threshold,
-                open_price=sample.open_price if daily else None,
-                move_percent=float(move) if move is not None else None,
-            )
+            # Compare at the threshold before rounding for presentation.
+            threshold = config.percent
+            base = Decimal(str(sample.open_price))
+            move = (Decimal(str(sample.price)) - base) * 100 / base
+            target = Decimal(str(threshold))
+            matched = move >= target if threshold > 0 else move <= target
+            if new_day:
+                pos.matched = False
+        else:
+            matched = config.matches(sample.price)
+        assert threshold is not None
+        alert = StockAlert(
+            symbol=key,
+            price=sample.price,
+            timestamp=at,
+            threshold=threshold,
+            open_price=sample.open_price if daily else None,
+            move_percent=float(move) if move is not None else None,
+        )
 
         was_matched, pos.matched = pos.matched, matched
         if was_matched or not matched:
@@ -254,22 +205,6 @@ def stock_monitor_type(reader: StockReader | None = None) -> MonitorType[StockCo
 async def _alpaca(symbol: str) -> StockQuote:
     key_id, secret_key = map(_env.read, ALPACA)
     return await alpaca_iex(key_id=key_id, secret_key=secret_key)(symbol)
-
-
-def price_monitor_type(reader: PriceReader) -> MonitorType[PriceConfig]:
-    """The reader must authorize product IDs and return current prices."""
-
-    def build(config: PriceConfig) -> _Market:
-        kind = "above" if config.above else "below"
-        return _Market(
-            "price",
-            every=interval_seconds(config.every),
-            config=config,
-            reader=reader,
-            events={f"price.{kind}": ProductAlert},
-        )
-
-    return MonitorType("price", PriceConfig, build, cadence_field="every")
 
 
 def alpaca_iex(*, key_id: str, secret_key: str) -> StockReader:

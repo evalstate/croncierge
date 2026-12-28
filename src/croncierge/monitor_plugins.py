@@ -282,6 +282,9 @@ class CodeMonitors(MonitorPlugin):
         names = [each.name for each in kinds]
         if len(set(names)) < len(names):
             raise ValueError("Two types of monitor have the same name.")
+        if "statuspage" in saved:
+            # For monitors from when a listed service had a type of its own.
+            saved.add("incidents")
         public = {k: model for k, model in PUBLIC_TYPES.items() if k in saved}
         if public:
             # Monitors saved by 0.1.0a1 can have this type, which isn't a tool.
