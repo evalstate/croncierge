@@ -1,85 +1,165 @@
 ---
-title: "Testing Croncierge"
-sidebarTitle: "Servers and monitors"
-description: "Check that an agent wakes up, verify delivery from a running server, and test a monitor against a known change."
+title: "Testing"
+description: "Ways to try a server and its plugins."
 ---
 
-A clock makes a useful first test because its deadline is predictable. Within a few seconds, you can see whether the server recorded the event, whether a subscriber received it, and whether the agent started another turn. Once that works, you can test a monitor without having to guess whether a missing alert means the source stayed quiet or delivery failed.
+The quickest way to try a server is to connect an agent to it from a terminal and ask for something. [fast-agent](https://fast-agent.ai) is a small command-line agent that supports MCP Events, and [uv](https://docs.astral.sh/uv/getting-started/installation/) can run it without installing anything. Plugins and monitors can also be tested with pytest.
 
-## Test an agent with fast-agent
+## With an agent
 
-[Start fast-agent with Croncierge](/quickstart#try-it-in-a-terminal). The quickstart connects it to your running server. To test an existing deployment, [check its endpoint directly](#test-a-running-server).
+fast-agent needs an API key for a model, for example in `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. This command opens a chat that’s connected to a server on the default port.
 
-<Prompt description="Compare the scheduled time with the callback">
-Use Croncierge to wake me in 15 seconds. Subscribe to clocks named bell, then create a clock named bell. Tell me the deadline and end your turn. When the callback arrives, report the event timestamp and how late it was relative to the deadline.
+```bash
+uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp --model gpt-6-luna
+```
+
+The first run asks `Install the recommended fast-agent plugins? [Y/n]` before the chat opens. Croncierge works with either answer. A request in plain English is then enough to test a clock.
+
+<Prompt description="Test a clock">
+Use Croncierge to set a clock for one minute from now, with the note: check the build. When it goes off, tell me what the note says and what time it is.
 </Prompt>
 
-Leave the session open and the prompt idle. The first reply confirms that the agent set the clock. The evidence that the callback worked is a **second turn without any additional input**.
+This is what fast-agent printed for that prompt in a real run. Lines marked `[...]` were cut to make it shorter. Everything after the event happened a minute later, with nothing typed in between.
 
-The [event](/reference/event#clock-firing) carries both times. `data.payload.scheduled_for` is the deadline and `timestamp` is when Croncierge recorded the firing. Their difference measures how late the clock fired. Network delivery and model generation add to the time it takes for the reply to appear.
+```text
+I’ll subscribe to the clock event first, then create the one-minute clock
+and wait for it to fire.
 
-To inspect the event without paying for a model call, use the [quickstart’s instructions for running without an API key](/quickstart#try-it-in-a-terminal). In `passthrough` mode, fast-agent displays the incoming event in a new turn. You supply the subscription and tool call yourself.
+[...]
+  ✓ events events clocks
+  ✓ 127_0_0_1_8765_mcp.create_clock
 
-## Test a running server
+The clock is set for 02:48:01 UTC with the note “check the build.” I’ll
+report the note and firing time when it goes off.
+  ● events · 127_0_0_1_8765_mcp/clocks
+    {
+      "name": "build-check",
+      "payload": {
+        "clock": "build-check",
+        "context": {},
+        "note": "check the build",
+        "scheduled_for": "2026-12-28T02:48:01.062526Z"
+      },
+      "type": "clock.fired"
+    }
+    subscription b6452ddc021b
 
-A separate listener makes it possible to close the caller and still observe the callback. Run these commands with the [server](/hosting#start-a-server) running. For another deployment, use its MCP URL in both terminals. The commands below assume a local server without authentication.
+The clock went off at 02:48:01 UTC. The note says: “check the build.”
+```
 
-In the first terminal, subscribe to a fresh clock name.
+The same chat works for any plugin, including a new one that’s still being written. `/events list` shows the subscriptions that the server offers.
+
+### Without a model
+
+fast-agent has a test model called `passthrough` that needs no API key. It runs the exact tool calls it’s given, which is handy for checking events without paying for a model.
+
+```bash
+uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp --model passthrough
+```
+
+The first line below subscribes to a clock, and the second one creates it. `127_0_0_1_8765_mcp` is fast-agent’s name for the server, taken from its address. Eight seconds later, the chat shows the event.
+
+```text
+/events subscribe 127_0_0_1_8765_mcp clocks '{"clocks":["build-check"]}'
+***CALL_TOOL create_clock {"name":"build-check","when":"in 8s","note":"Check the build."}
+```
+
+## Event delivery
+
+`croncierge listen` prints the events that a server sends, which helps to tell a server problem from an agent problem. This command waits for a clock called `bell-test`.
 
 ```bash
 uvx croncierge listen clocks bell-test --once --url http://127.0.0.1:8765/mcp
 ```
 
-Wait for **Listening**. A subscription can open before the clock exists. In the second terminal, set the clock.
+Once it prints **Listening**, a second terminal can create the clock.
 
 ```bash
 uvx fastmcp call http://127.0.0.1:8765/mcp create_clock \
   --input-json '{"name":"bell-test","when":"in 8s","note":"Delivery check"}' --json
 ```
 
-The caller prints a receipt and exits. The listener should receive a `clock.fired` event with the note `Delivery check` and exit. Compare `structured_content.next_at` in the receipt with `data.payload.scheduled_for` in the event. Both should represent the same instant.
-
-If the listener stays quiet past the deadline, look up the clock’s recent events.
+Eight seconds later, the first terminal prints a `clock.fired` event with the note and exits. If nothing arrives, `list_events` shows whether the clock went off.
 
 ```bash
 uvx fastmcp call http://127.0.0.1:8765/mcp list_events plugin=clocks name=bell-test
 ```
 
-- **The firing is listed.** The clock worked. Check that the listener used the same server and exact clock name, and that the subscription opened before the firing. A [new subscription](/subscriptions#catch-the-first-alert) starts with future events.
-- **Nothing is listed.** The list starts empty each time the server does. Check the deadline in the receipt and confirm the scheduler was running. For a polling monitor, inspect `check.status` with [`get_monitor`](/reference/tools#get_monitor) to see whether the last check succeeded.
+If the clock is in that list, the listener was connected to a different server or name, or it [subscribed too late](/subscriptions#subscribing-before-something-exists). An empty list means that the clock is still waiting, or that the server has restarted since. A second try needs a new clock name.
 
-Use a new name in all three commands for each run. A completed clock stays listed for a day.
+## A plugin
 
-## Test a custom monitor
+A FastMCP client can connect to a server inside a test, so a plugin can be tested without opening a port. This one tests the `builds` plugin from the [welcome page](/welcome#custom-plugins). It reports a few build results and counts the events that come out.
 
-A monitor test needs a change you can trigger on demand. The [Python monitor example](/monitors/custom#write-a-monitor) watches a directory for Python wheels. Building a wheel changes the directory immediately, so the test controls exactly when the monitor has something to report.
+```python test_builds.py
+import pytest
+from fastmcp import Client
+from fastmcp_events import EventsClientExtension, poll_events_mcp
 
-### Check the monitor logic
+from builds import builds
+from croncierge import Croncierge
 
-Call `await monitor.read(cursor)` to run one check directly. The [wheel monitor test](/monitors/custom#test-a-monitor) supplies file names and modification times in memory. Save `wheels.py` and `test_wheels.py` from that guide in one folder and run the test there.
+
+@pytest.fixture
+async def client(tmp_path):
+    server = Croncierge(tmp_path / "test.db")
+    server.add_plugin(builds)
+    async with Client(server, extensions=[EventsClientExtension()]) as client:
+        yield client
+
+
+@pytest.mark.parametrize(
+    ("results", "expected"),
+    [([True, False], 1), ([True, False, False], 1), ([False], 0)],
+)
+async def test_only_new_failures_send_an_event(client, results, expected):
+    main = {"branches": ["main"]}
+    start = await poll_events_mcp(client, "builds", main)
+
+    for passed in results:
+        await client.call_tool("report_build", {"branch": "main", "passed": passed})
+
+    new = await poll_events_mcp(client, "builds", main, cursor=start.cursor)
+    assert len(new.events) == expected
+```
+
+```bash
+uv run --with croncierge --with pytest-asyncio \
+  pytest -q -o asyncio_mode=auto test_builds.py
+```
+
+The first `poll_events_mcp` call returns a cursor for the current position, and the second one returns everything sent since then.
+
+## A code monitor
+
+A [code monitor](/monitors/code) can be tested without a server by calling `read` with a cursor. This test for `wheels.py` replaces the function that lists the files, so there’s no need for real wheels.
+
+```python test_wheels.py
+import wheels
+
+
+async def test_rebuild(monkeypatch):
+    files = {"example.whl": 1}
+    monkeypatch.setattr(wheels, "wheels", lambda: files)
+    monitor = wheels.WheelMonitor("test")
+
+    first = await monitor.read(None)
+    assert first is not None and not first.events
+    assert await monitor.read(first.cursor) is None
+
+    files["example.whl"] = 2
+    change = await monitor.read(first.cursor)
+    assert change is not None
+    assert change.events == {"example.whl:2": wheels.WheelBuilt(file="example.whl")}
+
+    restarted = wheels.WheelMonitor("test")
+    assert await restarted.read(first.cursor) == change
+    assert await restarted.read(change.cursor) is None
+```
 
 ```bash
 uv run --with croncierge --with pytest-asyncio \
   pytest -q -o asyncio_mode=auto test_wheels.py
 ```
 
-The most useful assertion concerns what happens when a worker restarts. Read the same changed directory twice with different starting points.
-
-| Cursor supplied to a fresh worker | Expected result |
-| --- | --- |
-| Last cursor saved before the build | The same build appears with the same event key. |
-| Cursor saved after the build | The build produces no further event. |
-
-This checks that a retry can recover a build and that later checks remember it. It takes no scheduler, network connection, or model.
-
-### Check delivery with the FastMCP Client
-
-For an automated test, a FastMCP Client can subscribe to the server and assert the exact payload an agent would receive. Run Croncierge’s [integration test](https://github.com/jlowin/croncierge/blob/main/tests/test_docs.py) from a clone of the repository.
-
-```bash
-uv run --locked pytest -q tests/test_docs.py::test_wheels_guide_emits_a_new_build_after_its_baseline
-```
-
-The test starts an in-process server with the local scheduler. It waits for both the push subscription and the monitor’s first checkpoint before creating a file. That ordering matters because the wheel monitor treats files present during its first check as existing builds. The test then verifies the monitor name, event type and filename.
-
-To include Dagster in the test, [load the monitor into a running server](/monitors/custom#write-a-monitor), wait for the first successful check, and build a wheel with the listener connected. The same `wheel.built` event should arrive through the HTTP endpoint.
+The last two assertions cover a restart. A check that was interrupted before its result was saved gives the same result again, and one that was saved has nothing more to report.

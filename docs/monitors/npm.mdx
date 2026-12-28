@@ -1,60 +1,50 @@
 ---
 title: "npm releases"
-description: "Follow new versions of a public npm package, including packages with a scope."
+description: "New versions of an npm package."
 ---
 
-## Subscribe to a package
+The npm monitor reports new stable versions of one npm package. An agent can set it up from a prompt like this one.
 
-<Prompt description="MCP TypeScript SDK on npm">
-Subscribe to Croncierge’s npm monitor for @modelcontextprotocol/sdk. Send me the version, publication date, and link for each new release.
+<Prompt description="Follow the MCP TypeScript SDK on npm">
+Subscribe to Croncierge’s npm monitor for @modelcontextprotocol/sdk. Send me the version, publication date and link for each new release.
 </Prompt>
 
-Send this to an agent [connected to Croncierge](/quickstart#connect-your-own-agent). Use the package name you’d type after `npm install`. Keep the `@modelcontextprotocol/` prefix for this SDK. A package like `typescript` needs only its name.
+It checks npm every ten minutes by default. The first check records the versions that are already out, and each new one after that sends an event. Moving the `latest` tag to an older version doesn’t count as a release.
 
-Croncierge checks npm every ten minutes by default. The first check records existing versions quietly. After that, you’ll hear about each new stable version. Moving the `latest` tag to an existing version won’t send an alert.
+## Tool call
 
-To confirm that Croncierge found the package, ask your agent for [the last successful check](/monitors/ready-made#check-a-monitor) of the SDK on npm.
+[`create_npm_monitor`](/reference/tools#create_npm_monitor) takes the full package name, including the scope if it has one. The name of the monitor itself can’t contain an `@`.
+
+```json create_npm_monitor
+{
+  "name": "mcp-sdk",
+  "package": "@modelcontextprotocol/sdk",
+  "every": "10m"
+}
+```
+
+The agent then [subscribes](/subscriptions) to the monitor by name. Adding `"kinds": ["major"]` limits it to major versions.
+
+```json web-monitors
+{"monitors": ["mcp-sdk"]}
+```
 
 ## Release details
 
-The [npm registry](https://registry.npmjs.org/@modelcontextprotocol%2Fsdk) lists version 1.1.0 on January 3, 2025. A new monitor skips past releases like this one.
+This is the event for version 1.1.0 of the SDK, which came out in January 2025.
 
-You can also limit your Croncierge subscription to major releases.
-
-<Accordion title="MCP request and subscription">
-  Use [`create_npm_monitor`](/reference/tools#create_npm_monitor) with the full scoped package name. The local monitor name must omit the `@` sign.
-
-  ```json create_npm_monitor
-  {
-    "name": "mcp-sdk",
+```json data
+{
+  "name": "mcp-sdk",
+  "type": "npm.release",
+  "payload": {
     "package": "@modelcontextprotocol/sdk",
-    "every": "10m"
+    "version": "1.1.0",
+    "kind": "minor",
+    "url": "https://www.npmjs.com/package/@modelcontextprotocol/sdk/v/1.1.0",
+    "published_at": "2025-01-03T09:03:45.881000Z"
   }
-  ```
+}
+```
 
-  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this monitor, use its name and skip creation.
-
-  ```json web-monitors
-  {"monitors": ["mcp-sdk"]}
-  ```
-
-  For major releases only, add `"kinds": ["major"]` to the subscription. Croncierge follows stable `X.Y.Z` versions, including older maintenance branches. It excludes prereleases and versions with build metadata.
-</Accordion>
-
-<Accordion title="Historical callback data">
-  Here’s the `data` field of a [`web-monitors` callback](/reference/event) for the historical example.
-
-  ```json data
-  {
-    "name": "mcp-sdk",
-    "type": "npm.release",
-    "payload": {
-      "package": "@modelcontextprotocol/sdk",
-      "version": "1.1.0",
-      "kind": "minor",
-      "url": "https://www.npmjs.com/package/@modelcontextprotocol/sdk/v/1.1.0",
-      "published_at": "2025-01-03T09:03:45.881000Z"
-    }
-  }
-  ```
-</Accordion>
+The monitor follows versions of the form `X.Y.Z`, including patches to older ones. It leaves out prereleases and versions with build metadata.

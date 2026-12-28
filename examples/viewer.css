@@ -1,14 +1,14 @@
 :root {
   color-scheme: light dark;
-  --page: light-dark(#fff, #16192f);
-  --ink: light-dark(#181e42, #f3f4ff);
-  --quiet: light-dark(#5d637e, #afb6d6);
-  --accent: light-dark(#1f55d6, #8fb6ff);
-  --solid: light-dark(#1f55d6, #8fb6ff);
-  --over-solid: light-dark(#fff, #151936);
-  --gold: #f7bd14;
-  --line: light-dark(#d8ddf1, #383e61);
-  --wash: light-dark(#f4f6ff, #222743);
+  --page: light-dark(#fff, #161618);
+  --ink: light-dark(#18181b, #f4f4f5);
+  --quiet: light-dark(#63636b, #a6a6ad);
+  --accent: light-dark(#0b7489, #7cc4f5);
+  --solid: light-dark(#0b7489, #7cc4f5);
+  --over-solid: light-dark(#fff, #0c1a24);
+  --bell: #ff9e6b;
+  --line: light-dark(#e6e6e9, #323237);
+  --wash: light-dark(#f7f7f8, #202024);
   --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 * {
@@ -104,7 +104,7 @@ summary::before {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--gold);
+  background: var(--bell);
 }
 #connection.live::before {
   background: var(--accent);
@@ -346,8 +346,8 @@ details[data-stage="received"] summary {
   font-weight: 600;
 }
 details[data-stage="received"] summary::before {
-  background: var(--gold);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 16%, transparent);
+  background: var(--bell);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--bell) 16%, transparent);
 }
 pre {
   margin: 0 0 8px 24px;
@@ -385,7 +385,7 @@ dialog {
   padding: 30px;
 }
 dialog::backdrop {
-  background: #080b23a6;
+  background: #0f0f11a6;
 }
 #close, #closeMonitor {
   font-size: 26px;

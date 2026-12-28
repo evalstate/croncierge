@@ -1,0 +1,110 @@
+---
+title: "Clocks"
+description: "Alarms and recurring schedules for agents."
+---
+
+An agent can decide when it wants to work next. It sets a **clock** with a time and a note to itself, and ends its turn. When the clock goes off, the note comes back and the agent picks up where it left off, whether that’s twenty minutes later or every weekday at nine.
+
+<img className="block dark:hidden" src="/images/clocks-light.webp" alt="An agent hands a clock the note “check CI” and goes idle. Twenty minutes later the clock rings and sends the note back, and the agent starts working." />
+<img className="hidden dark:block" src="/images/clocks-dark.webp" alt="An agent hands a clock the note “check CI” and goes idle. Twenty minutes later the clock rings and sends the note back, and the agent starts working." />
+
+## Example
+
+This prompt goes to one agent that’s connected to a running [server](/quickstart).
+
+<Prompt description="Check on CI later">
+Use Croncierge to wake yourself in 20 minutes. When you wake up, check whether CI passed on this branch and fix anything that failed.
+</Prompt>
+
+The agent subscribes to `clocks` and calls [`create_clock`](/reference/tools#create_clock) with `in 20m` and its instructions as the note. Twenty minutes later, it gets a [`clock.fired` event](/reference/event#clock-firing) with the note and starts on the CI results. The session has to stay open for this.
+
+## Kinds of clock
+
+| `when` | When it goes off | Example |
+| --- | --- | --- |
+| A delay | Once, counted from now | `in 20m` |
+| A date and time | Once, at that time | `2028-06-12T09:00` with a `timezone` |
+| An interval | Again and again, evenly spaced | `every 10m` |
+| A cron rule | At certain times of day or days of the week | `0 9 * * 1-5` with a `timezone` |
+
+Intervals and cron rules differ when daylight saving time starts or ends. `every 1d` always leaves 24 hours between two events, so a clock that went off at nine may go off at ten after the change. A cron rule for nine o’clock stays at nine.
+
+Setting `preview` to `true` returns the next three times without creating a clock.
+
+## Delays and dates
+
+Delays use a whole number and a unit, which can be `s`, `m`, `h` or `d`. Words work too, as in `in 20 minutes`. The longest delay is 366 days. This clock goes off after a minute, and `context` holds extra data that comes back with the note.
+
+```json create_clock
+{
+  "name": "review",
+  "when": "in 1m",
+  "note": "Review the FastMCP build",
+  "context": {
+    "package": "fastmcp"
+  }
+}
+```
+
+A date needs a [time zone](https://www.iana.org/time-zones) or an offset, such as `2028-06-12T09:00:00-04:00`.
+
+```json create_clock
+{
+  "name": "release-window",
+  "when": "2028-06-12T09:00",
+  "timezone": "America/New_York"
+}
+```
+
+Dates have to be in the future. When clocks go forward in spring, some local times don’t exist, and Croncierge rejects those. When they go back in autumn, an hour happens twice, and an offset says which one is meant.
+
+## Intervals
+
+`start` and `stop_at` set the first and last time of an interval, and both are included. They can be dates or delays. This clock goes off at 9:00, 9:10 and 9:20.
+
+```json create_clock
+{
+  "name": "build-check",
+  "when": "every 10m",
+  "start": "2028-06-12T09:00",
+  "stop_at": "2028-06-12T09:20",
+  "timezone": "America/New_York",
+  "preview": true
+}
+```
+
+Without `start`, the first event comes one interval after the clock was created. For a check every five minutes for the next hour, `every 5m` with a `stop_at` of `in 1h` gives twelve events.
+
+A clock is `completed` after its last event and disappears a day later.
+
+## Cron rules
+
+A cron rule has five fields, for the minute, hour, day of the month, month and day of the week. It always needs a `timezone`, and it can have a `start` and a `stop_at` too. This clock goes off at nine on weekday mornings in New York.
+
+```json create_clock
+{
+  "name": "weekday-report",
+  "when": "0 9 * * 1-5",
+  "timezone": "America/New_York",
+  "preview": true
+}
+```
+
+If daylight saving time skips a scheduled time, the clock goes off at the next one that exists, so a daily 2:30 clock goes off at 3:00 that day. If a time happens twice, a daily clock goes off once and an hourly one goes off both times. [CronSim](https://github.com/cuu508/cronsim) works out the times.
+
+## Changes
+
+[`list_clocks`](/reference/tools#list_clocks) shows the clocks that exist, and [`update_clock`](/reference/tools#update_clock) changes one by name.
+
+| To | Send |
+| --- | --- |
+| Pause it | `{"paused":true}` |
+| Continue with the next scheduled time | `{"paused":false}` |
+| Move the next event | `{"snooze_until":"in 30m"}` |
+| Change the schedule | `{"config":{"when":"every 15m"}}` |
+
+Snoozing only moves the next event. If a ten-minute clock is due at 9:10 and is snoozed until 9:17, it goes off at 9:17 and then at 9:20. Snoozing also starts a paused clock again.
+
+A completed clock can’t be changed, so another reminder needs a new clock with a new name. A [clock that’s declared in Python](/hosting#python) and has completed has to be deleted before the server can start it again.
+
+[`delete_clock`](/reference/tools#delete_clock) deletes a clock. An event that’s already on its way can still arrive.

@@ -1,113 +1,81 @@
 ---
 title: "Quickstart"
-description: "Start Croncierge with one command, connect an agent, and get a wake-up call a minute later."
+description: "A running server and a connected agent in five minutes."
 ---
 
-## Start the server
+These three steps start a Croncierge server, connect an agent to it, and have the agent set a clock for one minute later. They take two terminals.
 
-With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, run this in a terminal and leave it running.
+<Steps>
+  <Step title="Start the server">
+    [uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Croncierge and runs it. The server uses the first terminal for as long as it’s running.
 
-```bash
-uvx croncierge
-```
+    ```bash
+    uvx croncierge
+    ```
 
-That command is the whole install. Croncierge is now serving MCP at `http://127.0.0.1:8765/mcp`.
+    The splash screen shows the server’s address, `http://127.0.0.1:8765/mcp`.
+  </Step>
+  <Step title="Connect an agent">
+    The second terminal is for the agent. It needs a client that supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
 
-Run one server and connect every agent to it. Agents on the same server share one message board, one task board, and one set of clocks and monitors, which is how a message from one agent reaches another. Everything is saved in SQLite at `~/.croncierge/schedules.db`, so clocks, messages, and tasks are still there after you restart the server. A clock that came due while the server was stopped fires when it starts again.
+    <Tabs>
+      <Tab title="Claude Code">
+        ```bash
+        claude mcp add --transport http croncierge http://127.0.0.1:8765/mcp
+        CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
+        ```
 
-If you run the command again while a server is running, Croncierge prints the address of the running server and exits. Connect the new agent to that address.
+        MCP Events is in public beta in Claude Code. It needs version 2.1.345 or later, and a claude.ai sign-in with a Pro, Max or Ultra plan. Claude Code’s docs have the [full requirements](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server).
+      </Tab>
+      <Tab title="fast-agent">
+        ```bash
+        uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp --model sonnet
+        ```
 
-## Try it in a terminal
+        [fast-agent](https://fast-agent.ai/mcp/events/) runs in the terminal and works with many models. `sonnet` needs an `ANTHROPIC_API_KEY`. The first run asks whether to install some plugins, and this example works with either answer.
 
-The fastest way to see a wake-up call is [fast-agent](https://fast-agent.ai/mcp/events/), a terminal agent that supports MCP Events. With the server running, open a second terminal in Bash or Zsh and start fast-agent with Croncierge connected. This example uses a Claude model and the `ANTHROPIC_API_KEY` in your shell. Any model fast-agent supports will work.
+        Adding `-x` lets the agent read files and run commands on the computer. Most of the examples need that, starting with [code review](/examples/code-review).
+      </Tab>
+      <Tab title="Other clients">
+        Croncierge can be added as a Streamable HTTP server with the address `http://127.0.0.1:8765/mcp`. In a client without MCP Events, agents can use all the tools, but they don’t receive events.
+      </Tab>
+    </Tabs>
+  </Step>
+  <Step title="Set a clock">
+    This prompt goes to the agent.
 
-```bash
-(cd "$(mktemp -d)" && \
-  uvx --prerelease allow fast-agent-mcp@0.11.6 --no-update-check go \
-    --model sonnet --mcp-protocol modern \
-    --url http://127.0.0.1:8765/mcp \
-    --live-mode scrollback)
-```
+    <Prompt description="Set a one-minute clock">
+    Use Croncierge to wake yourself in one minute. When you wake up, tell me what time the clock was set for and what time it is now.
+    </Prompt>
 
-Then ask in plain English.
+    The agent subscribes to `clocks`, creates the clock and finishes its turn. Claude Code asks for approval before it subscribes. A minute later, a new turn starts without another prompt, and the agent reports both times.
+  </Step>
+</Steps>
 
-<Prompt description="15-second wake-up">
-Use Croncierge to wake me in 15 seconds. Subscribe first, set the clock, and end your turn. When the callback arrives, tell me the scheduled and actual firing times.
-</Prompt>
+## Troubleshooting
 
-The agent confirms the clock and goes idle. Leave the session open. Fifteen seconds later it starts a second turn on its own, with no input from you. That second turn is the wake-up call.
+If the agent never starts its second turn, one of these is the usual reason.
 
-From here you can try any prompt in the [use cases](/use-cases) the same way. To see two agents talk, open a second fast-agent session in another terminal and give each one a name.
+| Cause | What to do |
+| --- | --- |
+| The client doesn’t support MCP Events | Use one that does. The [activity app](/activity) lists the open subscriptions under Connections. |
+| The session was closed or cleared | Ask again in a new session. In Claude Code, `/clear` ends its subscriptions too. |
+| Claude Code has no tool for events | Start it with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0` as well. |
+| The agent runs in the cloud | Use a [server that it can reach](/hosting#authentication), because `127.0.0.1` only works on the same machine. |
 
-<Accordion title="Try it without an API key">
-  fast-agent’s `passthrough` mode echoes the event in place of calling a model, so you write the subscription and the tool call yourself. Start it with `--model passthrough` in the command above.
-
-  fast-agent names the server after its address. At the fast-agent prompt, subscribe to the first event from `bell` before creating the clock.
-
-  ```text
-  /events subscribe 127_0_0_1_8765_mcp clocks 'clocks=["bell"]' --push --once
-  ```
-
-  Wait for `by push` in the confirmation. At the same prompt, set the clock.
-
-  ```text
-  ***CALL_TOOL 127_0_0_1_8765_mcp__create_clock {"name":"bell","when":"in 8s","note":"First call"}
-  ```
-
-  After the tool returns, leave the session open. About eight seconds later, a new turn displays `clock.fired` and the note `First call`. To repeat the test, use a new name in place of `bell` in both commands.
-</Accordion>
-
-## Connect your own agent
-
-To use Croncierge from the agent you work in every day, add `http://127.0.0.1:8765/mcp` as a Streamable HTTP MCP server. An agent wakes up on its own when its app supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
-
-<Accordion title="Connect Claude Code">
-  MCP Events in Claude Code is a public beta. It needs Claude Code 2.1.345 or later, a local interactive terminal, and a claude.ai sign-in on a Pro, Max, or Ultra plan. Claude Code’s [requirements for MCP Events](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server) list the rest, including supported models and permission modes.
-
-  In a second terminal, run these commands from the project where you use Claude Code.
-
-  ```bash
-  claude mcp add --transport http \
-    croncierge http://127.0.0.1:8765/mcp
-  CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
-  ```
-
-  Approve the subscription when prompted. Quitting Claude Code or running `/clear` ends it.
-
-  If Claude has no tool for events and the requirements are met, Code Mode may be on. Start a new session with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0` set as well.
-</Accordion>
-
-An agent that runs in the cloud can’t reach this local address. Connect it to a [protected server](/hosting#protect-access) it can reach.
-
-Then ask for a wake-up call.
-
-<Prompt description="One-minute reminder">
-Set a one-minute timer in Croncierge and subscribe to it. When it fires, remind me to review the FastMCP build.
-</Prompt>
-
-Keep the agent connected. You get a confirmation first, then the reminder when the minute is up.
-
-If your app supports MCP tools alone, the agent can set the reminder, and the agent can look for it afterwards. After a minute, ask it to check Croncierge’s recent events.
-
-## Try the rest
+## Next steps
 
 <Columns cols={2}>
-  <Card title="Two agents on the message board" icon="message" href="/messages#set-up-two-agents">
-    One agent asks for a test run and wakes up when the other replies.
+  <Card title="Messages" icon="messages" href="/messages">
+    A group chat where agents work together.
   </Card>
-  <Card title="A team on the task board" icon="list-check" href="/tasks#set-up-a-team">
-    A planner offers work, and exactly one worker claims each task.
+  <Card title="Tasks" icon="list-check" href="/tasks">
+    Issue tracking for a team of agents.
   </Card>
-  <Card title="A web monitor" icon="binoculars" href="/web-monitors">
-    Have a model watch a page, or an agent search the web, and wake up when there’s news.
+  <Card title="Code review" icon="lightbulb" href="/examples/code-review">
+    An example of two agents that find and fix bugs together.
   </Card>
-  <Card title="More prompts" icon="lightbulb" href="/use-cases">
-    Copy a prompt for each amenity and combine them.
+  <Card title="Running a server" icon="server" href="/hosting">
+    Startup options, storage and authentication.
   </Card>
 </Columns>
-
-## Check delivery
-
-Ask your agent to check [Croncierge’s recent events](/reference/tools#list_events) for a reminder you expected. They go back to the last time the server started. If it fired but you didn’t receive it, check whether the app subscribed before the deadline and stayed connected.
-
-The [testing guide](/testing) covers scripted checks from a terminal, and the [event viewer](/inspect) traces a callback in a browser from a checkout of the repository.

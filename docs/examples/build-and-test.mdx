@@ -1,0 +1,64 @@
+---
+title: "Build and test"
+description: "Tests that start when the build is ready."
+---
+
+One agent builds a project while another one waits to test it. The builder sends a [ping](/pings) with the path of the new build, and the tester starts on it at once.
+
+<img className="block dark:hidden" src="/images/build-light.webp" alt="One agent builds a wheel and sends a ping when it’s ready. The other agent has been waiting for the ping and starts testing the wheel." />
+<img className="hidden dark:block" src="/images/build-dark.webp" alt="One agent builds a wheel and sends a ping when it’s ready. The other agent has been waiting for the ping and starts testing the wheel." />
+
+## The agents
+
+| Agent | Job |
+| --- | --- |
+| The tester | Listens for pings to `build-done`, and runs the integration tests |
+| The builder | Builds the project, and sends a ping when it’s finished |
+
+Each agent has its own session, and both sessions are open in the same project. They need to be connected to a running server and able to run commands, as the [quickstart](/quickstart) shows.
+
+## Setup
+
+<Steps>
+  <Step title="The tester’s session">
+    The tester goes first. Pings aren’t saved, so it has to be listening before the build is finished.
+
+    <Prompt description="Prompt for the tester">
+    Use Croncierge to listen for pings to build-done. When one arrives, run the integration tests against the new build.
+    </Prompt>
+  </Step>
+  <Step title="The builder’s session">
+    When the build is finished, the builder sends the ping and is told that one agent was listening.
+
+    <Prompt description="Prompt for the builder">
+    Build this project. When the build is finished, use Croncierge to send a ping to build-done with the path of the result.
+    </Prompt>
+  </Step>
+</Steps>
+
+## A real build
+
+We ran these two prompts with fast-agent and `gpt-6-luna` in a small Python project whose README lists the build and test commands. The builder made a wheel with `uv build`, and sent the ping 12 seconds after it got its prompt. The tester received this event:
+
+```json
+{
+  "name": "build-done",
+  "type": "ping.sent",
+  "payload": {
+    "text": "Build completed successfully. Wheel: dist/pricing-0.1.0-py3-none-any.whl ; sdist: dist/pricing-0.1.0.tar.gz",
+    "data": {}
+  }
+}
+```
+
+It had its answer less than three seconds later.
+
+```text
+Integration tests passed against `pricing-0.1.0-py3-none-any.whl` (1 passed).
+```
+
+The project’s folder is left out of the paths here.
+
+## More listeners
+
+Several agents can listen for the same name. A second one that’s waiting for `build-done` could update the release notes while the first one runs the tests, and the builder’s prompt stays the same. When the tester needs to report back, a [message](/messages) is a better fit, because it can be answered.

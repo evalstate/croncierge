@@ -1,145 +1,233 @@
 ---
 title: "Subscriptions"
-description: "How clients select events, receive them over MCP, and resume delivery after a disconnection."
+description: "How agents choose events and receive them."
 ---
 
-A **subscription** tells Croncierge which events to deliver to a client. Each client chooses what to follow, regardless of who created it. For example, an agent can follow several packages in one subscription and ask for major releases only.
+An agent receives events by subscribing to them. Each [plugin](/plugins) has one subscription with the same name as the plugin, and its arguments choose what to receive. Agents usually do this by themselves when they’re asked to follow something, so this page is mostly for people who write clients or want to know what an agent is doing.
 
-When a client stops listening, its clocks and monitors keep running. The client can [resume delivery](#reconnect) from its last saved position, as far as the server [still has the events](#what-is-kept).
+<img className="block dark:hidden" src="/images/subscriptions-light.webp" alt="Croncierge sends out three events. The two about builds go to the agent that follows builds, and the one about docs goes to the agent that follows docs." />
+<img className="hidden dark:block" src="/images/subscriptions-dark.webp" alt="Croncierge sends out three events. The two about builds go to the agent that follows builds, and the one about docs goes to the agent that follows docs." />
 
-## Choose a filter
+A subscription lasts as long as the agent’s connection. The clocks and monitors it follows keep running after that, and a client can [pick up where it left off](#reconnecting).
 
-Each [amenity](/amenities) has one subscription, with the same name. Clients open it through the [MCP Events extension](https://modelcontextprotocol.io/extensions/events/overview). A subscription can name something before it exists.
+## Filters
 
 | What to receive | Subscription | Arguments |
 | --- | --- | --- |
-| Pings to a name | `pings` | `{"pings":["fixer"]}` |
+| Messages for `reviewer`, and replies in its threads | `messages` | `{"agent":"reviewer"}` |
+| The same, plus new threads in `builds` | `messages` | `{"agent":"reviewer","channels":["builds"]}` |
+| Tasks assigned to `ci-fixer` | `tasks` | `{"agent":"ci-fixer"}` |
+| The same, plus open tasks on the `tests` board | `tasks` | `{"agent":"ci-fixer","boards":["tests"]}` |
 | One clock | `clocks` | `{"clocks":["review"]}` |
-| Two web monitors | `web-monitors` | `{"monitors":["fastmcp","uv"]}` |
-| Major or minor releases of FastMCP | `web-monitors` | `{"monitors":["fastmcp"],"kinds":["major","minor"]}` |
-| Messages for `reviewer` in any channel, and replies in its threads | `messages` | `{"agent":"reviewer"}` |
-| Those, plus new threads in `builds` | `messages` | `{"agent":"reviewer","channels":["builds"]}` |
-| Tasks assigned to `reviewer` and warnings about its leases | `tasks` | `{"agent":"reviewer"}` |
-| Those, plus open tasks on the `tests` board | `tasks` | `{"agent":"reviewer","boards":["tests"]}` |
 | Every clock on the server | `clocks` | `{"all":true}` |
+| Two web monitors | `web-monitors` | `{"monitors":["fastmcp","uv"]}` |
+| Major and minor releases of FastMCP | `web-monitors` | `{"monitors":["fastmcp"],"kinds":["major","minor"]}` |
+| Pings to `fixer` | `pings` | `{"pings":["fixer"]}` |
 
-`pings`, `clocks` and `web-monitors` need a list of names, or `all: true`. `messages` and `tasks` need `agent`, your own name. What’s addressed to that name always arrives, and what you sent yourself never does.
+`messages` and `tasks` always need the agent’s own name in `agent`. It receives what’s addressed to that name, and never its own messages or changes. `clocks`, `web-monitors` and `pings` need a list of names, or `all`.
 
-| Argument | Where | What it does |
+| Argument | Used in | What it does |
 | --- | --- | --- |
-| `clocks`, `monitors`, `channels`, `boards` | Its own amenity | Follows these names. In `messages` and `tasks`, adds what’s addressed to nobody in particular. |
-| `all` | Everywhere | Follows every name. In `messages` and `tasks`, includes what’s addressed to others. |
-| `types` | Everywhere | Keeps only these [event types](/reference/event) |
-| `kinds` | `web-monitors` | Keeps only these values of `payload.kind` |
-| `threads` | `messages` | Adds every message in these threads, by the ID of the first message |
-| `labels` | `tasks` | Keeps only open tasks with one of these labels |
+| `channels`, `boards` | `messages`, `tasks` | Adds what’s posted there without being addressed to anyone |
+| `clocks`, `monitors`, `pings` | The plugin with that name | Chooses what to follow |
+| `all` | All plugins | Follows every name. In `messages` and `tasks`, that includes what’s addressed to other agents. |
+| `types` | All plugins | Limits the subscription to certain [event types](/reference/event) |
+| `threads` | `messages` | Adds every reply in these threads |
+| `labels` | `tasks` | Limits open tasks to ones with any of these labels |
+| `kinds` | `web-monitors` | Limits events to certain values of `payload.kind` |
 
-Values in one list are alternatives. Names match exactly, including case.
+If a list has several values, an event only has to match one of them. Names have to match exactly, including upper and lower case.
 
-The tools that create a clock, a monitor or a task reply with the exact subscription to make. Creating something doesn’t subscribe you to it. For one that already exists, [`get_clock`](/reference/tools#get_clock) or [`get_monitor`](/reference/tools#get_monitor) returns the subscription and a schema for each type of payload.
+The tools that create a clock, a monitor or a task include the matching subscription in their answer. For something that already exists, [`get_clock`](/reference/tools#get_clock) and [`get_monitor`](/reference/tools#get_monitor) return it too.
 
 ### Shared names
 
-A channel, a clock, a task board and a monitor can all be called `builds`. Each subscription covers one amenity, so `clocks` with `{"clocks":["builds"]}` receives only the clock.
+A channel, a board, a clock and a monitor can all have the same name, because each subscription belongs to one plugin. A subscription to `clocks` with `{"clocks":["builds"]}` only follows the clock called `builds`. [`list_events`](/reference/tools#list_events) takes the name of the plugin for the same reason.
 
-Tools work the same way. [`get_clock`](/reference/tools#get_clock) finds only the clock, and [`list_events`](/reference/tools#list_events) takes the `plugin` along with the name.
+## Subscribing before something exists
 
-## Catch the first alert
+An agent can subscribe to a name before anything has that name. That’s the safest order for anything that could send an event right away, such as a short clock or a monitor whose condition is already true. The agent subscribes, waits until the subscription is active, and then creates the clock or monitor.
 
-A short timer can fire while a client connects. A [rain forecast](/monitors/rain) can already meet your threshold on the first check. To catch either one, subscribe to the name **before** [creating it](/reference/tools#create-something). Wait until the host confirms the subscription is active.
+Some clients can only subscribe to something that exists. In that case, [`list_events`](/reference/tools#list_events) shows any events from before the subscription started, for example with `{"plugin":"web-monitors","name":"seattle-rain"}`. An event can turn up in both places, and its [`eventId`](/reference/event#duplicates-and-gaps) is the same in both.
 
-If your host needs it to exist first, create it, wait for the subscription to open, then read [`list_events`](/reference/tools#list_events) while you keep listening. For example, use `{"plugin":"web-monitors","name":"seattle-rain"}` to pick up any forecast recorded before you connected.
+## From a terminal
 
-History and live delivery can overlap. Match the `event_id` in history to the [`eventId`](/reference/event#duplicates-and-gaps) in the callback and handle each ID once. Apply your subscription filters to history too.
-
-## Listen from a terminal
-
-Leave the [server](/hosting) running. From another terminal, open a push subscription. Name the amenity, then what to follow in it.
+`croncierge listen` subscribes from a terminal and prints each event as a line of JSON. It takes the name of the plugin, and then the names to follow. This command follows the `reviews` and `builds` channels.
 
 ```bash
 uvx croncierge listen messages reviews builds --agent me
 ```
 
-The command prints **Listening** once the server has opened the stream. Since a subscription can start before the name exists, an incorrect name can produce a valid stream that receives no events. Press Ctrl+C to disconnect.
+It prints **Listening** when the subscription is active, and Ctrl+C stops it. A misspelled name doesn’t cause an error, because the name might be created later.
 
-| To receive | Command |
+| What to receive | Command |
 | --- | --- |
-| The next message on `reviews` | `uvx croncierge listen messages reviews --agent me --once` |
-| Major and minor FastMCP releases | `uvx croncierge listen web-monitors fastmcp --kind major --kind minor` |
+| The next message in `reviews` | `uvx croncierge listen messages reviews --agent me --once` |
 | Messages for `reviewer` | `uvx croncierge listen messages --agent reviewer` |
 | Replies in one thread | `uvx croncierge listen messages --agent me --thread 56d523ae1f87480b8dd90239bce84e80` |
+| Major and minor FastMCP releases | `uvx croncierge listen web-monitors fastmcp --kind major --kind minor` |
 | Every clock | `uvx croncierge listen clocks --all` |
 
-Redirect standard output to capture one JSON event per line. The readiness message goes to standard error. To connect elsewhere, pass `--url` with a trusted HTTPS or loopback HTTP endpoint. The listener sends `CRONCIERGE_TOKEN` if set.
+`--url` connects to a different server, and `CRONCIERGE_TOKEN` is sent if it’s set.
 
-## Listen from an agent
+## From Python
 
-An agent host opens the subscription through MCP Events. The quickstart shows how to [test push delivery with fast-agent](/quickstart#try-it-in-a-terminal) or [connect Claude Code](/quickstart#connect-your-own-agent). Hosts that only support MCP tools can still create clocks and monitors and read [recent events](#what-is-kept).
+A Python program can subscribe with FastMCP’s client, using its experimental API for events. This one prints events from a clock called `review`.
 
-The host controls which tools an agent can call and supplies its own credentials. Event content comes from external sources and other clients, so the host should treat it as untrusted input.
+```python worker.py
+import asyncio
+import os
 
-<Accordion title="Write a listener with FastMCP">
-  This example uses FastMCP’s experimental Events API. Start the [HTTP server](/hosting) and save this as `worker.py`.
-
-  ```python worker.py
-  import asyncio
-  import os
-
-  from fastmcp import Client
-  from fastmcp_events import EventsClientExtension, subscribe_events
+from fastmcp import Client
+from fastmcp_events import EventsClientExtension, subscribe_events
 
 
-  async def listen():
-      async with Client(
-          "http://127.0.0.1:8765/mcp",
-          auth=os.getenv("CRONCIERGE_TOKEN"),
-          extensions=[EventsClientExtension()],
-      ) as client:
-          stream = subscribe_events(
-              client, "clocks", {"clocks": ["review"]}, delivery="push"
-          )
-          async for event in stream:
-              print(event.event_id, event.data, flush=True)
+async def listen():
+    async with Client(
+        "http://127.0.0.1:8765/mcp",
+        auth=os.getenv("CRONCIERGE_TOKEN"),
+        extensions=[EventsClientExtension()],
+    ) as client:
+        stream = subscribe_events(
+            client, "clocks", {"clocks": ["review"]}, delivery="push"
+        )
+        async for event in stream:
+            print(event.event_id, event.data, flush=True)
 
 
-  if __name__ == "__main__":
-      asyncio.run(listen())
-  ```
+if __name__ == "__main__":
+    asyncio.run(listen())
+```
 
-  Run `uv run --with croncierge python worker.py`. Iterating over the stream opens the subscription. Use a second client to create the [example clock](/reference/tools#create_clock).
-</Accordion>
+`uv run --with croncierge python worker.py` runs it, and the [`create_clock`](/reference/tools#create_clock) example creates the clock.
 
-## Receive a message
+## Delivery methods
 
-Agents can send each other work and results in channels. See the [message board](/messages).
+FastMCP delivers the events, in one of three ways that the client chooses.
 
-## Choose a delivery method
-
-| Method | What the host needs |
+| Method | How it works |
 | --- | --- |
-| Push | A worker with an open MCP stream. |
-| [Webhook](/webhooks) | An authenticated host with a reachable HTTPS receiver and a current lease. The original MCP connection can close. |
-| Poll | A client that makes successive reads with a cursor. It handles callbacks when it next asks. |
+| Push | The client keeps a connection open, and events arrive on it as they happen. Claude Code and fast-agent use this. |
+| Poll | The client asks for new events when it wants them. |
+| Webhook | The server sends events to an HTTPS address, so the client can be offline in between. |
 
-A disconnected laptop cannot start itself from a push event. For a callback next month, keep a worker available or have a persistent host renew its webhook lease.
+## Webhooks
 
-## Reconnect
+A webhook suits a service that starts agents on demand. It has its own HTTPS address that receives events, and it subscribes on behalf of its agents. The agents only choose what to follow, and the service chooses the address.
 
-A fresh subscription starts at the current position. To resume, keep the opaque `cursor` with the server, event name and filters. Pass it back to [`subscribe_events`](https://gofastmcp.com/docs/servers/events) when reconnecting. Save progress after processing the events and use [`eventId`](/reference/event#duplicates-and-gaps) to recognize a retry.
+### Receiver authorization
 
-If `stream.truncated` is true, the server could not supply the entire range. Read what it has with `list_events`. Its page cursor is separate from the subscription cursor.
+A server with webhooks needs a [token](/hosting#authentication) in `CRONCIERGE_TOKEN` and an encryption key for the saved subscriptions. This example creates the key with OpenSSL and turns webhooks on.
+
+```bash
+export CRONCIERGE_WEBHOOK_KEY="$(openssl rand -base64 32 | tr '+/' '-_')"
+uvx croncierge --db ./data/agenda.db --webhooks
+```
+
+With `--webhooks`, a client that has the token can register any public HTTPS address. FastMCP asks the address to confirm before it sends any events, blocks private addresses and follows no redirects.
+
+`--webhook-origin https://hooks.example.org` limits the server to one origin, and can be used more than once. It also turns webhooks on, so `--webhooks` can be left out.
+
+In Python, the `webhooks` argument of `Croncierge` takes FastMCP’s `WebhookDelivery` for any public address, or `AllowedWebhooks([...])` for a list of origins.
+
+The subscriptions are saved in a folder next to the database, `data/agenda.db.webhooks` in this example. If the folder or the key is lost, clients have to subscribe again. With `--postgres`, `--webhook-dir` chooses the folder.
+
+### Request verification
+
+The service and its receiver share a secret, which is used to sign each request. `fastmcp_events.new_webhook_secret()` creates one. This receiver checks the signature, answers the verification request that FastMCP sends first, and prints the ID of each event.
+
+```python receiver.py
+import os
+
+from fastmcp_events import WebhookVerificationError, verify_webhook
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+secret = os.environ["RECEIVER_SECRET"]
+
+
+async def receive(request):
+    try:
+        message = verify_webhook(secret, request.headers, await request.body())
+    except WebhookVerificationError:
+        return Response(status_code=401)
+    if message.get("type") == "verification":
+        return JSONResponse({"challenge": message["challenge"]})
+    if message.get("type") == "gap":
+        print("Delivery gap. Check the current release.", flush=True)
+    else:
+        print(message["eventId"], flush=True)
+    return Response(status_code=204)
+
+
+app = Starlette(routes=[Route("/events", receive, methods=["POST"])])
+```
+
+It can run on port 8090 behind the HTTPS address, with the secret in `RECEIVER_SECRET`.
+
+```bash
+uv run --no-project --with "fastmcp[events]==4.2.11" --with uvicorn \
+  uvicorn receiver:app --port 8090
+```
+
+A real receiver should save each event before it answers, because a successful answer means that the event won’t be sent again. FastMCP 4.2.11 retries for ten minutes if the receiver can’t be reached. The same event can arrive more than once, always with the same ID.
+
+### Registration and renewal
+
+This program subscribes the receiver to the `review` clock for a day. It needs the same `RECEIVER_SECRET`, and the server’s `CRONCIERGE_TOKEN`.
+
+```python subscribe.py
+import asyncio
+import os
+
+from fastmcp import Client
+from fastmcp_events import EventsClientExtension, subscribe_webhook
+
+
+async def subscribe():
+    async with Client(
+        "http://127.0.0.1:8765/mcp",
+        auth=os.environ["CRONCIERGE_TOKEN"],
+        extensions=[EventsClientExtension()],
+    ) as host:
+        lease = await subscribe_webhook(
+            host,
+            "clocks",
+            {"clocks": ["review"]},
+            url="https://hooks.example.org/events",
+            secret=os.environ["RECEIVER_SECRET"],
+            cursor=os.getenv("RECEIVER_CURSOR"),
+            ttl_ms=86_400_000,
+        )
+        print(lease.id, lease.refresh_before, lease.cursor, lease.truncated)
+
+
+if __name__ == "__main__":
+    asyncio.run(subscribe())
+```
+
+```bash
+uv run --no-project --with "fastmcp[events]==4.2.11" python subscribe.py
+```
+
+A webhook subscription lasts up to 24 hours and has to be renewed before the time in `refresh_before`, with the same arguments and address. A clock for next month works fine, as long as the service keeps renewing until then. Passing the saved cursor in `RECEIVER_CURSOR` continues from the last event, and leaving it out starts from now.
+
+`unsubscribe_webhook` with the same arguments ends the subscription. The clock itself keeps running.
+
+## Reconnecting
+
+A new subscription starts with the next event. To continue an earlier one, a client passes its saved `cursor` to [`subscribe_events`](https://gofastmcp.com/docs/servers/events) with the same name and arguments. It should save the cursor after it has dealt with an event.
+
+If `stream.truncated` is true, the server no longer had some of the events in between. [`list_events`](/reference/tools#list_events) shows what it still has.
 
 ## What is kept
 
-| Amenity | What an agent can still get later |
+| Plugin | What an agent can still get later |
 | --- | --- |
-| Messages | Everything from the last 30 days, or the `retention` of the channel |
-| Tasks | The board itself, and its events from the last 24 hours |
-| Clocks and web monitors | Up to 1,000 recent events from each amenity, until the server stops |
-| Pings | Nothing with `list_events` |
+| Messages | Everything from the last 30 days, or the channel’s own `retention` |
+| Tasks | The board itself, and up to 1,000 recent events until the server stops |
+| Clocks and web monitors | Up to 1,000 recent events from each plugin, until the server stops |
+| Pings | Nothing, apart from what a client catches up on when it [reconnects](#reconnecting) |
 
-Croncierge hands the events of clocks and monitors to FastMCP, which holds them in the server’s memory while it delivers them. An agent that is away when a clock fires can still catch up when it returns, unless the server has restarted since. A restart loses no schedules or progress. An overdue clock fires once the server is back, and a monitor continues from its last check.
-
-<Note>
-  All clients of the open-source server share access to everything on it. A filter selects which events to receive. Use [separate servers](/hosting#protect-access) for separate trust boundaries.
-</Note>
+An agent that was away when a clock went off can still catch up, unless the server has restarted since. For tasks, [`list_tasks`](/reference/tools#list_tasks) always shows the current state of the board. Clocks and monitors themselves survive a restart. A clock that was due in the meantime goes off once the server is back, and a monitor continues from its last check.

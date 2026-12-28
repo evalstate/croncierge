@@ -1,44 +1,42 @@
 ---
 title: "Stock alerts"
-description: "Follow a US stock’s price or its percentage change from the daily open."
+description: "Price alerts for US stocks."
 ---
 
-Stock alerts require a [market data connection](#connect-a-market-data-source) on your Croncierge server. If your operator has enabled it, give your agent the ticker and the move you care about.
+The stock monitor reports when a US stock passes a price, or moves by a percentage since the market opened. It needs a [source of market data](#connect-a-market-data-source) on the server. With one in place, an agent can set up an alert from a prompt like this one.
 
-<Prompt description="Microsoft shares">
-Use Croncierge’s stock monitor to alert me when MSFT is up at least 2% from today’s open. Include the opening price, latest trade price, and trade time.
+<Prompt description="Follow Microsoft shares">
+Use Croncierge’s stock monitor to tell me when MSFT is up at least 2% from today’s open. Include the opening price, the latest price and the time of the trade.
 </Prompt>
 
-Croncierge checks every five minutes by default. If the first eligible trade is already up 2% or more from the open, you’ll get an alert on that check. Otherwise, you’ll hear when a later check finds a qualifying trade. Percentage alerts fire at most once per New York trading date.
+It checks every five minutes by default, and a move that starts and ends between two checks goes unnoticed. The first check can send an event if the stock already qualifies.
 
-For a dollar alert, the price must be strictly above or below the amount you chose. This can happen on the first check. You’ll get another alert only if the price returns to the threshold or crosses back and then meets your condition again. A move between checks can go unnoticed.
+A percentage alert is sent at most once per trading day. A price alert is sent again if the price goes back to the threshold or crosses it, and then passes it once more.
 
-<Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) for `msft-move` before creating the monitor.
+## Tool call
 
-  ```json web-monitors
-  {"monitors": ["msft-move"]}
-  ```
+An agent should [subscribe](/subscriptions#subscribing-before-something-exists) before it creates the monitor, because the stock may already qualify.
 
-  Use [`create_stock_monitor`](/reference/tools#more-monitor-tools) with exactly one of `percent`, `above`, or `below`. Use `2` for a rise of at least 2% or `-2` for a decline of at least 2%.
+```json web-monitors
+{"monitors": ["msft-move"]}
+```
 
-  ```json create_stock_monitor
-  {
-    "name": "msft-move",
-    "symbol": "MSFT",
-    "percent": 2,
-    "every": "5m"
-  }
-  ```
+[`create_stock_monitor`](/reference/tools#other-monitor-tools) takes a ticker and one of `percent`, `above` or `below`. A `percent` of `-2` waits for a fall of at least 2%.
 
-  A `stock.percent` event includes `symbol`, `price`, `timestamp`, `threshold`, `open_price`, and `move_percent` in its payload. Dollar alerts use `stock.above` or `stock.below`.
-</Accordion>
+```json create_stock_monitor
+{
+  "name": "msft-move",
+  "symbol": "MSFT",
+  "percent": 2,
+  "every": "5m"
+}
+```
+
+The `stock.percent` event has the `symbol`, `price`, `timestamp`, `threshold`, `open_price` and `move_percent`. Price alerts are `stock.above` and `stock.below`.
 
 ## Connect a market data source
 
-The supplied Alpaca reader uses IEX trades only. Prices can differ from a consolidated US market quote. Use a trusted server because its clients can start checks against the operator’s data account.
-
-Save this as `stock_server.py` in the directory where you [start the server](/hosting#start-a-server). Supply the Alpaca credentials to the server process through the environment variables shown below. Keep credentials out of prompts and monitor settings.
+Croncierge has a reader for [Alpaca](https://alpaca.markets) that uses trades from the IEX exchange, so its prices can differ a little from a quote for the whole US market. This file connects it.
 
 ```python stock_server.py
 import os
@@ -52,7 +50,7 @@ reader = alpaca_iex(
 monitor_types = [stock_monitor_type(reader)]
 ```
 
-Start Croncierge and pass both variables to the embedded Dagster workers by name.
+With both keys set in the environment, this starts a server that uses it.
 
 ```bash
 uvx croncierge --db stocks.db \
@@ -60,8 +58,8 @@ uvx croncierge --db stocks.db \
   --monitor-env APCA_API_KEY_ID --monitor-env APCA_API_SECRET_KEY
 ```
 
-Try the MSFT subscription above. For another authorized data source, pass an async function that takes a symbol and returns a `StockQuote` to `stock_monitor_type`.
+Everyone who can use the server can start checks that use this Alpaca account. With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), the file and the keys belong on its workers.
 
-Croncierge skips trades more than 15 minutes old, future trades, and trades from a different New York date. It only uses trades newer than the last one processed. A percentage check also needs an opening price dated that same day. A [successful check](/monitors/ready-made#check-a-monitor) can therefore produce no alert outside market hours.
+For a different source, `stock_monitor_type` accepts any async function that takes a ticker and returns a `StockQuote`.
 
-If you [run Dagster separately](/dagster#connect-data-sources), configure the reader and credentials on the workers instead of using `--monitor-env`.
+Croncierge ignores trades that are more than 15 minutes old and trades from another day. Percentage alerts also need an opening price from the same day. Outside market hours, a check can therefore succeed without having anything to compare.

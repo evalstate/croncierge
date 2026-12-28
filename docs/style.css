@@ -30,9 +30,21 @@
 }
 [data-layout-item="page-title"] {
   text-wrap: balance;
-  color: light-dark(#171d42, #f6f7ff);
+  color: light-dark(#18181b, #f4f4f5);
   letter-spacing: -0.035em;
 }
 [data-layout-item="sidebar-item"][aria-current="page"] {
-  background-color: light-dark(#e6ebff, #273254);
+  background-color: light-dark(#e4f3f8, #1b2a34);
+}
+
+/* The live picture on the welcome page, drawn by world.js. */
+.world {
+  height: clamp(240px, 30vw, 330px);
+  margin: 1.5rem 0;
+}
+.world-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
 }

@@ -1,176 +1,107 @@
 ---
 title: "Decision monitor"
-description: "A model evaluates the pages you choose. Ask a question and get an alert as soon as the answer is yes."
+sidebarTitle: "Decision"
+description: "Yes-or-no questions about a web page."
 ---
 
-A decision monitor uses a model to evaluate information you point it to. It watches a page you choose and asks a model a yes-or-no question about the text, which costs less than running an agent. If you don’t know which page to watch, use an [agent monitor](/monitors/agent), where an agent collects the information.
+A decision monitor reads one web page and asks an AI model a yes-or-no question about it. That suits questions that depend on what a page says, such as whether an incident affects a certain feature. It costs less than an [agent monitor](/monitors/agent), because the model only sees one page and gives one answer.
 
-To follow incident updates, use a [service incident monitor](/monitors/incidents). For a specific field, try a [JSON check](/monitors/web#compare-a-json-field). Both work without a model.
+A [code monitor](/monitors/code#included-monitors) is exact and free, so it’s the better choice for a status page or a single field in an API.
 
-If the answer depends on how you interpret the text, your operator can enable either of these previews. You can [point a model at one page](#follow-an-answer) or [let it choose which approved pages to read](#ask-about-approved-pages).
+<img className="block dark:hidden" src="/images/status-light.webp" alt="A web monitor asks whether publishing is broken. The answer is no twice and then changes to yes, and an idle agent gets the answer." />
+<img className="hidden dark:block" src="/images/status-dark.webp" alt="A web monitor asks whether publishing is broken. The answer is no twice and then changes to yes, and an idle agent gets the answer." />
 
-## Follow an answer
+## A yes-or-no answer
 
-<Prompt description="Publishing packages on npm">
-Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.
+This prompt sets up a monitor that follows one kind of incident on npm’s status page.
+
+<Prompt description="Follow publishing problems on npm">
+Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every ten minutes. Tell me if an active incident affects package publishing, and when it’s over.
 </Prompt>
 
-Croncierge reads the page you specify. It asks the model about the text on the first check and again when the text changes.
+The agent should [subscribe](/subscriptions#subscribing-before-something-exists) before it creates the monitor, because the answer may already be yes.
 
-If the model finds an active incident on the first check, you’ll get an alert with the page link. Otherwise, the monitor waits for a “yes.” You’ll hear again when the incident clears. An uncertain answer leaves the last definite answer in place.
+```json web-monitors
+{"monitors": ["npm-publishing"]}
+```
 
-<Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor.
+```json create_decision_monitor
+{
+  "name": "npm-publishing",
+  "url": "https://status.npmjs.org/",
+  "question": "Is there an active incident affecting package publishing?",
+  "model": "typesafe:jev-latest",
+  "every": "10m"
+}
+```
 
-  ```json web-monitors
-  {"monitors": ["npm-publishing"]}
-  ```
+The first yes sends a `monitor.matched` event with the address of the page. The next event is `monitor.cleared`, once the answer has changed to no. If the model isn’t sure, the last clear answer stands.
 
-  Call [`create_decision_monitor`](/reference/tools#create_decision_monitor) with a question the page can answer on its own.
+The model is only asked again when the text of the page has changed, so checking often costs little on a page that rarely changes.
 
-  ```json create_decision_monitor
-  {
-    "name": "npm-publishing",
-    "url": "https://status.npmjs.org/",
-    "question": "Is there an active incident affecting package publishing?",
-    "model": "typesafe:jev-latest",
-    "every": "10m"
-  }
-  ```
+## New posts
 
-  The first “yes” sends `monitor.matched`. Further “yes” answers stay quiet until a “no” sends `monitor.cleared`. Each callback contains the page URL and `payload.matched`, a boolean.
+A decision monitor can also follow the links on a page. This one looks for posts about FastMCP on the Prefect blog.
 
-  Croncierge skips inference when the extracted text, question, instructions, model name, and threshold are unchanged since the last decision, even if that decision was uncertain. A failed model call retries on a later check.
-</Accordion>
-
-## Follow new posts
-
-<Prompt description="FastMCP on the Prefect blog">
+<Prompt description="Posts about FastMCP on the Prefect blog">
 Use Croncierge’s decision monitor to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
 </Prompt>
 
-With `links`, the monitor remembers which links it has seen on the page. The first check records the existing posts quietly. After that, Croncierge opens each new post once, asks the model your question, and tells you about the ones that answer “yes.” A check with no new posts makes no model calls. Leave out the question and model to hear about every new link.
+```json web-monitors
+{"monitors": ["prefect-fastmcp"]}
+```
 
-If the site publishes an RSS feed or sitemap and you want every post, an [article monitor](/monitors/articles) does that without a model.
+```json create_decision_monitor
+{
+  "name": "prefect-fastmcp",
+  "url": "https://www.prefect.io/blog",
+  "links": "/blog/",
+  "question": "Is this post about FastMCP?",
+  "model": "typesafe:jev-latest",
+  "every": "1h"
+}
+```
 
-<Accordion title="MCP request and subscription">
-  Subscribe to the monitor by name.
+`links` is the start of the address that the posts have in common. The first check records the posts that are already there. After that, Croncierge opens each new post, asks the model about it, and sends a `monitor.found` event with the `url` and `title` if the answer is yes. Each post is only judged once.
 
-  ```json web-monitors
-  {"monitors": ["prefect-fastmcp"]}
-  ```
+One check asks about up to five new posts by default and leaves the rest for the next one. If a post can’t be opened, the model judges its title. Without a question, the monitor reports every new link and doesn’t need a model. If a site has an RSS feed, an [article monitor](/monitors/articles) does the same with less work.
 
-  Then call [`create_decision_monitor`](/reference/tools#create_decision_monitor) with the path that posts have in common.
+## Settings
 
-  ```json create_decision_monitor
-  {
-    "name": "prefect-fastmcp",
-    "url": "https://www.prefect.io/blog",
-    "links": "/blog/",
-    "question": "Is this post about FastMCP?",
-    "model": "typesafe:jev-latest",
-    "every": "1h"
-  }
-  ```
+| Setting | What it does |
+| --- | --- |
+| `question` | The yes-or-no question |
+| `instructions` | More detail about what counts as a yes |
+| `model` | The model that answers, as `provider:model` |
+| `threshold` | How sure the model has to be, from 0.5 to 1. The default is 0.9, and anything lower counts as unsure. |
+| `links` | The start of the path of the links to follow |
 
-  Each matching post sends one `monitor.found` with its `url` and link text in `title`. A “no” or an uncertain answer is final for that post. If a post can’t be opened, the model judges its title.
+There are two sorts of model to choose from. A decision model such as `typesafe:jev-latest` is made for yes-or-no questions and gives a probability with each answer. An ordinary language model such as `anthropic:claude-haiku-5-5` works too, but its probability is only its own estimate, so `threshold` means less.
 
-  Croncierge follows links on the same origin only, ignores query strings, and reads no page that needs JavaScript. It asks about up to five new posts per check and leaves the rest for the next one. If the model fails, the same posts are tried again.
-</Accordion>
+[`update_monitor`](/reference/tools#update_monitor) can change the model later, and the monitor remembers what it has already seen.
 
-## Ask about approved pages
+## Server setup
 
-<Prompt description="Publishing with provenance">
-Use Croncierge’s prompt monitor to check hourly for active npm incidents affecting package publishing with provenance. Tell me when an incident starts or clears and include the source link.
-</Prompt>
-
-On December 11, 2026, npm [resolved a publishing delay](https://status.npmjs.org/incidents/mt54q6hdbt5g). The words “publish with provenance” remained on the [status page](https://status.npmjs.org/) for days afterward. Asking about **active** incidents helps distinguish current problems from past ones.
-
-With a `prompt` monitor, a model chooses which approved pages to read and can request a second page before answering. It can’t search the web or open arbitrary links. Each check uses the model, even when the pages haven’t changed, and can incur charges.
-
-You’ll get the first “yes” and a link to the cited page, even if the incident was already active. The model must quote a page it read during that check. Croncierge verifies that the quote appears in the text. Check the source before acting because the model can still misinterpret it.
-
-<Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor.
-
-  ```json web-monitors
-  {"monitors": ["npm-provenance"]}
-  ```
-
-  Your operator must have approved npm’s status page. The [`create_prompt_monitor`](/reference/tools#more-monitor-tools) tool lists the approved page IDs. Pass a question and an optional check interval. The default interval is one hour. Set `model` to use something other than the operator’s default.
-
-  ```json create_prompt_monitor
-  {
-    "name": "npm-provenance",
-    "question": "Does npm report an active incident affecting package publishing with provenance?",
-    "every": "1h"
-  }
-  ```
-
-  The first supported “yes” sends `prompt.matched`. Repeated answers and an initial “no” stay quiet. A change from “yes” to “no” sends `prompt.cleared`. The payload contains `matched` and the cited URL in `source`. The quote stays out of the callback.
-
-  An unknown answer leaves the last supported answer in place. A missing or unmatched quote fails the check. Use [`get_monitor`](/reference/tools#get_monitor) to check for retries.
-</Accordion>
-
-## Enable decision monitors
-
-Use Python 3.11 to 3.13 and set the API key of your model’s provider.
+The server needs an API key for the model’s provider. [Dagster AI](https://pypi.org/project/dagster-ai/), which makes the calls, runs on Python 3.11 to 3.13.
 
 ```bash
 export OPENAI_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
-A decision monitor can read any public HTTPS page. It refuses addresses inside your network and doesn’t follow redirects. A page can have up to 40,000 characters of text and 2 MiB of HTML. A larger page fails the check, and the reason appears in `check.error`. To allow only some sites, use [`WebMonitors(sites=[...])`](/amenities#turn-one-off).
+If the key is missing, `check.error` in [`get_monitor`](/web-monitors#status) says which one. Everyone who can use the server can start checks that are billed to this key. The question and the text of the page are sent to the provider.
 
-A monitor with a question names its own `model`. You can change it later without losing what the monitor has seen. Any model that [Dagster AI](https://pypi.org/project/dagster-ai/) can use for decisions works:
+Decision monitors can read any public HTTPS page, unless the server [limits the sites](/monitors/web#limit-the-sites). Links to other sites are left out. The page has to be readable without JavaScript.
 
-- **A decision model**, such as `typesafe:jev-latest`, is built to answer yes-or-no questions with a probability. Use one if you can.
-- **An ordinary language model**, such as `openai:gpt-6-luna` or `anthropic:claude-haiku-5-5`, works with the key you probably have already. Its probability is the model’s own estimate, so `threshold` is less dependable.
+The person running the server can change how much a check reads, with these settings on [`WebMonitors`](/plugins#built-in-plugins) in Python.
 
-If the key is missing, [`get_monitor`](/reference/tools#get_monitor) names it in `check.error`. Croncierge sends the model the question and the extracted page text. Any client of this server can start checks on your account.
+| Setting | What it limits | Default |
+| --- | --- | --- |
+| `max_page_text` | Characters of text on a page | 40,000 |
+| `max_page_bytes` | Size of the download | 2 MiB |
+| `max_links` | Links followed from one page | 1,000 |
+| `max_new_links` | New links judged in one check | 5 |
 
-Two more settings go to Dagster AI’s `ai.decide`. Use `instructions` to explain what counts as a yes. Raise or lower `threshold`, from 0.5 to 1, to set how sure the model must be. The default is 0.9, and anything less is uncertain.
+A page that goes over one of the first three limits fails the check, and `check.error` gives the reason.
 
-To set a default model or limit the choice, pass a Dagster AI client to `croncierge.decision_monitors.decision_monitor_type` in a [monitor module](/monitors/custom#load-a-monitor-module), with `decision_model` and `allowed_models`.
-
-## Enable the prompt monitor in Python
-
-Run this example from the root of a current [Croncierge checkout](https://github.com/jlowin/croncierge). The command uses [uv](https://docs.astral.sh/uv/getting-started/installation/) to load the local source with Python 3.12 and [Dagster AI 0.1.0](https://pypi.org/project/dagster-ai/0.1.0/). Croncierge `0.1.0a1` on PyPI uses an older prompt API and can’t run the multi-turn example with this version of Dagster AI.
-
-The tests use [an offline decision adapter](https://github.com/jlowin/croncierge/blob/main/tests/test_site_checks.py) and [a local model fixture](https://github.com/jlowin/croncierge/blob/main/tests/test_prompts.py). They don’t verify live inference providers.
-
-The example exports `monitor_types` from a trusted Python file. When a client creates a monitor, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--monitor-env`. For [external workers](/dagster#connect-data-sources), install the module and configure the key there too.
-
-External inference requires `allow_external=True` and can send the question and extracted page text to the provider. Only enable it if you can share those inputs and pay for checks started by any client of this server.
-
-<Accordion title="Approved pages with a multi-turn prompt">
-  Give `prompt_monitor_type` one to eight exact public HTTPS URLs and a dedicated Dagster AI generator without fallbacks. Save this example as `prompt_server.py` and set `OPENAI_API_KEY`. Replace the illustrative model name with one your provider supports for tool calls and structured output.
-
-  ```python prompt_server.py
-  from dagster_ai import AI
-
-  from croncierge.prompts import prompt_monitor_type
-
-  ai = AI(
-      generator="openai:gpt-4o",
-      allow_external=True,
-      timeout=30,
-      output_tokens=1024,
-  )
-  pages = {"npm": "https://status.npmjs.org/"}
-  monitor_types = [prompt_monitor_type(ai, pages=pages)]
-  ```
-
-  ```bash
-  uv run --no-project --python 3.12 --with-editable . \
-    croncierge --db prompts.db --monitor-module ./prompt_server.py \
-    --monitor-env OPENAI_API_KEY
-  ```
-
-  Look for `create_prompt_monitor` and try the [provenance check](#ask-about-approved-pages). Each check calls `decision.prompt` with one read-only tool. It allows up to three model turns and two page reads. Set a timeout of at most 30 seconds per check and an output limit of at most 4,096 tokens per model request. Use provider spending controls to cap total costs.
-</Accordion>
-
-## Choose the page
-
-The [web origin rules](/monitors/web#limit-the-sites) apply. Use an uncompressed HTTP 200 response with UTF-8 HTML or plain text, up to 256 KiB. Croncierge skips scripts and styles, collapses whitespace, and accepts 1–8,192 characters of extracted text. It runs no JavaScript. A missing, oversized, or unreadable page fails the check and leaves the last answer in place.
+In Python, `WebMonitors(ai=AI(...))` sets a default model, a list of allowed models, a timeout or a fallback model. The [agent monitor page](/monitors/agent#model-settings) has an example. `decision_model` is the default for decision monitors.

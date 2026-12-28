@@ -13,9 +13,9 @@ uniform vec3 bell[5];   // x, y and radius in canvas heights
 uniform float age[5];   // seconds since each bell last rang
 
 const float PI = 3.14159265;
-const vec3 AQUA = vec3(.04, .70, .74), COBALT = vec3(.14, .38, .94), GREEN = vec3(.12, .74, .50);
+const vec3 AQUA = vec3(.04, .70, .74), INDIGO = vec3(.45, .32, .88), GREEN = vec3(.12, .74, .50);
 const vec3 VIOLET = vec3(.50, .30, .90), ROSE = vec3(.98, .32, .58), CORAL = vec3(1., .50, .36);
-const vec3 GOLD = vec3(1., .80, .14), SKY = vec3(.22, .66, .98);
+const vec3 PINK = vec3(1., .60, .78), SKY = vec3(.22, .66, .98);
 
 vec3 density, light;  // pigment on paper, glow on a dark page
 float grain, threshold, gap, mask, edge, cover;
@@ -115,7 +115,7 @@ void stars(vec2 q, float r, float t, float seed) {
   float clear = show * smoothstep(edge, -edge, d + .35 * wobble(seed));
   density *= 1. - clear;
   light *= 1. - clear;
-  vec3 ink = n < -1.5 ? AQUA : n < -.5 ? COBALT : n < .5 ? VIOLET : n < 1.5 ? ROSE : CORAL;
+  vec3 ink = n < -1.5 ? AQUA : n < -.5 ? INDIGO : n < .5 ? VIOLET : n < 1.5 ? ROSE : CORAL;
   float amount = show * wash(d, seed + n);
   density -= log(ink) * amount * 1.05;
   light += mix(ink, vec3(1.), .1) * amount * .62;
@@ -124,7 +124,7 @@ void stars(vec2 q, float r, float t, float seed) {
 void ring_bell(vec2 p, vec3 b, float t, float seed, vec3 dome_ink, vec3 shade_ink, vec3 base_ink, float reach) {
   float r = b.z;
   if (r <= 0.) return;
-  rings(length(p - b.xy - vec2(0., r * .1)), r * 1.02, t, dome_ink.b < .2 ? ROSE : dome_ink,
+  rings(length(p - b.xy - vec2(0., r * .1)), r * 1.02, t, dome_ink,
         shade_ink.b < .4 ? VIOLET : shade_ink, base_ink, seed, reach);
   stars(p - b.xy + vec2(0., r * .42), r, t, seed);
 
@@ -166,10 +166,10 @@ void main() {
 
   float reach = smoothstep(0., fade.x, p.y);
   if (fade.y > 0.) reach *= smoothstep(0., fade.y, min(1. - p.y, min(p.x, w - p.x)));
-  ring_bell(p, bell[0], age[0], 0., GOLD, CORAL, COBALT, reach);
-  ring_bell(p, bell[1], age[1], 2., ROSE, VIOLET, COBALT, reach);
-  ring_bell(p, bell[2], age[2], 6., GREEN, AQUA, COBALT, reach);
-  ring_bell(p, bell[3], age[3], 4., VIOLET, COBALT, ROSE, reach);
+  ring_bell(p, bell[0], age[0], 0., PINK, CORAL, INDIGO, reach);
+  ring_bell(p, bell[1], age[1], 2., CORAL, ROSE, INDIGO, reach);
+  ring_bell(p, bell[2], age[2], 6., GREEN, AQUA, INDIGO, reach);
+  ring_bell(p, bell[3], age[3], 4., VIOLET, INDIGO, ROSE, reach);
   ring_bell(p, bell[4], age[4], 5., SKY, AQUA, VIOLET, reach);
 
   // On a light page, alpha lets the page show through as the paper.

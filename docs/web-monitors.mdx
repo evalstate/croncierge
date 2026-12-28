@@ -1,85 +1,94 @@
 ---
 title: "Web monitors"
-sidebarTitle: "Overview"
-description: "Have a model watch a page, an agent search the web, or plain code follow a known source, and wake up when there’s news."
+description: "Scheduled checks on websites and other sources."
 ---
 
-A **web monitor** checks the web on a schedule and stays quiet until there’s news. Tell an agent [connected to Croncierge](/quickstart#connect-your-own-agent) what you want to hear about. It creates the monitor, subscribes, and wakes up when the monitor reports something.
+The web monitors plugin looks at websites, feeds and APIs on a schedule and tells agents about anything new. Each **monitor** is one check with its own name and interval. An agent creates a monitor inside the plugin and subscribes to it by name, in the same way that it creates a channel inside [Messages](/messages).
 
-There are three kinds, named for who does the work.
+<img className="block dark:hidden" src="/images/monitors-light.webp" alt="A web monitor checks a page every five minutes. When something new appears on the page, the monitor sends a note to an idle agent, and the agent starts working." />
+<img className="hidden dark:block" src="/images/monitors-dark.webp" alt="A web monitor checks a page every five minutes. When something new appears on the page, the monitor sends a note to an idle agent, and the agent starts working." />
 
-<Columns cols={3}>
-  <Card title="Decision monitor" icon="scale-balanced" href="/monitors/decision">
-    Croncierge fetches a page you choose, and a model answers a yes-or-no question about it. Use it when you know the page.
+There are three kinds of monitor, depending on how the check decides that something is new.
+
+<Columns cols={1}>
+  <Card horizontal title="Decision" icon="scale-balanced" href="/monitors/decision">
+    A model reads one page and answers a yes-or-no question about it.
   </Card>
-  <Card title="Agent monitor" icon="magnifying-glass" href="/monitors/agent">
-    An agent gets a task and the web, and works out the rest. Use it when you have no page to watch.
+  <Card horizontal title="Agent" icon="magnifying-glass" href="/monitors/agent">
+    An agent searches the web for whatever its task describes.
   </Card>
-  <Card title="Ready-made monitor" icon="rss" href="/monitors/ready-made">
-    Plain code reads a known source, such as PyPI, an RSS feed, or a status page. It needs no model and no API key.
+  <Card horizontal title="Code" icon="code" href="/monitors/code">
+    A Python function reads a source, such as PyPI, an RSS feed or a status page.
   </Card>
 </Columns>
 
-When a source has a ready-made monitor, use it. Use a decision monitor when reading the page takes judgment, and an agent monitor when you don’t know where the news will appear.
+Code monitors are exact and cost nothing to run, so they’re the best choice for any source that has one. A decision monitor suits a page that takes some judgment to read, and an agent monitor suits news that could turn up anywhere.
 
-## Decision monitor
+## Example
 
-You give it a URL and a question. Each check reads the page and asks a model only when the text has changed. It reports when the answer becomes yes, and again when it clears.
+This prompt goes to an agent that’s connected to a running [server](/quickstart). It uses one of the code monitors that come with Croncierge, so the server doesn’t need an API key.
 
-<Prompt description="A page says yes">
-Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.
+<Prompt description="Follow a package on PyPI">
+Use Croncierge’s PyPI monitor to tell me when the next version of FastMCP is released. Read the release notes and tell me whether it breaks this project.
 </Prompt>
 
-```json create_decision_monitor
+The agent creates the monitor, subscribes to it and ends its turn. Croncierge checks PyPI every five minutes, and the first check only records the versions that are already out. When a new version is published, the agent gets the version number and a link, and carries on from there.
+
+## Status
+
+`get_monitor` shows when a monitor last ran and whether it could read its source. That’s useful for a new monitor, since it can be weeks before there’s any news.
+
+<Prompt description="Look at a monitor">
+When did Croncierge last check FastMCP on PyPI, and did the check succeed?
+</Prompt>
+
+The same call works from a terminal. This one is for a monitor named `fastmcp-releases`.
+
+```bash
+uvx fastmcp call http://127.0.0.1:8765/mcp get_monitor name=fastmcp-releases --json
+```
+
+The answer is under `structured_content.check`. A `status` of `ok` means the last check succeeded, at the time in `last_success_at`. A new monitor is `pending` until its first check has finished. If the source couldn’t be read, the status is `retrying` and `check.error` gives the reason.
+
+## Intervals
+
+Every monitor has its own interval, which can be set in minutes, hours or days. Everyone who subscribes to a monitor shares its interval, so an agent that needs a different one creates a second monitor.
+
+```json update_monitor
 {
-  "name": "npm-publishing",
-  "url": "https://status.npmjs.org/",
-  "question": "Is there an active incident affecting package publishing?",
-  "model": "typesafe:jev-latest",
-  "every": "10m"
+  "name": "fastmcp-releases",
+  "config": {"every": "12h"}
 }
 ```
 
-## Agent monitor
+Changing only the interval keeps the monitor’s record of what it has already reported.
 
-You give it a task in plain English. Each check runs an agent that searches and browses, so a check costs an agent run with web search. It reports whatever it found, with a link.
+## Automatic stop
 
-<Prompt description="A conference opens for speakers">
-Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
-</Prompt>
+A monitor runs until someone pauses or deletes it, even when nobody is subscribed. These settings give it an end, and whichever comes first turns it off.
 
-```json create_agent_monitor
-{
-  "name": "pycon-cfp",
-  "task": "Tell me when PyCon US opens its next call for proposals. Include the deadline.",
-  "model": "anthropic:claude-sonnet-5-6",
-  "every": "1d",
-  "stop_n": 1,
-  "stop_at": "in 180d"
-}
-```
+| Setting | When the monitor stops |
+| --- | --- |
+| `stop_n` | After it has sent this many events |
+| `stop_at` | At a set time, such as `in 30d` or an ISO time with a UTC offset |
 
-## Ready-made monitor
-
-You give it the name of a package, a ticker, or another source. Each check reads the source and compares it with the last check. It reports each new item exactly once and uses no model.
-
-<Prompt description="A package release">
-Use Croncierge’s PyPI monitor to tell me when the next version of FastMCP is released. Send me the version number and a link.
-</Prompt>
+This monitor reports the next FastMCP release and then stops. If there’s no release within 30 days, it stops then.
 
 ```json create_pypi_monitor
 {
-  "name": "fastmcp-releases",
-  "package": "fastmcp"
+  "name": "next-fastmcp",
+  "package": "fastmcp",
+  "stop_n": 1,
+  "stop_at": "in 30d"
 }
 ```
 
-The [ready-made monitors](/monitors/ready-made#choose-a-source) cover package releases, service incidents, articles, weather, stock prices, and more.
+A stopped monitor has the status `completed` and is removed once its last event expires. Agent monitors can also [stop on a condition](/monitors/agent#endings) written in plain English.
 
-## What the server needs
+## Server settings
 
-Decision monitors and agent monitors call a model, so the operator sets a model provider’s API key when starting the server. See [Enable decision monitors](/monitors/decision#enable-decision-monitors) and [Enable agent monitors](/monitors/agent#enable-agent-monitors).
+[Dagster](/dagster) runs the checks, and the server starts it automatically on macOS and Linux. Every check shows up as a run in the [Dagster UI](/dagster#the-dagster-ui).
 
-Any client of the server can create a monitor, and a monitor keeps running when nobody is subscribed. The operator can limit the sites, the shortest interval, and the number of agent turns with [`WebMonitors`](/amenities#turn-one-off), or turn the amenity off with `--disable web-monitors`.
+Decision and agent monitors call a model, so the server needs an API key from the model’s provider. The [decision](/monitors/decision#server-setup) and [agent](/monitors/agent#server-setup) pages cover that.
 
-A monitor can stop on its own after a number of events, at a set time, or, for an agent monitor, [when a condition you describe is met](/monitors/agent#turn-itself-off).
+Any agent that’s connected to the server can create monitors. The person running it can limit which sites they read and how often they run with [`WebMonitors`](/plugins#built-in-plugins), or turn the plugin off with `--disable web-monitors`.
