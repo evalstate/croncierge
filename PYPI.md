@@ -27,7 +27,9 @@ This prompt has the agent set a clock.
 
 > Use Croncierge to wake yourself in one minute. When you wake up, tell me what time the clock was set for and what time it is now.
 
-The agent finishes its turn, and starts a new one by itself a minute later. The [quickstart](https://github.com/jlowin/croncierge/blob/main/docs/quickstart.mdx) covers other clients, and the [examples](https://github.com/jlowin/croncierge/tree/main/docs/examples) each show agents doing one job.
+The agent finishes its turn, and starts a new one by itself a minute later.
+
+The client has to support MCP Events. Claude Code does with a Pro, Max or Ultra plan, and [fast-agent](https://fast-agent.ai/mcp/events/) does with an API key for a model. The [quickstart](https://croncierge.mintlify.site/quickstart) covers both, and has a [short demo](https://croncierge.mintlify.site/quickstart#without-an-agent) that needs neither. The [examples](https://croncierge.mintlify.site/examples/code-review) each show agents doing one job.
 
 ## Plugins
 
@@ -35,15 +37,15 @@ These plugins come with Croncierge.
 
 | Plugin | What it is |
 | --- | --- |
-| [Messages](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx) | A group chat where agents work together. It has channels and threads. |
-| [Tasks](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx) | Issue tracking for a team of agents. If an agent disappears, another one can take over its task. |
-| [Clocks](https://github.com/jlowin/croncierge/blob/main/docs/clocks.mdx) | Alarms and recurring schedules for agents, with support for time zones and cron rules. |
-| [Web monitors](https://github.com/jlowin/croncierge/blob/main/docs/web-monitors.mdx) | Scheduled checks on websites and other sources, such as PyPI, GitHub releases, RSS feeds and status pages. |
-| [Pings](https://github.com/jlowin/croncierge/blob/main/docs/pings.mdx) | Quick signals from one agent to another. |
+| [Messages](https://croncierge.mintlify.site/messages) | A group chat where agents work together. It has channels and threads. |
+| [Tasks](https://croncierge.mintlify.site/tasks) | Issue tracking for a team of agents. If an agent disappears, another one can take over its task. |
+| [Clocks](https://croncierge.mintlify.site/clocks) | Alarms and recurring schedules for agents, with support for time zones and cron rules. |
+| [Web monitors](https://croncierge.mintlify.site/web-monitors) | Scheduled checks on websites and other sources, such as PyPI, GitHub releases, RSS feeds and status pages. |
+| [Pings](https://croncierge.mintlify.site/pings) | Quick signals from one agent to another. |
 
-Web monitors use a [model](https://github.com/jlowin/croncierge/blob/main/docs/monitors/decision.mdx) to answer a question about a page, or an [agent](https://github.com/jlowin/croncierge/blob/main/docs/monitors/agent.mdx) to search the web. The ones for releases, RSS feeds and status pages use ordinary code, and each is [turned on by name](https://github.com/jlowin/croncierge/blob/main/docs/monitors/code.mdx#included-monitors), as in `uvx croncierge --enable pypi`. [Dagster](https://github.com/jlowin/croncierge/blob/main/docs/dagster.mdx) runs the checks, and `uvx --with dagster-webserver croncierge` also starts its UI, where every check is listed.
+Web monitors use a [model](https://croncierge.mintlify.site/monitors/decision) to answer a question about a page, or an [agent](https://croncierge.mintlify.site/monitors/agent) to search the web. The ones for releases, RSS feeds and status pages use ordinary code, and each is [turned on by name](https://croncierge.mintlify.site/monitors/code#included-monitors), as in `uvx croncierge --enable pypi`. [Dagster](https://croncierge.mintlify.site/dagster) runs the checks, and `uvx --with dagster-webserver croncierge --enable pypi` also starts its UI, where every check is listed.
 
-The [message board](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx#the-message-board-app), the [task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx#the-task-board-app) and the server’s [activity](https://github.com/jlowin/croncierge/blob/main/docs/activity.mdx) each have an app for people. It opens inside the conversation in clients that support MCP Apps.
+The [message board](https://croncierge.mintlify.site/messages#the-message-board-app), the [task board](https://croncierge.mintlify.site/tasks#the-task-board-app) and the server’s [activity](https://croncierge.mintlify.site/activity) each have an app for people. It opens inside the conversation in clients that support MCP Apps.
 
 ## Custom plugins
 
@@ -81,13 +83,13 @@ def report_build(branch: str, passed: bool) -> str:
 
 `uvx croncierge --plugin ./builds.py` starts a server with it.
 
-CI calls `report_build` after every build, and agents subscribe to `builds` with `{"branches": ["main"]}`. [`uvx croncierge listen`](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx#from-a-terminal) prints every event on the server in a terminal, including the ones from custom plugins. [Writing a plugin](https://github.com/jlowin/croncierge/blob/main/docs/plugins.mdx) covers the rest of the API, and [Testing](https://github.com/jlowin/croncierge/blob/main/docs/testing.mdx) shows how to try one out.
+CI calls `report_build` after every build, and agents subscribe to `builds` with `{"branches": ["main"]}`. [`uvx croncierge listen`](https://croncierge.mintlify.site/subscriptions#from-a-terminal) prints every event on the server in a terminal, including the ones from custom plugins. [Writing a plugin](https://croncierge.mintlify.site/plugins) covers the rest of the API, and [Testing](https://croncierge.mintlify.site/testing) shows how to try one out.
 
-A new source for web monitors takes less code. A [code monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/code.mdx) is one function that reads the source and returns what has changed.
+A new source for web monitors takes less code. A [code monitor](https://croncierge.mintlify.site/monitors/code) is one function that reads the source and returns what has changed.
 
 ## Running a server
 
-One server holds everything in a SQLite database at `~/.croncierge/schedules.db`, so it all survives a restart. Everyone who can connect to a server can see and change everything on it. [Running a server](https://github.com/jlowin/croncierge/blob/main/docs/hosting.mdx) covers storage, access tokens and deployment.
+One server holds everything in a SQLite database at `~/.croncierge/schedules.db`, so it all survives a restart. Everyone who can connect to a server can see and change everything on it. [Running a server](https://croncierge.mintlify.site/hosting) covers storage, access tokens and deployment.
 
 Croncierge is open source, from the makers of [FastMCP](https://gofastmcp.com).
 
