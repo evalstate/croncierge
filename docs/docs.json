@@ -47,7 +47,8 @@
           "hosting",
           "subscriptions",
           "activity",
-          "dagster"
+          "dagster",
+          "dagster-deployment"
         ]
       },
       {

@@ -222,7 +222,7 @@ from croncierge import Croncierge, WebMonitors
 server = Croncierge("checks.db", plugins=[WebMonitors(module="./wheels.py")])
 ```
 
-Embedded workers start with a limited environment. Use `--monitor-env PRODUCT_PRICES` to pass an existing variable by name, as in the [price monitor](/monitors/prices#connect-a-price-source). In Python, import `os` and pass `dagster_env={"PRODUCT_PRICES": os.environ["PRODUCT_PRICES"]}` to `Croncierge`. For [external workers](/dagster#custom-monitors-and-credentials), install the module and set the variables there too.
+Embedded workers start with a limited environment. Use `--monitor-env PRODUCT_PRICES` to pass an existing variable by name, as in the [price monitor](/monitors/prices#connect-a-price-source). In Python, import `os` and pass `dagster_env={"PRODUCT_PRICES": os.environ["PRODUCT_PRICES"]}` to `Croncierge`. For [external workers](/dagster-deployment#custom-monitors-and-credentials), install the module and set the variables there too.
 
 For tests that need an in-memory fixture, use `Croncierge("test.db", plugins=[WebMonitors([monitor])], scheduler="local")`. This runs polling code in the broker process without starting Dagster.
 

@@ -1,0 +1,82 @@
+---
+title: "Your own Dagster deployment"
+sidebarTitle: "Dagster deployment"
+description: "Run monitor checks in an existing Dagster deployment, self-hosted or Dagster+, with shared storage."
+---
+
+By default Croncierge runs its own [embedded Dagster](/dagster). A dedicated code location in an existing deployment runs the checks instead, on other machines if needed, and its runs appear in that deployment’s UI.
+
+Use a dedicated code location if you want to inspect runs in the Dagster UI or run checks on other machines. Install the same Croncierge version in the broker, code location, and workers. Keep the Dagster daemon running and give all three access to the same **Croncierge database**.
+
+## Self-hosted Dagster
+
+On one machine you can share a local SQLite file. Stop the embedded example if it’s still running. Start the broker first so it creates the database. It will retry the connection until Dagster starts.
+
+```bash
+uvx croncierge \
+  --db "$PWD/.croncierge/monitors.db" --monitor pypi/fastmcp \
+  --scheduler dagster \
+  --dagster-url http://127.0.0.1:3000/graphql \
+  --dagster-location croncierge
+```
+
+Load the Python module `croncierge.dagster` in a location named `croncierge`. For a local trial, save this file in the folder where you started Croncierge.
+
+```yaml workspace.yaml
+load_from:
+  - python_module:
+      module_name: croncierge.dagster
+      location_name: croncierge
+```
+
+From another terminal in the same folder, start Dagster with the absolute database path. The code location and run workers need write access to the file and its directory.
+
+```bash
+CRONCIERGE_DB="$PWD/.croncierge/monitors.db" \
+  uvx --with croncierge --with dagster-webserver==1.13.35 \
+  dagster dev -w workspace.yaml
+```
+
+Open the Dagster UI at `http://127.0.0.1:3000` and find the job returned by [`get_monitor`](/dagster#example). Add, edit, or pause a monitor in Croncierge. The broker reloads the location as needed and checks that its jobs, schedules, and sensors match the active monitors. Keep unrelated jobs in a separate location.
+
+Use the full HTTPS GraphQL URL for a remote deployment. HTTP works only on loopback. If your endpoint requires a bearer token, set `CRONCIERGE_DAGSTER_TOKEN` on the broker.
+
+## PostgreSQL across machines
+
+Use a dedicated PostgreSQL database with direct connections or session pooling. Croncierge needs a stable connection for notifications and locks. Install the `postgres` extra in each environment and set `CRONCIERGE_POSTGRES_DSN` to the same database. Leave `CRONCIERGE_DB` unset.
+
+Set `DAGSTER_GRAPHQL_URL` to your deployment’s full GraphQL endpoint. Start the broker with `--postgres` so it can create the tables before any workers start.
+
+```bash
+uvx 'croncierge[postgres]' \
+  --postgres --monitor pypi/fastmcp \
+  --scheduler dagster \
+  --dagster-url "$DAGSTER_GRAPHQL_URL" \
+  --dagster-location croncierge
+```
+
+Keep a single Croncierge server for this database. If you use [webhooks](/subscriptions#webhooks), also pass `--webhook-dir` for the encrypted leases.
+
+## Dagster+ preview
+
+Dagster+ manages [versioned component state](https://docs.dagster.io/guides/build/components/state-backed-components/configuring-versioned-state-storage) for you. Croncierge uses it to publish the list of active polling monitors. Use one monitor library per deployment because every library writes to the same state key, `croncierge-feeds`. Monitor settings, checkpoints, and events stay in [shared PostgreSQL](#postgresql-across-machines).
+
+1. Build your code location and worker environments from the same Croncierge revision as the broker, with the `postgres` extra. Set `CRONCIERGE_POSTGRES_DSN` in all three environments. Include any [custom monitors](#custom-monitors-and-credentials) and configure their credentials on the workers.
+2. Deploy the [example `dg` project](https://github.com/jlowin/croncierge/tree/main/examples/dagster_plus) as a dedicated code location named `croncierge`. Include `dg.toml` and the whole `croncierge_location` package. Its `croncierge_location.definitions` module loads `croncierge.dagster.MonitorLibrary` from `defs/feeds/defs.yaml`. Confirm that `croncierge_refresh` appears in Dagster+.
+3. On the broker, set `DAGSTER_GRAPHQL_URL` to the deployment’s full HTTPS GraphQL endpoint. Supply `CRONCIERGE_DAGSTER_TOKEN` through your secret manager. The token needs permission to inspect the location, launch and inspect runs, and refresh definitions.
+
+```bash
+uvx 'croncierge[postgres]' \
+  --postgres --monitor pypi/fastmcp --scheduler dagster-plus \
+  --dagster-url "$DAGSTER_GRAPHQL_URL" --dagster-location croncierge
+```
+
+When definitions change, Croncierge runs `croncierge_refresh`, waits for the new version, requests `refreshDefsState`, and verifies the loaded jobs and triggers. Use [`get_monitor`](/dagster#example) to confirm a successful check, then find the next scheduled run in Dagster+.
+
+The [component tests](https://github.com/jlowin/croncierge/blob/main/tests/test_state.py) exercise versioned state locally. Our local dry run used a Dagster OSS location reload in place of `refreshDefsState`. We haven’t verified permissions or propagation of new definitions on a live Dagster+ deployment.
+
+## Custom monitors and credentials
+
+For a [custom Python monitor](/monitors/custom#a-monitor-in-python), install the same trusted module and dependencies wherever checks run. Supply `--monitor-module` on the broker and set `CRONCIERGE_MONITORS_MODULE` to the same import name on external workers. Configure credentials and access to any files there too. For a server that [limits the sites](/monitors/web#limit-the-sites-with-your-own-dagster), set the same limit on the workers. For [agent monitors](/monitors/agent#server-setup), use Python 3.11 to 3.13 and set each provider’s key.
+
+With embedded Dagster, Croncierge passes the module and any limits to workers for you. Use `--monitor-env` once per additional variable a worker needs, as in the [stock alert example](/monitors/stocks#connect-a-market-data-source).

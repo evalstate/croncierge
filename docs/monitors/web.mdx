@@ -124,7 +124,7 @@ The client’s [MCP tool list](/reference/tools#other-monitor-tools) shows the c
 
 With the default [embedded Dagster](/dagster) setup, the flags above are all you need.
 
-If you [run Dagster separately](/dagster#your-own-dagster-deployment), also set `CRONCIERGE_WEB_MONITORS` in the worker environment, with the same sites.
+If you [run Dagster separately](/dagster-deployment), also set `CRONCIERGE_WEB_MONITORS` in the worker environment, with the same sites.
 
 ```bash
 export CRONCIERGE_WEB_MONITORS='{"sites":["https://www.githubstatus.com","https://status.twilio.com"]}'

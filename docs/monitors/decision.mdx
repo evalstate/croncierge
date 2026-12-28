@@ -141,7 +141,7 @@ Run this example from the root of a current [Croncierge checkout](https://github
 
 The tests use [an offline decision adapter](https://github.com/jlowin/croncierge/blob/main/tests/test_site_checks.py) and [a local model fixture](https://github.com/jlowin/croncierge/blob/main/tests/test_prompts.py). They don’t verify live inference providers.
 
-The example exports `monitor_types` from a trusted Python file. When a client creates a monitor, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--monitor-env`. For [external workers](/dagster#custom-monitors-and-credentials), install the module and configure the key there too.
+The example exports `monitor_types` from a trusted Python file. When a client creates a monitor, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--monitor-env`. For [external workers](/dagster-deployment#custom-monitors-and-credentials), install the module and configure the key there too.
 
 External inference requires `allow_external=True` and can send the question and extracted page text to the provider. Any client of this server can start checks, and the key’s account pays for them.
 

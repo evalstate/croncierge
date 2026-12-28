@@ -21,7 +21,7 @@ Agents usually create monitors themselves, and checks begin with the first one. 
 
 Monitors with an address, such as [article monitors](/monitors/articles) and [web checks](/monitors/web), can read any public HTTPS site. To [allow only some sites](/monitors/web#limit-the-sites), pass `--site` for each one.
 
-[Dagster](/dagster) runs the checks. On macOS and Linux, Croncierge starts an embedded Dagster with the first monitor and stops it with the last one. Its [UI](/dagster#the-dagster-ui) shows every check. A team with Dagster already can [use that deployment](/dagster#your-own-dagster-deployment).
+[Dagster](/dagster) runs the checks. On macOS and Linux, Croncierge runs an embedded Dagster. Its [UI](/dagster#the-dagster-ui) shows every check. A team with Dagster already can [use that deployment](/dagster-deployment).
 
 ## Data
 

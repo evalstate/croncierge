@@ -100,7 +100,7 @@ export ANTHROPIC_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
-Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--monitor-env`. With [a separate Dagster deployment](/dagster#your-own-dagster-deployment), the workers need Python 3.11 to 3.13 and the keys. To turn off agent and decision monitors, pass [`--disable web-monitors`](/plugins#built-in-plugins).
+Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--monitor-env`. With [a separate Dagster deployment](/dagster-deployment), the workers need Python 3.11 to 3.13 and the keys. To turn off agent and decision monitors, pass [`--disable web-monitors`](/plugins#built-in-plugins).
 
 Any client of the server can create agent monitors on your account with any model your keys allow, and a monitor keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes, and the provider bills the searches, so a spending limit there is worth setting.
 

@@ -64,4 +64,4 @@ Try the MSFT subscription above. For another authorized data source, pass an asy
 
 Croncierge skips trades more than 15 minutes old, future trades, and trades from a different New York date. It only uses trades newer than the last one processed. A percentage check also needs an opening price dated that same day. A [successful check](/monitors/ready-made#status-of-a-monitor) can therefore produce no alert outside market hours.
 
-If you [run Dagster separately](/dagster#custom-monitors-and-credentials), configure the reader and credentials on the workers instead of using `--monitor-env`.
+If you [run Dagster separately](/dagster-deployment#custom-monitors-and-credentials), configure the reader and credentials on the workers instead of using `--monitor-env`.

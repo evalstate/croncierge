@@ -50,6 +50,14 @@ uvx croncierge
 
 That starts a server at `http://127.0.0.1:8765/mcp`. The [quickstart](/quickstart) connects an agent to it and gets a first wake-up call in about five minutes.
 
+## Dagster
+
+[Dagster](/dagster) runs the web monitors’ checks, and its UI starts with the server when Dagster’s web server is installed: `uvx --with dagster-webserver croncierge`. Every check is a run.
+
+<Frame>
+  <a href="/dagster"><img src="/images/dagster-runs.png" alt="The Dagster UI’s Runs page with checks of a PyPI monitor and an npm monitor" /></a>
+</Frame>
+
 <Columns cols={2}>
   <Card title="Quickstart" icon="play" href="/quickstart">
     Start the server, connect an agent, and watch it wake itself up.

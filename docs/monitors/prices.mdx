@@ -78,4 +78,4 @@ uvx croncierge --db prices.db \
 
 Subscribe to `item-price`, then create the example monitor. The starting price of `50` produces no alert. After the [first successful check](/monitors/ready-made#status-of-a-monitor), change the file’s price to `49`. The next check sends `price.below`.
 
-A missing product or currency mismatch fails the check and preserves the previous price comparison. If you [run Dagster separately](/dagster#custom-monitors-and-credentials), give workers access to the file and set `PRODUCT_PRICES` there instead of using `--monitor-env`.
+A missing product or currency mismatch fails the check and preserves the previous price comparison. If you [run Dagster separately](/dagster-deployment#custom-monitors-and-credentials), give workers access to the file and set `PRODUCT_PRICES` there instead of using `--monitor-env`.
