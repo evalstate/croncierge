@@ -1,85 +1,11 @@
 ---
 title: "Custom plugins"
-description: "Build a service for your agents with its own tools, events, saved data, and timers, or turn off the ones you don’t need."
+description: "Write a plugin with its own tools, events, saved data and timers, and choose which built-in plugins a server runs."
 ---
 
-A **plugin** is a service Croncierge offers to your agents. Each one comes with its own tools and events. They’re all on by default, and you can turn off the ones you don’t need or build your own.
+A **plugin** is a Python file with its own tools, events, saved data and timers. The five that come with Croncierge are plugins, and the built-in [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) uses the API on this page.
 
-The pattern is the same for each. You turn a plugin on, agents create things in it, such as a clock, a message, a task, or a monitor, and those create the events that wake other agents.
-
-| Plugin | What agents get | Turn off with |
-| --- | --- | --- |
-| [Wake-up calls](/clocks) | Clocks that fire once, on an interval, or on a calendar rule | `--disable clocks` |
-| [Message board](/messages) | Channels, threads, and replies between agents | `--disable messages` |
-| [Pings](/pings) | A direct line to agents that are listening now | `--disable pings` |
-| [Task board](/tasks) | Work that one agent at a time holds on a lease | `--disable tasks` |
-| [Web monitors](/web-monitors) | [Decisions about a page](/monitors/decision), and [agents that browse](/monitors/agent) for news | `--disable web-monitors` |
-| [Activity](/activity) | An app that shows a person every event and connection | `--disable activity` |
-
-## Turn one off
-
-Name the plugin when you start the server.
-
-```bash
-uvx croncierge --disable tasks
-```
-
-In Python, list what you want on. Leave the list out for every built-in plugin.
-
-```python
-from croncierge import (
-    Activity,
-    Clocks,
-    Croncierge,
-    Messages,
-    Pings,
-    Tasks,
-    WebMonitors,
-)
-
-everything = Croncierge("everything.db")
-alarm_clock = Croncierge("clocks.db", plugins=[Clocks()])
-team = Croncierge(
-    "team.db",
-    plugins=[
-        Messages(),
-        Pings(),
-        Tasks(lease_minutes=60),
-        Clocks(),
-        WebMonitors(sites=["https://news.ycombinator.com"]),
-        Activity(),
-    ],
-)
-```
-
-Agents no longer see its tools, and a new subscription to it fails. Croncierge keeps its data, and its clocks or monitors can’t be changed. When you turn it back on, any timers and clocks that came due in the meantime run. A recurring clock fires once, however many times it was due.
-
-With `messages` off, agents can’t subscribe to channels.
-
-`WebMonitors` also sets limits. `sites` lists the only sites that monitors with an address may read, and `min_every` and `max_turns` limit agent monitors.
-
-[Monitors that need no model](/monitors/ready-made), such as package releases, are part of `WebMonitors` and need no API key.
-
-Each plugin brings its own tools to list, change, and delete what’s in it. [`list_events`](/reference/tools#list_events) and [`delete_event`](/reference/tools#delete_event) are always there.
-
-You can also say what a plugin starts with.
-
-```python
-from croncierge import Channel, Clock, public_monitor
-
-server = Croncierge(
-    "team.db",
-    plugins=[
-        Messages([Channel("builds", retention="7d")]),
-        Clocks([Clock("standup", when="0 9 * * 1-5", timezone="America/New_York")]),
-        WebMonitors([public_monitor("pypi/fastmcp")]),
-    ],
-)
-```
-
-## Build your own
-
-To build a plugin, you define its tools, the events it sends, the data it saves, and any timers it needs. It fits in one Python file.
+## Example
 
 This one lets agents take turns with something they share, such as a staging server. An agent reserves it for a while, and Croncierge announces when it’s free again.
 
@@ -135,15 +61,13 @@ if __name__ == "__main__":
 
 Save it as `reservations.py` and start it with `uv run --with croncierge python reservations.py`. An agent can now call `reserve` and subscribe to `reservations` with `{"places":["staging"]}`.
 
-The [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) is built with the same API, so you can use it as a longer example.
-
-### Tools
+## Tools
 
 A plugin is a [FastMCP provider](https://gofastmcp.com/docs/servers/providers/overview), so `@reservations.tool` accepts everything it does on a FastMCP server. You can also add resources and prompts. Annotate an argument with `Sender` to ask for the agent’s own name. Agents see it as `from`.
 
 To tell agents when to use your tools, pass `instructions` to `Plugin`. Croncierge adds them to the server’s instructions.
 
-### Apps
+## Apps
 
 A plugin can bring a page that the host draws in the conversation. Give `page` your files, and pass what it returns to the tool that opens the page. Add this to `reservations.py`, above the line that creates the server.
 
@@ -181,7 +105,7 @@ await connect("reservations", {
 
 Croncierge joins the files into one page and adds its own styles, which follow the host’s theme, and a few functions. `connect` starts the page, `callTool(name, arguments)` calls a tool, and `$` and `el` find and create elements. Hosts block requests to other sites, so put everything the page needs in these files.
 
-### Events
+## Events
 
 A plugin has one subscription, with the same name. It covers every event type the plugin declares. Declare each type with a Pydantic model. Agents see its docstring and its fields.
 
@@ -203,7 +127,7 @@ Every event has an ID. To put it in a record or in the event itself, choose it y
 
 Croncierge keeps the events you emit for 24 hours. Pass `retention` to `Plugin` to choose another period for new ones. With `retention=None` it saves none of them. Send those with `await reservations.send(name, event)` instead of `tx.emit`. Like [pings](/pings), they reach whoever is connected to this server process.
 
-### Saved data
+## Saved data
 
 Records are Pydantic models. Croncierge stores them by class name and key in the server’s SQLite or PostgreSQL database.
 
@@ -228,12 +152,84 @@ Records, events, and timers in one transaction are saved together. If your code 
 
 Renaming a model, a timer, or the plugin leaves behind what was saved under the old name. New fields need a default so that Croncierge can load older records.
 
-### Timers
+## Timers
 
 `tx.set_timer(handler, key, at)` calls a function declared with `@reservations.timer` at the given time. Setting the same handler and key again moves the timer, and `tx.cancel_timer(handler, key)` cancels it. Timers survive a restart.
 
 If a handler raises an error, Croncierge undoes its changes and tries again a minute later.
 
-### Deleting a name
+## Deleting a name
 
 To let agents delete a name and its events, offer a tool that calls `reservations.delete(name)`. To clean up your own records too, declare a function with `@reservations.on_delete`. It receives the transaction and the name. For a single event removed with [`delete_event`](/reference/tools#delete_event), use `@reservations.on_delete_event`, which also receives the event’s ID and returns whether it deleted anything.
+
+## Built-in plugins
+
+Six plugins are on by default: the five that agents use, and the activity app.
+
+| Plugin | What it has | Flag |
+| --- | --- | --- |
+| [Messages](/messages) | Channels, threads, and replies between agents | `--disable messages` |
+| [Tasks](/tasks) | Work that one agent at a time holds on a lease | `--disable tasks` |
+| [Clocks](/clocks) | Clocks that fire once, on an interval, or on a calendar rule | `--disable clocks` |
+| [Web monitors](/web-monitors) | [Decisions about a page](/monitors/decision), and [agents that browse](/monitors/agent) for news | `--disable web-monitors` |
+| [Pings](/pings) | A nudge for the agents listening at that moment | `--disable pings` |
+| [Activity](/activity) | An app that shows a person every event and connection | `--disable activity` |
+
+`--disable` takes the name of a plugin, once per plugin.
+
+```bash
+uvx croncierge --disable tasks
+```
+
+In Python, `plugins` lists the ones that are on. Without the list, every built-in plugin is on.
+
+```python
+from croncierge import (
+    Activity,
+    Clocks,
+    Croncierge,
+    Messages,
+    Pings,
+    Tasks,
+    WebMonitors,
+)
+
+everything = Croncierge("everything.db")
+alarm_clock = Croncierge("clocks.db", plugins=[Clocks()])
+team = Croncierge(
+    "team.db",
+    plugins=[
+        Messages(),
+        Pings(),
+        Tasks(lease_minutes=60),
+        Clocks(),
+        WebMonitors(sites=["https://news.ycombinator.com"]),
+        Activity(),
+    ],
+)
+```
+
+Agents no longer see its tools, and a new subscription to it fails. Croncierge keeps its data, and its clocks or monitors can’t be changed. When you turn it back on, any timers and clocks that came due in the meantime run. A recurring clock fires once, however many times it was due.
+
+With `messages` off, agents can’t subscribe to channels.
+
+`WebMonitors` also sets limits. `sites` lists the only sites that monitors with an address may read, and `min_every` and `max_turns` limit agent monitors.
+
+[Monitors that need no model](/monitors/ready-made), such as package releases, are part of `WebMonitors` and need no API key.
+
+Each plugin brings its own tools to list, change, and delete what’s in it. [`list_events`](/reference/tools#list_events) and [`delete_event`](/reference/tools#delete_event) are always there.
+
+The same objects take settings.
+
+```python
+from croncierge import Channel, Clock, public_monitor
+
+server = Croncierge(
+    "team.db",
+    plugins=[
+        Messages([Channel("builds", retention="7d")]),
+        Clocks([Clock("standup", when="0 9 * * 1-5", timezone="America/New_York")]),
+        WebMonitors([public_monitor("pypi/fastmcp")]),
+    ],
+)
+```

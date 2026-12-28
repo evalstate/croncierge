@@ -17,7 +17,7 @@ The server listens at `http://127.0.0.1:8765/mcp` over Streamable HTTP. `--host`
 
 ## Monitors at startup
 
-Agents usually create monitors themselves, and checks begin with the first one. A server can also start with monitors in place: `--monitor` once per source, for example `--monitor pypi/fastmcp --monitor status/github`. `uvx croncierge sources` lists the [ready-made sources](/monitors/ready-made). [`--disable web-monitors`](/plugins#turn-one-off) turns monitors off.
+Agents usually create monitors themselves, and checks begin with the first one. A server can also start with monitors in place: `--monitor` once per source, for example `--monitor pypi/fastmcp --monitor status/github`. `uvx croncierge sources` lists the [ready-made sources](/monitors/ready-made). [`--disable web-monitors`](/plugins#built-in-plugins) turns monitors off.
 
 Monitors with an address, such as [article monitors](/monitors/articles) and [web checks](/monitors/web), can read any public HTTPS site. To [allow only some sites](/monitors/web#limit-the-sites), pass `--site` for each one.
 
@@ -44,6 +44,33 @@ The timer marks an unreadable clock as invalid in the `feeds` table and logs its
 <Warning>
   Before upgrading an older scheduling server, stop it and back up the database. Croncierge imports saved schedules as clocks and preserves their resolved deadlines. Check their new names with `list_clocks`. Update clients to use the new [tools](/reference/tools) and open new [subscriptions](/subscriptions). Old subscription filters do not carry over.
 </Warning>
+
+## Checking delivery
+
+Two terminals show whether a running server delivers events, with no agent or model involved. The first subscribes to a clock name that is new. For another deployment, both commands take its MCP URL.
+
+```bash
+uvx croncierge listen clocks bell-test --once --url http://127.0.0.1:8765/mcp
+```
+
+It prints **Listening**. A subscription can open before the clock exists. The second terminal sets the clock.
+
+```bash
+uvx fastmcp call http://127.0.0.1:8765/mcp create_clock \
+  --input-json '{"name":"bell-test","when":"in 8s","note":"Delivery check"}' --json
+```
+
+The caller prints a receipt and exits. Eight seconds later the listener prints a `clock.fired` event with the note `Delivery check` and exits. `structured_content.next_at` in the receipt and `data.payload.scheduled_for` in the event are the same instant.
+
+If the listener stays quiet past the deadline, `list_events` shows the clock’s recent events.
+
+```bash
+uvx fastmcp call http://127.0.0.1:8765/mcp list_events plugin=clocks name=bell-test
+```
+
+A listed firing means the clock worked and the listener missed it: it used another server or clock name, or it subscribed after the firing. A [new subscription](/subscriptions#subscribing-before-something-exists) starts with future events. An empty list means the clock hasn’t fired, or the server restarted since, because the list starts empty each time the server does.
+
+Each run needs a new clock name in all three commands.
 
 ## Authentication
 

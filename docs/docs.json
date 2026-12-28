@@ -55,8 +55,7 @@
         "icon": "python",
         "pages": [
           "plugins",
-          "monitors/custom",
-          "testing"
+          "monitors/custom"
         ]
       },
       {
@@ -116,6 +115,10 @@
     {
       "source": "/webhooks",
       "destination": "/subscriptions#webhooks"
+    },
+    {
+      "source": "/testing",
+      "destination": "/hosting#checking-delivery"
     }
   ]
 }
