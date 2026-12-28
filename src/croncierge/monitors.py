@@ -201,6 +201,7 @@ class Handle:
         )
         amenity = broker.amenity_name(saved)
         if amenity in broker.log.unsaved:
+            await broker.deliver()
             return await broker.log.history(amenity, saved.id, limit=limit, after=after)
         return await asyncio.to_thread(
             broker.store.history,

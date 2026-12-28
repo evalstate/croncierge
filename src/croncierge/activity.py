@@ -137,6 +137,7 @@ class Activity(Amenity):
                 for position, source, event in saved
             ]
         ]
+        await broker.deliver()
         for group in SOURCES[1:]:
             if group not in broker.amenities or amenity not in (None, group):
                 continue

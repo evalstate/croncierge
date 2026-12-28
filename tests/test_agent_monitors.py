@@ -213,6 +213,7 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
             ):
                 break
             await asyncio.sleep(0.01)
+        found = (await server.list_events("web-monitors", "cfp")).events
     store = SQLiteStore(path)
     if worker:
         # Changing how it ends keeps the agent's memory. The server is closed, so
@@ -227,10 +228,7 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
         assert store.registered_polls() == []
     feed = store.get("cfp")
     assert feed.completed_at and not store.due_polls(9e9, limit=5)
-    if worker:
-        [event] = sent(store)
-    else:
-        [event] = (await server.list_events("web-monitors", "cfp")).events
+    [event] = sent(store) if worker else found
     assert event.data.type == "monitor.finished"
     # It leaves after a day, like a completed clock.
     store.tick(datetime.now(UTC) + timedelta(days=2))

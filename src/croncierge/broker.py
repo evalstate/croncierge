@@ -114,6 +114,7 @@ class Broker:
         self.timer = Timer(self._tick)
         self.sources_changed = asyncio.Event()
         self.outgoing = asyncio.Event()
+        self._delivering = asyncio.Lock()
         self.checks: dict[tuple[str, int], Check] = {}
         # A replacement factory can reject saved settings even if its Pydantic
         # model hasn't changed. Check before serving tools, outside write locks.
@@ -264,13 +265,20 @@ class Broker:
             await self.outgoing.wait()
             self.outgoing.clear()
             try:
-                waiting = await asyncio.to_thread(self.store.take)
+                await self.deliver()
             except Exception:
                 logger.exception("Cannot read new events. Retrying.")
                 await asyncio.sleep(1)
                 self.outgoing.set()
-                continue
-            for item in waiting:
+
+    async def deliver(self) -> None:
+        """Pass on what is waiting. Call it before reading what FastMCP holds, so that
+        a check that has finished also has its events there."""
+        if not self.running:
+            # Another process may be the one that serves this database.
+            return
+        async with self._delivering:
+            for item in await asyncio.to_thread(self.store.take):
                 if amenity := self.amenities.get(item.amenity):
                     try:
                         await amenity._give(item.event, forwarded=item.forwarded)
