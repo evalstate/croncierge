@@ -37,11 +37,11 @@ async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
     current = rss(FIRST, SECOND)
     served = asyncio.Queue()
 
-    async def fetch(url, *, status_only, limit):
+    async def fetch(url, **options):
         assert url == ORIGIN + "/feed/"
-        assert not status_only and limit == 2 * 1024 * 1024
+        assert options["limit"] == 2 * 1024 * 1024
         served.put_nowait(current)
-        return 200, "application/rss+xml", current
+        return site_checks._Page(200, url, "application/rss+xml", current)
 
     monkeypatch.setattr(site_checks, "_fetch", fetch)
     normal_producer = Broker.producer

@@ -4,6 +4,7 @@ import json
 import os
 from collections.abc import Iterable, Sequence
 from copy import copy
+from importlib import import_module
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -19,7 +20,7 @@ from .plugins import Plugin
 from .site_checks import site_check_types
 from .weather import rain
 
-# Scheduled checks run in another process, which reads the operator's limits here.
+# Scheduled checks run in another process, which reads the operator's settings here.
 LIMITS = "CRONCIERGE_WEB_MONITORS"
 
 
@@ -43,9 +44,10 @@ class WebMonitors(Plugin):
         types: Sequence[MonitorType[Any]] = (),
         module: str | Path | None = None,
         sites: Iterable[str] | None = None,
-        min_every: str = "15m",
-        max_turns: int = 20,
+        min_every: str | None = None,
         ai: Any = None,
+        max_turns: int | None = None,
+        agent_retries: int | None = None,
     ) -> None:
         """
         Args:
@@ -58,10 +60,15 @@ class WebMonitors(Plugin):
                 https://news.ycombinator.com. By default they can read any public page.
                 Agent monitors browse with their provider's tools, so this doesn't
                 limit them.
-            min_every: The shortest interval between an agent monitor's checks.
-            max_turns: The most model turns one agent check may take.
-            ai: A Dagster AI client that sets default models or limits the choice. Checks
-                have to run in this process to use it, with scheduler="local".
+            min_every: The shortest interval between an agent monitor's checks. By default
+                it's up to whoever creates the monitor.
+            ai: A Dagster AI client, dagster_ai.AI(...), with your own settings for
+                decision and agent monitors, such as models, timeout, retries, fallbacks,
+                threshold and max_tokens. A subclass has to run in this process, with
+                scheduler="local". Your own Dagster deployment doesn't get these
+                settings. Put them in a module that its workers import.
+            max_turns: Dagster AI's max_turns for every agent monitor.
+            agent_retries: Dagster AI's agent_retries for every agent monitor.
         """
         super().__init__("web-monitors", retention=None, follow="monitors")
         self.filter(_of_kinds)
@@ -69,8 +76,12 @@ class WebMonitors(Plugin):
             "sites": None if sites is None else sorted(sites),
             "min_every": min_every,
             "max_turns": max_turns,
+            "agent_retries": agent_retries,
         }
-        self._worker_env = {LIMITS: json.dumps(limits)}
+        # Dagster AI's own client is only settings. A subclass can hold live objects.
+        plain = ai is not None and type(ai) is import_module("dagster_ai").AI
+        saved = {"ai": ai.model_dump(mode="json")} if plain else {}
+        self._worker_env = {LIMITS: json.dumps(limits | saved)}
         loaded: tuple[MonitorType[Any], ...] = ()
         self._declared = tuple(monitors)
         if module is not None:
@@ -87,7 +98,7 @@ class WebMonitors(Plugin):
         self._types = (*own, *(each for each in ready if each.name not in names))
         # These hold objects that only exist in this process.
         self._inline = frozenset(each.name for each in types)
-        if ai is not None:
+        if ai is not None and not plain:
             self._inline |= {"decision", "agent"} - names
         self._creates = frozenset(
             {*PUBLIC_TYPES, rain.name, *(each.name for each in self._types)}
@@ -108,9 +119,7 @@ def _ready_made(limits: dict[str, Any], ai: Any = None) -> tuple[MonitorType[Any
     # Check the limits even where Dagster AI isn't available, as on Python 3.14.
     models = (
         decision_monitor_type(ai, sites=limits["sites"]),
-        agent_monitor_type(
-            ai, min_every=limits["min_every"], max_turns=limits["max_turns"]
-        ),
+        agent_monitor_type(ai, **{k: v for k, v in limits.items() if k != "sites"}),
     )
     checks = site_check_types(limits["sites"])
     return (*checks, *models) if ai is not None or installed() else checks
@@ -119,5 +128,6 @@ def _ready_made(limits: dict[str, Any], ai: Any = None) -> tuple[MonitorType[Any
 def worker_types() -> tuple[MonitorType[Any], ...]:
     """The same types in a process that runs scheduled checks."""
     limits = json.loads(os.getenv(LIMITS) or "{}")
-    defaults = {"sites": None, "min_every": "15m", "max_turns": 20}
-    return _ready_made(defaults | limits)
+    settings = limits.pop("ai", None)
+    ai = import_module("dagster_ai").AI(**settings) if settings else None
+    return _ready_made({"sites": None} | limits, ai)

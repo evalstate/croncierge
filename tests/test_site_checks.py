@@ -1,11 +1,13 @@
 """All HTTP requests and model answers are local fixtures."""
 
 import asyncio
+import gzip
 import json
 import socket
 import sys
 from collections import deque
 from contextlib import aclosing
+from importlib import import_module
 
 import httpx2
 import pytest
@@ -35,21 +37,19 @@ def upstream(monkeypatch):
     answers = deque()
 
     async def resolve(host, port):
-        assert (host, port) == ("status.example.com", 443)
+        assert host.endswith(".example.com") and port == 443
         return ["1.1.1.1"]
 
     def respond(request):
         assert request.url.host == "1.1.1.1"
-        assert (
-            request.headers["host"]
-            == request.extensions["sni_hostname"]
-            == "status.example.com"
-        )
+        assert request.headers["host"] == request.extensions["sni_hostname"]
         assert request.method == "GET"
         assert "authorization" not in request.headers
         answer = answers.popleft()
         if isinstance(answer, Exception):
             raise answer
+        if isinstance(answer, httpx2.Response):
+            return answer
         if isinstance(answer, int):
             return httpx2.Response(answer, headers={"location": "https://localhost/"})
         if isinstance(answer, dict):
@@ -196,7 +196,7 @@ async def test_json_transitions_ignore_bad_samples(upstream):
     off = b'{"server":{"live":false}}'
     on = b'{"server":{"live":true}}'
     upstream.extend(
-        [off, on, b"{}", b'{"server":{"live":1}}', b"x" * (256 * 1024 + 1), 302, off]
+        [off, on, b"{}", b'{"server":{"live":1}}', b"x" * (256 * 1024 + 1), off]
     )
     first = await feed.read(None)
     assert not first.events
@@ -205,8 +205,6 @@ async def test_json_transitions_ignore_bad_samples(upstream):
     for _ in range(3):
         with pytest.raises(ValueError):
             await feed.read(yes.cursor)
-    with pytest.raises(MonitorError, match="redirects"):
-        await feed.read(yes.cursor)
     no = await feed.read(yes.cursor)
     assert no.events["2"].name == "json.cleared"
 
@@ -284,8 +282,6 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
             allowed_models=["fixture"],
             allow_external=False,
         )
-        with pytest.raises(ValueError, match="threshold of 0.9"):
-            check("decision", ai=ai, question="Is there an incident?", threshold=0.6)
         with pytest.raises(ValueError, match="denied"):
             check("decision", ai=ai, question="Is it?", model="typesafe:jev-latest")
         return check("decision", ai=ai, question="Is there an incident?")
@@ -793,7 +789,7 @@ async def test_decision_links_keep_their_place_after_a_failure(upstream, decider
     upstream.append(listing("one"))
     first = await feed.read(None)
     upstream.extend([listing("one", "two"), "broken-model"])
-    with pytest.raises(MonitorError, match="model failed") as error:
+    with pytest.raises(MonitorError, match="provider or response failure") as error:
         await feed.read(first.cursor)
     assert "secret" not in str(error.value)
     upstream.extend([listing("one", "two"), "fastmcp"])
@@ -851,21 +847,110 @@ async def test_decision_refuses_a_name_that_resolves_inside_the_network(
     assert len(upstream) == 1 and not asked
 
 
-async def test_decision_never_follows_a_redirect(upstream, decider):
+def moved(location, status=302):
+    return httpx2.Response(status, headers={"location": location})
+
+
+async def test_decision_follows_redirects_to_public_pages(upstream, decider):
     ai, asked = decider
-    # The fake site answers with location: https://localhost/
-    upstream.extend([301, 302, 307, 308])
     monitor = check("decision", ai=ai, question="Is it?")
-    for _ in range(4):
-        with pytest.raises(MonitorError, match="redirects"):
-            await monitor.read(None)
-    # A post that redirects is judged by its title. The redirect isn't opened.
-    links = check("decision", ai=ai, url=BLOG, links="/blog/", question="FastMCP?")
+    upstream.extend(
+        [
+            moved("/moved?lang=en", 301),
+            moved("https://www.example.com/", 308),
+            "fastmcp",
+        ]
+    )
+    found = await monitor.read(None)
+    assert found.events["1"].payload.url == URL
+    assert asked == ["fastmcp"] and not upstream
+
+    upstream.extend(moved(URL) for _ in range(11))
+    with pytest.raises(MonitorError, match="too many times"):
+        await monitor.read(None)
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "http://status.example.com/",
+        "https://status.example.com:8443/",
+        "file:///etc/passwd",
+        "https://localhost/",
+        "https://169.254.169.254/latest",
+    ],
+)
+async def test_redirect_cannot_leave_the_public_web(
+    upstream, monkeypatch, decider, location
+):
+    ai, asked = decider
+    addresses = {"status.example.com": "1.1.1.1", "localhost": "127.0.0.1"}
+
+    async def resolve(host, port):
+        return [addresses.get(host, host)]
+
+    monkeypatch.setattr(ssrf, "resolve_hostname", resolve)
+    upstream.extend([moved(location), "fastmcp"])
+    with pytest.raises(ValueError, match="can't read|public destination"):
+        await check("decision", ai=ai, question="Is it?").read(None)
+    assert len(upstream) == 1 and not asked
+
+
+async def test_redirect_stays_within_the_operators_sites(upstream, decider):
+    ai, asked = decider
+    kind = decision_monitor_type(ai, sites=[ORIGIN])
+    monitor = kind.build(kind.config_model(url=URL, question="Is it?"))
+    assert isinstance(monitor, Monitor)
+    upstream.extend([moved("https://www.example.com/"), "fastmcp"])
+    with pytest.raises(MonitorError, match="can't read"):
+        await monitor.read(None)
+    assert len(upstream) == 1 and not asked
+
+
+async def test_links_are_found_where_the_page_moved(upstream):
+    pytest.importorskip("dagster_ai")
+    feed = check("decision", url=BLOG, links="/blog/")
     upstream.append(listing("one"))
-    first = await links.read(None)
-    upstream.extend([listing("one", "two"), 302])
-    await links.read(first.cursor)
-    assert asked == ["two read"] and not upstream
+    first = await feed.read(None)
+    upstream.extend([moved("https://www.example.com/blog"), listing("one", "two")])
+    second = await feed.read(first.cursor)
+    # The site moved to another host. Only the new post is news.
+    assert list(second.events) == ["https://www.example.com/blog/two"]
+
+
+def compressed(body, encoding="gzip"):
+    headers = {"content-type": "text/html", "content-encoding": encoding}
+    return httpx2.Response(200, stream=httpx2.ByteStream(body), headers=headers)
+
+
+async def test_compressed_pages(upstream, decider):
+    ai, asked = decider
+    monitor = check("decision", ai=ai, question="Is it?")
+    upstream.append(compressed(gzip.compress(b"<p>fastmcp</p>")))
+    assert (await monitor.read(None)).events
+    assert asked == ["fastmcp"]
+
+    upstream.extend(
+        [
+            compressed(gzip.compress(b" " * 20 * 1024 * 1024)),
+            compressed(gzip.compress(b"fastmcp")[:-9]),
+            compressed(b"fastmcp", "br"),
+        ]
+    )
+    with pytest.raises(MonitorError, match="larger than 2,048 KiB"):
+        await monitor.read(None)
+    with pytest.raises(ValueError, match="incomplete"):
+        await monitor.read(None)
+    with pytest.raises(MonitorError, match="unsupported encoding"):
+        await monitor.read(None)
+
+
+async def test_threshold_is_for_dagster_ai_to_refuse(upstream, decider):
+    ai, _ = decider
+    upstream.append("fastmcp")
+    monitor = check("decision", ai=ai, question="Is it?", threshold=0.6)
+    with pytest.raises(MonitorError, match="threshold must tighten"):
+        await monitor.read(None)
 
 
 @pytest.mark.parametrize(
@@ -901,7 +986,13 @@ def test_sites_limit_what_decision_monitors_read(decider):
 
 def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
     pytest.importorskip("dagster_ai")
-    monitors = WebMonitors(sites=[ORIGIN], min_every="1m", max_turns=2)
+    ai = import_module("dagster_ai").AI(
+        decision_model="openai:gpt-6-luna",
+        fallbacks={"decide": "typesafe:jev-latest"},
+        timeout=600,
+        max_tokens=100_000,
+    )
+    monitors = WebMonitors(sites=[ORIGIN], min_every="5m", ai=ai, max_turns=50)
     server = Croncierge(tmp_path / "broker.db", plugins=[monitors])
     embedded = server._broker.embedded
     assert embedded is not None
@@ -915,10 +1006,15 @@ def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
     assert build("decision", url=URL, **decide)
     with pytest.raises(ValueError, match="doesn't allow monitors"):
         build("decision", url="https://other.example.com", **decide)
-    browse = {"task": "Look", "model": "openai:gpt-4o", "every": "1m"}
-    assert build("agent", max_turns=2, **browse)
-    with pytest.raises(ValueError, match="at most 2 turns"):
-        build("agent", max_turns=3, **browse)
+    monitor = build("decision", url=URL, question="Is it?")
+    assert monitor.config.model == "openai:gpt-6-luna"
+    assert monitor.ai.fallbacks == {"decide": "typesafe:jev-latest"}
+    browse = {"task": "Look", "model": "openai:gpt-4o"}
+    agent = build("agent", **browse)
+    assert (agent.ai.timeout, agent.ai.max_tokens) == (600, 100_000)
+    assert agent.limits == {"max_turns": 50}
+    with pytest.raises(ValueError, match="at most every 5m"):
+        build("agent", every="1m", **browse)
 
 
 def test_a_live_client_cannot_reach_scheduled_checks(tmp_path, decider):

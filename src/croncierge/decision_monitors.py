@@ -11,12 +11,12 @@ from hashlib import sha256
 from html.parser import HTMLParser
 from importlib import import_module
 from typing import Any, Self
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import httpx2
 from pydantic import BaseModel, Field, model_validator
 
-from ._ai import bind, missing_key, with_default
+from ._ai import bind, explain, with_defaults
 from ._http import PublicMonitor
 from .catalog import interval_seconds
 from .definitions import MonitorType
@@ -151,11 +151,13 @@ class _Links(HTMLParser):
 
 
 def _links(page: str, prefix: str, body: bytes) -> dict[str, str]:
-    """Same-origin links under a path, with the longest text used for each."""
+    """Same-origin links under a path, with the longest text used for each. The page is
+    where any redirects ended."""
     parser = _Links()
     parser.feed(body.decode("utf-8-sig"))
     parser.close()
-    origin = _origin(page)
+    page = re.split(r"[?#]", page)[0]
+    origin = f"https://{urlsplit(page).hostname}"
     links: dict[str, str] = {}
     for href, parts in parser.found:
         try:
@@ -181,7 +183,7 @@ def _links(page: str, prefix: str, body: bytes) -> dict[str, str]:
     return links
 
 
-def _text(mime: str, body: bytes, *, limit: int = 8192, truncate: bool = False) -> str:
+def _text(mime: str, body: bytes, *, limit: int, truncate: bool = False) -> str:
     text = body.decode("utf-8-sig")
     if mime == "text/html":
         page = _Page()
@@ -203,7 +205,6 @@ def _text(mime: str, body: bytes, *, limit: int = 8192, truncate: bool = False) 
 
 
 async def _answer(ai: Any, config: DecisionMonitorConfig, evidence: str) -> bool | None:
-    errors = import_module("dagster_ai.types")
     try:
         return await asyncio.to_thread(
             ai.decide,
@@ -213,20 +214,9 @@ async def _answer(ai: Any, config: DecisionMonitorConfig, evidence: str) -> bool
             instructions="\n".join(filter(None, [config.instructions, _UNTRUSTED])),
             threshold=config.threshold,
             nullable=True,
-            retry_uncertain=False,
         )
-    # Never forward provider messages, which can contain request details.
-    except errors.ConfigurationError:
-        reason = missing_key(config.model or "") or (
-            "Check the model name and its API key."
-        )
-    except errors.TransientError:
-        reason = "The model was unavailable or ran out of time."
-    except errors.InvalidResponse:
-        reason = "The model rejected the request or returned an unusable answer."
-    except Exception:  # noqa: BLE001 - protect provider errors
-        reason = "The model failed. Check the model name and API key."
-    raise MonitorError(reason)
+    except Exception as error:  # noqa: BLE001 - explain() protects provider errors
+        raise MonitorError(explain(error, config.model or "")) from None
 
 
 def _decider(ai: Any, model: str, threshold: float | None = None) -> Any:
@@ -236,11 +226,13 @@ def _decider(ai: Any, model: str, threshold: float | None = None) -> Any:
             ai = type(ai)(**(ai.model_dump() | {"threshold": threshold}))
     # Dagster AI decides which models can answer.
     client, _ = bind(ai, "decision_model", model)
-    if threshold is not None and threshold < client.threshold:
-        raise ValueError(
-            f"This server needs a threshold of {client.threshold} or more."
-        )
     return client
+
+
+def _patience(ai: Any) -> float:
+    """Dagster AI stops each attempt first. This only catches a stuck check."""
+    attempts = (1 + ai.retries) * (2 if ai.fallbacks else 1) if ai else 0
+    return 60 + attempts * (ai.timeout if ai else 0)
 
 
 class _Answered(BaseModel):
@@ -255,12 +247,13 @@ class _Decision(PublicMonitor):
 
     config: DecisionMonitorConfig = field(kw_only=True)
     ai: Any = field(kw_only=True, repr=False)
+    allowed: frozenset[str] | None = field(kw_only=True)
 
     async def poll(self, cursor: str | None) -> Batch | None:
         pos = _Answered.model_validate_json(cursor) if cursor else _Answered()
         config = self.config
-        _, mime, body = await _fetch(config.url, status_only=False, limit=_MAX_HTML)
-        text = _text(mime, body, limit=_MAX_TEXT)
+        page = await _fetch(config.url, limit=_MAX_HTML, allowed=self.allowed)
+        text = _text(page.mime, page.body, limit=_MAX_TEXT)
         threshold = config.threshold or self.ai.threshold
         asked = [config.model, threshold, config.question, config.instructions, text]
         evidence = sha256(json.dumps(asked).encode()).hexdigest()
@@ -289,22 +282,20 @@ class _DecisionLinks(PublicMonitor):
 
     config: DecisionMonitorConfig = field(kw_only=True)
     ai: Any = field(kw_only=True, repr=False)
+    allowed: frozenset[str] | None = field(kw_only=True)
 
     async def poll(self, cursor: str | None) -> Batch | None:
         assert self.config.links is not None
-        _, mime, body = await _fetch(
-            self.config.url, status_only=False, limit=_MAX_HTML
-        )
-        if mime != "text/html":
+        page = await _fetch(self.config.url, limit=_MAX_HTML, allowed=self.allowed)
+        if page.mime != "text/html":
             raise MonitorError("Expected an HTML page.")
-        links = await asyncio.to_thread(
-            _links, self.config.url, self.config.links, body
-        )
+        links = await asyncio.to_thread(_links, page.url, self.config.links, page.body)
         if cursor is None:
             return Batch(_Seen(seen=sorted(links)).model_dump_json())
         previous = _Seen.model_validate_json(cursor).seen
-        known = set(previous)
-        new = [url for url in links if url not in known]
+        # Compare paths, so that a site that moves to another host isn't all new.
+        known = {urlsplit(url).path for url in previous}
+        new = [url for url in links if urlsplit(url).path not in known]
         if self.config.question is not None:
             # Links left out here stay new, so the next check picks them up.
             new = new[:_MAX_DECISIONS]
@@ -318,8 +309,11 @@ class _DecisionLinks(PublicMonitor):
             for url, answer in zip(new, answers, strict=True)
             if answer
         }
-        current = [url for url in sorted(links) if url in known or url in new]
-        missing = [url for url in previous if url not in links]
+        current = [
+            url for url in sorted(links) if urlsplit(url).path in known or url in new
+        ]
+        listed = {urlsplit(url).path for url in links}
+        missing = [url for url in previous if urlsplit(url).path not in listed]
         seen = missing[-_MAX_LINKS:] + current
         if seen == previous:
             return None
@@ -327,8 +321,8 @@ class _DecisionLinks(PublicMonitor):
 
     async def _decide(self, url: str, title: str) -> bool:
         try:
-            _, mime, body = await _fetch(url, status_only=False, limit=_MAX_HTML)
-            text = _text(mime, body, limit=_MAX_TEXT, truncate=True)
+            page = await _fetch(url, limit=_MAX_HTML, allowed=self.allowed)
+            text = _text(page.mime, page.body, limit=_MAX_TEXT, truncate=True)
         except (httpx2.HTTPError, TimeoutError, ValueError):
             # One broken link must not hold up the others. Judge it by its title.
             text = ""
@@ -344,8 +338,8 @@ def decision_monitor_type(
     """Let clients ask a model about a page. Each monitor names its own model.
 
     Any public HTTPS page works unless sites lists the origins to allow. Pass a Dagster
-    AI client to set a default in decision_model or limit the choice with
-    allowed_models.
+    AI client to set a default in decision_model, limit the choice with
+    allowed_models or change any other setting, such as fallbacks.
     """
     allowed = None if sites is None else origins_of(sites)
 
@@ -363,17 +357,20 @@ def decision_monitor_type(
             return _DecisionLinks(
                 "decision",
                 every=every,
-                timeout=60 + (decider.timeout if decider else 0),
+                timeout=_patience(decider),
                 events={FOUND: FoundLink},
                 config=config,
                 ai=decider,
+                allowed=allowed,
             )
         return _Decision(
             "decision",
             every=every,
+            timeout=_patience(decider),
             events={MATCHED: ConditionChange, CLEARED: ConditionChange},
             config=config,
             ai=decider,
+            allowed=allowed,
         )
 
     default = ai.decision_model if ai is not None else None
@@ -381,7 +378,7 @@ def decision_monitor_type(
         _decider(ai, default)
     return MonitorType(
         "decision",
-        with_default(DecisionMonitorConfig, default),
+        with_defaults(DecisionMonitorConfig, model=default),
         build,
         # Editing these keeps the links and the last answer it has seen.
         cadence_field=("every", "model", "instructions", "threshold"),

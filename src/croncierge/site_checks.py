@@ -6,9 +6,11 @@ import asyncio
 import json
 import re
 import socket
+import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
+from urllib.parse import urljoin, urlsplit
 
 import httpx2
 from fastmcp.server.auth import ssrf
@@ -26,6 +28,8 @@ _URL = re.compile(
     r"https://((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})"
     r"(/[a-zA-Z0-9._~%/+-]*)?"
 )
+
+_MAX_REDIRECTS = 10
 
 
 def _origin(url: str) -> str:
@@ -119,10 +123,12 @@ class _Articles(PublicMonitor):
         )
 
     async def poll(self, cursor: str | None) -> Batch | None:
-        _, _, body = await _fetch(
-            self.config.url, status_only=False, limit=2 * 1024 * 1024
+        page = await _fetch(
+            self.config.url, limit=2 * 1024 * 1024, allowed=self.allowed
         )
-        return await asyncio.to_thread(_articles.changes, body, cursor, self._accept)
+        return await asyncio.to_thread(
+            _articles.changes, page.body, cursor, self._accept
+        )
 
 
 class StatuspageConfig(_WebConfig):
@@ -155,53 +161,86 @@ class _Position(BaseModel):
     sequence: int = 0
 
 
+class _Page(NamedTuple):
+    status: int
+    url: str  # where any redirects ended
+    mime: str = ""
+    body: bytes = b""
+
+
 async def _fetch(
-    url: str, *, status_only: bool, limit: int = 256 * 1024
-) -> tuple[int, str, bytes]:
-    # Pin the validated IP and original TLS name. Avoid proxy and cookie
-    # inheritance. Read only raw, uncompressed bytes, never a redirect body.
+    url: str,
+    *,
+    status_only: bool = False,
+    limit: int = 256 * 1024,
+    allowed: frozenset[str] | None = None,
+) -> _Page:
+    """Read a public page. Each redirect gets the same checks as the first address."""
     try:
         async with asyncio.timeout(20):
-            target = await ssrf.validate_url(url)
-            if target.proxy_url or not target.resolved_ips:
-                raise ValueError("Web checks require direct DNS pinning.")
-            ip = ssrf.format_ip_for_url(target.resolved_ips[0])
-            async with (
-                httpx2.AsyncClient(
-                    trust_env=False, timeout=10, follow_redirects=False
-                ) as client,
-                client.stream(
-                    "GET",
-                    f"https://{ip}{target.path}",
-                    headers={"Host": target.hostname, "Accept-Encoding": "identity"},
-                    extensions={"sni_hostname": target.hostname},
-                ) as response,
-            ):
-                if status_only:
-                    return response.status_code, "", b""
-                if response.is_redirect:
-                    raise MonitorError("This address redirects. Use the final one.")
-                response.raise_for_status()
-                if response.status_code != 200:
-                    raise ValueError("Expected a complete 200 response.")
+            for _ in range(_MAX_REDIRECTS + 1):
+                page = await _read(url, status_only=status_only, limit=limit)
+                if isinstance(page, _Page):
+                    return page
+                url = page
+                target = urlsplit(url)
                 if (
-                    response.headers.get("content-encoding", "identity").lower()
-                    != "identity"
+                    target.scheme != "https"
+                    or target.port not in {None, 443}
+                    or (
+                        allowed is not None
+                        and f"https://{target.hostname}" not in allowed
+                    )
                 ):
-                    raise ValueError("Expected an uncompressed response.")
-                body = bytearray()
-                async for chunk in response.aiter_raw():
-                    if len(body) + len(chunk) > limit:
-                        raise MonitorError(
-                            f"The page is larger than {limit // 1024:,} KiB."
-                        )
-                    body.extend(chunk)
-                mime = response.headers.get("content-type", "").partition(";")[0]
-                return response.status_code, mime.strip().lower(), bytes(body)
+                    raise MonitorError(
+                        "The page redirects to an address that this monitor can't read."
+                    )
+            raise MonitorError("The page redirects too many times.")
     except ssrf.SSRFError as error:
         if isinstance(error.__cause__, socket.gaierror):
             raise httpx2.ConnectError("DNS lookup failed.") from None
         raise ValueError("Could not verify a public destination.") from None
+
+
+async def _read(url: str, *, status_only: bool, limit: int) -> _Page | str:
+    """Read one address, or return where it redirects."""
+    # Pin the validated IP and original TLS name. Avoid proxy and cookie inheritance.
+    target = await ssrf.validate_url(url)
+    if target.proxy_url or not target.resolved_ips:
+        raise ValueError("Web checks require direct DNS pinning.")
+    ip = ssrf.format_ip_for_url(target.resolved_ips[0])
+    async with (
+        httpx2.AsyncClient(
+            trust_env=False, timeout=10, follow_redirects=False
+        ) as client,
+        client.stream(
+            "GET",
+            f"https://{ip}{target.path}",
+            headers={"Host": target.hostname, "Accept-Encoding": "gzip"},
+            extensions={"sni_hostname": target.hostname},
+        ) as response,
+    ):
+        if status_only:
+            return _Page(response.status_code, url)
+        if response.has_redirect_location:
+            return urljoin(url, response.headers["location"])
+        response.raise_for_status()
+        encoding = response.headers.get("content-encoding", "identity").lower()
+        if encoding not in {"identity", "gzip", "x-gzip"}:
+            raise MonitorError(f"The page uses an unsupported encoding, {encoding}.")
+        # Decompress here to stop at the limit, however small the page looks on the wire.
+        unzip = None if encoding == "identity" else zlib.decompressobj(31)
+        body = bytearray()
+        async for chunk in response.aiter_raw():
+            if unzip:
+                chunk = unzip.decompress(chunk, limit - len(body) + 1)
+            if len(body) + len(chunk) > limit:
+                raise MonitorError(f"The page is larger than {limit // 1024:,} KiB.")
+            body.extend(chunk)
+        if unzip and not unzip.eof:
+            raise ValueError("The compressed page is incomplete.")
+        mime = response.headers.get("content-type", "").partition(";")[0]
+        return _Page(response.status_code, url, mime.strip().lower(), bytes(body))
 
 
 def _matches(config: JSONConfig, body: bytes) -> bool:
@@ -221,14 +260,15 @@ def _matches(config: JSONConfig, body: bytes) -> bool:
 @dataclass(frozen=True)
 class _Statuspage(PublicMonitor):
     origin: str = field(kw_only=True)
+    allowed: frozenset[str] | None = field(kw_only=True)
 
     async def poll(self, cursor: str | None) -> Batch | None:
-        _, _, body = await _fetch(
+        page = await _fetch(
             self.origin + "/api/v2/incidents.json",
-            status_only=False,
             limit=4 * 1024 * 1024,
+            allowed=self.allowed,
         )
-        items = _snapshots.incidents(self.name, self.origin, body)
+        items = _snapshots.incidents(self.name, self.origin, page.body)
         return _snapshots.changes(
             _snapshots.position(cursor), None, items, chronological=True
         )
@@ -237,13 +277,14 @@ class _Statuspage(PublicMonitor):
 @dataclass(frozen=True)
 class _SiteCheck(PublicMonitor):
     config: UptimeConfig | JSONConfig = field(kw_only=True)
+    allowed: frozenset[str] | None = field(kw_only=True)
 
     async def poll(self, cursor: str | None) -> Batch | None:
         pos = _Position.model_validate_json(cursor) if cursor else _Position()
         config = self.config
         if isinstance(config, UptimeConfig):
             try:
-                status, _, _ = await _fetch(config.url, status_only=True)
+                status = (await _fetch(config.url, status_only=True)).status
             except (httpx2.TransportError, TimeoutError):
                 status = None
             current = (
@@ -256,8 +297,8 @@ class _SiteCheck(PublicMonitor):
                 UptimeChange(url=config.url, status_code=status),
             )
         else:
-            _, _, body = await _fetch(config.url, status_only=False)
-            current = _matches(config, body)
+            page = await _fetch(config.url, allowed=self.allowed)
+            current = _matches(config, page.body)
             event = NamedEvent(
                 "json.matched" if current else "json.cleared",
                 ConditionChange(url=config.url, matched=current),
@@ -310,6 +351,7 @@ def site_check_types(
                 "statuspage",
                 every=interval_seconds(config.every),
                 origin=config.url,
+                allowed=allowed,
                 events={"status.incident": SourceUpdate},
             )
         if isinstance(config, UptimeConfig):
@@ -323,6 +365,7 @@ def site_check_types(
             every=interval_seconds(config.every),
             events=events,
             config=config,
+            allowed=allowed,
         )
 
     return (

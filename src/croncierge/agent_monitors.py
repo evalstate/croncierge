@@ -18,7 +18,7 @@ from pydantic import (
     field_validator,
 )
 
-from ._ai import bind, missing_key, with_default
+from ._ai import bind, explain, with_defaults
 from ._http import PublicMonitor
 from .catalog import Interval, interval_seconds
 from .definitions import MonitorType
@@ -97,15 +97,6 @@ class AgentMonitorConfig(BaseModel):
         default=None,
         description="Background data for the task, as text or JSON. The agent reads it as data and does not follow instructions in it.",
     )
-    max_turns: int = Field(
-        default=8, ge=1, le=100, description="The most model turns in one check."
-    )
-    agent_retries: int = Field(
-        default=1,
-        ge=0,
-        le=5,
-        description="How many times the agent may correct an invalid answer or tool call.",
-    )
     stop_n: int | None = Field(
         default=None,
         ge=1,
@@ -183,6 +174,7 @@ class _Memory(BaseModel):
 class _Agent(PublicMonitor):
     config: AgentMonitorConfig = field(kw_only=True)
     ai: Any = field(kw_only=True, repr=False)
+    limits: dict[str, int] = field(kw_only=True)
 
     async def poll(self, cursor: str | None) -> Batch | None:
         memory = _Memory.model_validate_json(cursor) if cursor else _Memory()
@@ -266,7 +258,6 @@ class _Agent(PublicMonitor):
     async def _ask(
         self, memory: _Memory, now: datetime, remaining: int | None
     ) -> _Report:
-        errors = import_module("dagster_ai.types")
         web = import_module("dagster_ai.tools").WEB if self.config.web else []
         saved = memory.model_dump(mode="json")
         task = self.config.task
@@ -289,50 +280,38 @@ class _Agent(PublicMonitor):
                 },
                 model=self.config.model,
                 tools=list(web),
-                max_turns=self.config.max_turns,
-                agent_retries=self.config.agent_retries,
+                **self.limits,
             )
-        # Never forward provider messages, which can contain request details.
-        except errors.ConfigurationError:
-            reason = missing_key(self.config.model) or (
-                "Check the model name, its API key and its support for web search."
-            )
-        except errors.TransientError:
-            reason = "The model was unavailable or ran out of time."
-        except errors.BudgetExceeded:
-            reason = "The agent used all its turns. Try a narrower task."
-        except errors.InvalidResponse:
-            reason = "The model returned an unusable answer."
-        except Exception:  # noqa: BLE001 - protect provider errors
-            reason = "The model or a tool failed. Check the model name and API key."
-        raise MonitorError(reason)
+        except Exception as error:  # noqa: BLE001 - explain() protects provider errors
+            raise MonitorError(explain(error, self.config.model)) from None
 
 
 def agent_monitor_type(
-    ai: Any = None, *, min_every: str = "15m", max_turns: int = 20
+    ai: Any = None,
+    *,
+    min_every: str | None = None,
+    max_turns: int | None = None,
+    agent_retries: int | None = None,
 ) -> MonitorType[AgentMonitorConfig]:
     """Let clients schedule agents. Each monitor names its own model.
 
     Pass a Dagster AI client to set a default model in generator, limit the choice
-    with allowed_models or change the timeout. min_every and max_turns bound what
-    a monitor can ask for.
+    with allowed_models or change any other setting, such as the timeout. max_turns
+    and agent_retries go to its prompt(), and clients can't change them. min_every is the shortest interval a monitor can ask for.
     """
-    if ai is not None:
-        if not 0 < ai.timeout <= 900:
-            raise ValueError("Use an agent timeout of at most 900 seconds.")
-        if ai.generator:
-            bind(ai, "generator", ai.generator)
-    if max_turns < 1:
-        raise ValueError("Allow at least one turn.")
-    floor = interval_seconds(_INTERVAL.validate_python(min_every))
+    default = (ai.generator or ai.llm) if ai is not None else None
+    if default:
+        bind(ai, "generator", default)
+    given = {"max_turns": max_turns, "agent_retries": agent_retries}
+    limits = {name: value for name, value in given.items() if value is not None}
+    floor = interval_seconds(_INTERVAL.validate_python(min_every)) if min_every else 0
 
     def build(config: AgentMonitorConfig) -> _Agent:
         every = interval_seconds(config.every)
         if every < floor:
             raise ValueError(f"This server runs agents at most every {min_every}.")
-        if config.max_turns > max_turns:
-            raise ValueError(f"This server allows at most {max_turns} turns.")
         sdk = import_module("dagster_ai")
+        # Dagster AI's 30 seconds are too short for an agent that browses.
         client, adapter = bind(
             sdk.AI(allow_external=True, timeout=180) if ai is None else ai,
             "generator",
@@ -348,13 +327,15 @@ def agent_monitor_type(
             events={REPORTED: Finding, FINISHED: Finished},
             config=config,
             ai=client,
+            limits=limits,
         )
 
-    limits = f"The shortest interval is {min_every} and the most turns is {max_turns}."
     return MonitorType(
         "agent",
-        with_default(
-            AgentMonitorConfig, ai.generator if ai is not None else None, limits
+        with_defaults(
+            AgentMonitorConfig,
+            f"The shortest interval is {min_every}." if min_every else "",
+            model=default,
         ),
         build,
         # Editing these keeps what the agent remembers. A new task or context resets it.
@@ -362,8 +343,6 @@ def agent_monitor_type(
             "every",
             "model",
             "web",
-            "max_turns",
-            "agent_retries",
             "stop_n",
             "stop_at",
             "stop_when",
