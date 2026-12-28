@@ -96,7 +96,7 @@ uvx --python 3.12 croncierge
 
 Agent monitors are on by default, and `--disable agent-monitors` turns them off.
 
-Checks use the API keys in the server’s environment, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `TYPESAFE_API_KEY`. Another provider also needs its Pydantic AI package installed. With [another Dagster deployment](/dagster-deployment), the keys belong on its workers. If a check fails, `check.error` in [`get_agent_monitor`](/web-monitors#status) gives the reason, and the monitor tries again at the next interval.
+Checks use the API keys in the server’s environment, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `TYPESAFE_API_KEY`. Another provider also needs its Pydantic AI package installed. If the key for a model is missing, `create_agent_monitor` says which one and doesn’t save the monitor. With [another Dagster deployment](/dagster-deployment), the keys belong on its workers, so a missing one only shows up when a check fails. If a check fails, `check.error` in [`get_agent_monitor`](/web-monitors#status) gives the reason, and the monitor tries again at the next interval.
 
 Everyone who can use the server can create agent monitors that are billed to these keys, and a monitor keeps running when nobody is subscribed. The best way to limit the cost is a spending limit with the provider. The settings below also help, because they can limit the models and how often monitors run.
 
