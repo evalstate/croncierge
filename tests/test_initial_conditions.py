@@ -49,7 +49,7 @@ async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
 
     async def history(host):
         result = await host.call_tool(
-            "list_events", {"amenity": "web-monitors", "name": "ready"}
+            "list_events", {"plugin": "web-monitors", "name": "ready"}
         )
         return result.structured_content["events"]
 

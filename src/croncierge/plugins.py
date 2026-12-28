@@ -69,10 +69,10 @@ class Transaction:
     """Everything done here is saved together, or not at all if an error is raised."""
 
     def __init__(
-        self, amenity: Amenity, db: Connection, now: datetime, *, write: bool
+        self, plugin: Plugin, db: Connection, now: datetime, *, write: bool
     ) -> None:
         self.now = now
-        self._amenity = amenity
+        self._plugin = plugin
         self._db = db
         self._write = write
 
@@ -86,7 +86,7 @@ class Transaction:
         row = self._db.execute(
             """SELECT body FROM amenity_records WHERE amenity=? AND kind=? AND key=?
             AND (expires IS NULL OR expires>?)""",
-            (self._amenity.name, model.__name__, key, self.now.timestamp()),
+            (self._plugin.name, model.__name__, key, self.now.timestamp()),
         ).fetchone()
         return _load(model, row[0]) if row else None
 
@@ -96,14 +96,14 @@ class Transaction:
         """Match current records of one class by the values of their fields."""
         if unknown := fields.keys() - model.model_fields.keys():
             raise ValueError(f"{model.__name__} has no field {min(unknown)!r}.")
-        matches = f" AND {self._amenity._store._field_equals}" * len(fields)
+        matches = f" AND {self._plugin._store._field_equals}" * len(fields)
         values = [
             v for k, value in fields.items() for v in (k, to_json(value).decode())
         ]
         return (
             f"""FROM amenity_records WHERE amenity=? AND kind=?
             AND (expires IS NULL OR expires>?){matches}""",
-            (self._amenity.name, model.__name__, self.now.timestamp(), *values),
+            (self._plugin.name, model.__name__, self.now.timestamp(), *values),
         )
 
     def find(self, model: type[Record], **fields: Any) -> list[Record]:
@@ -157,7 +157,7 @@ class Transaction:
         saved = db.execute(
             """SELECT created FROM amenity_records
             WHERE amenity=? AND kind=? AND key=?""",
-            (self._amenity.name, kind, key),
+            (self._plugin.name, kind, key),
         ).fetchone()
         # A new row gets the next position, which is what recent sorts by.
         self.delete(type(record), key)
@@ -165,7 +165,7 @@ class Transaction:
             """INSERT INTO amenity_records(amenity,kind,key,body,expires,created)
             VALUES(?,?,?,?,?,?)""",
             (
-                self._amenity.name,
+                self._plugin.name,
                 kind,
                 key,
                 body,
@@ -177,31 +177,31 @@ class Transaction:
             db.execute(
                 """UPDATE amenity_records SET created=seq
                 WHERE amenity=? AND kind=? AND key=?""",
-                (self._amenity.name, kind, key),
+                (self._plugin.name, kind, key),
             )
 
     def delete(self, model: type[BaseModel], key: str) -> bool:
         """Delete one saved record. False if absent."""
         result = self._writable().execute(
             "DELETE FROM amenity_records WHERE amenity=? AND kind=? AND key=?",
-            (self._amenity.name, model.__name__, key),
+            (self._plugin.name, model.__name__, key),
         )
         return result.rowcount == 1
 
     def names(self) -> list[str]:
-        """Every name that this amenity has sent an event under."""
-        accepted = filter(self._amenity._accepts, _definitions(self._db))
+        """Every name that this plugin has sent an event under."""
+        accepted = filter(self._plugin._accepts, _definitions(self._db))
         return list(dict.fromkeys(feed.name for feed in accepted))
 
     def _saved(self, name: str) -> Definition | None:
-        """What this amenity keeps under a name. Others can use the name too."""
-        return next(filter(self._amenity._accepts, _named(self._db, name)), None)
+        """What this plugin keeps under a name. Others can use the name too."""
+        return next(filter(self._plugin._accepts, _named(self._db, name)), None)
 
     def retention(self, name: str) -> timedelta | None:
         """How long events under a name are kept. None for an old one that never expires."""
         found = self._saved(name)
         if found is None:
-            raise ValueError(f"Nothing in {self._amenity.name} is named {name!r}.")
+            raise ValueError(f"Nothing in {self._plugin.name} is named {name!r}.")
         return found.lifetime
 
     def event(self, event_id: str) -> StoredEvent | None:
@@ -219,19 +219,19 @@ class Transaction:
         """Send an event under a name, which is what agents list when they subscribe.
         Any name works. Choose a unique event_id when the event or a record has to
         contain it."""
-        db, amenity = self._writable(), self._amenity
-        if amenity.retention is None:
-            raise ValueError(f"{amenity.name} saves no events. Use send instead.")
-        data = amenity._wrap(name, event)
+        db, plugin = self._writable(), self._plugin
+        if plugin.retention is None:
+            raise ValueError(f"{plugin.name} saves no events. Use send instead.")
+        data = plugin._wrap(name, event)
         definition = self._saved(name)
         if definition is None:
             definition = Definition(
                 name=name,
-                type=amenity._feed_type,
+                type=plugin._feed_type,
                 config={},
-                retention=amenity.retention,
+                retention=plugin.retention,
             )
-            _save(db, definition, new=True, group=amenity._feed_type)
+            _save(db, definition, new=True, group=plugin._feed_type)
         if definition.paused or definition.completed_at:
             raise ValueError(_refusal(definition))
         item = StoredEvent(
@@ -248,7 +248,7 @@ class Transaction:
         received it."""
         found = self._saved(name)
         if found is None:
-            raise ValueError(f"Nothing in {self._amenity.name} is named {name!r}.")
+            raise ValueError(f"Nothing in {self._plugin.name} is named {name!r}.")
         result = self._writable().execute(
             "DELETE FROM entries WHERE feed=? AND event_id=?",
             (_key(self._db, found), event_id),
@@ -263,11 +263,11 @@ class Transaction:
             raise ValueError(
                 "Set a timer with a timezone, such as tx.now plus a delay."
             )
-        name = self._amenity._timer_name(handler)
+        name = self._plugin._timer_name(handler)
         self._writable().execute(
             """INSERT INTO amenity_timers(amenity,handler,key,due) VALUES(?,?,?,?)
             ON CONFLICT(amenity,handler,key) DO UPDATE SET due=excluded.due""",
-            (self._amenity.name, name, key, at.timestamp()),
+            (self._plugin.name, name, key, at.timestamp()),
         )
 
     def cancel_timer(
@@ -276,19 +276,19 @@ class Transaction:
         """Cancel a timer. False if it isn't set."""
         result = self._writable().execute(
             "DELETE FROM amenity_timers WHERE amenity=? AND handler=? AND key=?",
-            (self._amenity.name, self._amenity._timer_name(handler), key),
+            (self._plugin.name, self._plugin._timer_name(handler), key),
         )
         return result.rowcount == 1
 
 
-class Amenity(LocalProvider):
+class Plugin(LocalProvider):
     """A service Croncierge offers to agents, such as a task board.
 
     Define its tools as on any FastMCP server, then add the events it sends, the data
     it saves and the timers it needs.
     """
 
-    # Built-in types whose creation tools come and go with this amenity.
+    # Built-in types whose creation tools come and go with this plugin.
     _creates: frozenset[str] = frozenset()
     _keeps_records: ClassVar[bool] = True
     # What the operator put in it in Python.
@@ -355,7 +355,7 @@ class Amenity(LocalProvider):
         return bool(self.events)
 
     def filter(self, handler: FilterHandler) -> FilterHandler:
-        """Add arguments to this amenity's subscriptions. The function takes an event and
+        """Add arguments to this plugin's subscriptions. The function takes an event and
         a keyword for each argument, with a default. It returns True to send the event,
         False to leave it out, or None to go by the names listed. It never sees events
         addressed to the subscriber, since those are always sent."""
@@ -364,7 +364,7 @@ class Amenity(LocalProvider):
         return handler
 
     def subscription(self, name: str, agent: str = "your-name") -> dict[str, Any]:
-        """What an agent subscribes to, to hear about one of the names in this amenity."""
+        """What an agent subscribes to, to hear about one of the names in this plugin."""
         arguments: dict[str, Any] = {self.follow: [name]}
         if any(issubclass(model, Addressed) for model in self.events.values()):
             arguments = {"agent": agent, **arguments}
@@ -379,7 +379,7 @@ class Amenity(LocalProvider):
         return Event.wrap(name, NamedEvent(kind, event))
 
     async def send(self, name: str, event: BaseModel) -> StoredEvent:
-        """Send an event without saving it, from an amenity whose retention is None.
+        """Send an event without saving it, from a plugin whose retention is None.
         FastMCP holds it in this process just long enough to deliver it."""
         if self.retention is not None:
             raise ValueError(f"{self.name} saves its events. Use tx.emit instead.")
@@ -460,7 +460,7 @@ class Amenity(LocalProvider):
 
     @contextmanager
     def transaction(self, *, write: bool = True) -> Generator[Transaction, None, None]:
-        """Read and change this amenity's data. Writers take turns, so what you read
+        """Read and change this plugin's data. Writers take turns, so what you read
         can't change before you save. Use it in a plain def, without waiting for
         anything else inside. Pass write=False to only read."""
         store = self._store
@@ -483,23 +483,23 @@ class Amenity(LocalProvider):
 
     def _attach(self, broker: Broker) -> None:
         if self._keeps_records and not isinstance(broker.store, SQLStore):
-            raise TypeError("Amenities require SQLiteStore or PostgresStore.")
+            raise TypeError("Plugins require SQLiteStore or PostgresStore.")
         if self._broker is not None and not self._broker.stopped:
             raise ValueError(f"{self.name!r} is attached to another server.")
         if (
             self.name in broker.models
             or self.name in PUBLIC_TYPES
-            or self.name in broker.amenities
+            or self.name in broker.plugins
             or self.name in ("installed", "feed")
         ):
-            raise ValueError(f"Duplicate or reserved amenity name: {self.name}")
+            raise ValueError(f"Duplicate or reserved plugin name: {self.name}")
         self._model = broker.events.offer(self)
         if self.retention is None:
             broker.log.unsaved.add(self.name)
         elif isinstance(broker.store, SQLStore):
             broker.store.group_feeds(self._feed_type)
         self._broker = broker
-        broker.amenities[self.name] = self
+        broker.plugins[self.name] = self
 
     def delete(self, name: str) -> bool:
         """Delete everything under a name: its events, and what the on_delete function
@@ -512,7 +512,7 @@ class Amenity(LocalProvider):
         return deleted
 
     def _delete_from(self, name: str, event_id: str, expected_id: str | None) -> bool:
-        """Delete one event along with whatever the amenity keeps for it."""
+        """Delete one event along with whatever the plugin keeps for it."""
         with self.transaction() as tx:
             deleted = _delete_event(tx._db, name, event_id, expected_id)
             if self._event_deleted:
@@ -539,14 +539,14 @@ def _plain(handler: Callable[..., Any]) -> str:
     return handler.__name__
 
 
-def run_timers(store: SQLStore, amenities: dict[str, Amenity]) -> datetime | None:
+def run_timers(store: SQLStore, plugins: dict[str, Plugin]) -> datetime | None:
     """Call the handlers that are due. Return when the next one is.
 
-    Skip timers of an amenity that is turned off. They run once it's back on.
+    Skip timers of a plugin that is turned off. They run once it's back on.
     """
-    if not amenities:
+    if not plugins:
         return None
-    names = tuple(amenities)
+    names = tuple(plugins)
     on = f"amenity IN ({','.join('?' * len(names))})"
     now = datetime.now(UTC).timestamp()
     with store._transaction() as db:
@@ -556,7 +556,7 @@ def run_timers(store: SQLStore, amenities: dict[str, Amenity]) -> datetime | Non
             (*names, now),
         ).fetchall()
     for name, handler, key in due:
-        _run_timer(store, amenities[name], handler, key, now)
+        _run_timer(store, plugins[name], handler, key, now)
     with store._transaction() as db:
         (following,) = db.execute(
             f"SELECT MIN(due) FROM amenity_timers WHERE {on}", names
@@ -565,20 +565,20 @@ def run_timers(store: SQLStore, amenities: dict[str, Amenity]) -> datetime | Non
 
 
 def _run_timer(
-    store: SQLStore, amenity: Amenity, name: str, key: str, now: float
+    store: SQLStore, plugin: Plugin, name: str, key: str, now: float
 ) -> None:
     # A tool can move or cancel the timer after it was selected.
     current = "amenity=? AND handler=? AND key=? AND due<=?"
-    timer = amenity.name, name, key, now
+    timer = plugin.name, name, key, now
     try:
-        with amenity.transaction() as tx:
+        with plugin.transaction() as tx:
             if not tx._db.execute(
                 f"DELETE FROM amenity_timers WHERE {current}", timer
             ).rowcount:
                 return
-            amenity._timers[name](tx, key)
+            plugin._timers[name](tx, key)
     except Exception:
-        logger.exception("Timer %s.%s failed. Retrying.", amenity.name, name)
+        logger.exception("Timer %s.%s failed. Retrying.", plugin.name, name)
         with store._transaction(write=True) as db:
             db.execute(
                 f"UPDATE amenity_timers SET due=? WHERE {current}",

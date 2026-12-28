@@ -76,9 +76,9 @@ from datetime import timedelta
 
 from pydantic import AwareDatetime, BaseModel
 
-from croncierge import Amenity, Croncierge, Sender
+from croncierge import Croncierge, Plugin, Sender
 
-reservations = Amenity("reservations", follow="places")
+reservations = Plugin("reservations", follow="places")
 
 
 class Reservation(BaseModel):
@@ -115,7 +115,7 @@ def expired(tx, place):
 
 
 server = Croncierge("broker.db")
-server.add_amenity(reservations)
+server.add_plugin(reservations)
 
 if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8765)

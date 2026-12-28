@@ -31,7 +31,7 @@ async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
         assert (await server.get_channel("engineering")).retention == "1h"
         published = await server.post("engineering", "From Python", from_="ci")
         history = await client.call_tool(
-            "list_events", {"amenity": "messages", "name": "engineering"}
+            "list_events", {"plugin": "messages", "name": "engineering"}
         )
         assert history.structured_content["events"] == [
             published.model_dump(mode="json")
@@ -51,7 +51,7 @@ async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
         assert event.model_dump(mode="json") == response.structured_content
         assert await server.delete_event("messages", "handoff", event.event_id)
         history = await client.call_tool(
-            "list_events", {"amenity": "messages", "name": "handoff"}
+            "list_events", {"plugin": "messages", "name": "handoff"}
         )
         assert history.structured_content["events"] == []
 
@@ -123,7 +123,7 @@ async def test_configured_feeds_and_events_survive_restart_without_reseeding(tmp
         assert (await restored.get()).retention == "1h"
         assert (await restored.list_events()).events == [previous]
         listing = await client.call_tool(
-            "list_events", {"amenity": "messages", "name": "on-call"}
+            "list_events", {"plugin": "messages", "name": "on-call"}
         )
         assert listing.structured_content["events"] == [kept.model_dump(mode="json")]
 
@@ -137,7 +137,7 @@ async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
         channel = await server.create_channel("handoff")
         created = await channel.publish("From Python")
         history = await client.call_tool(
-            "list_events", {"amenity": "messages", "name": "handoff"}
+            "list_events", {"plugin": "messages", "name": "handoff"}
         )
         assert history.structured_content["events"] == [created.model_dump(mode="json")]
 

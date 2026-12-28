@@ -11,9 +11,9 @@ import uvicorn
 from fastmcp_events import subscribe_events
 
 from croncierge import Channel, Clock, Clocks, Croncierge, Messages, WebMonitors
-from croncierge._builtin import AMENITIES
+from croncierge._builtin import PLUGINS
 
-# What a server advertises with every built-in amenity on.
+# What a server advertises with every built-in plugin on.
 EVENT_NAMES = [
     "clocks",
     "messages",
@@ -35,7 +35,7 @@ def build_server(
     **options,
 ):
     """A server that starts with these channels, clocks and monitors. It has every
-    built-in amenity except those in off, and any others in also."""
+    built-in plugin except those in off, and any others in also."""
     made = {
         "messages": lambda: Messages([i for i in items if isinstance(i, Channel)]),
         "clocks": lambda: Clocks([i for i in items if isinstance(i, Clock)]),
@@ -46,8 +46,8 @@ def build_server(
             sites=sites,
         ),
     }
-    amenities = [made.get(n, build)() for n, build in AMENITIES.items() if n not in off]
-    return Croncierge(database, amenities=[*amenities, *also], **options)
+    plugins = [made.get(n, build)() for n, build in PLUGINS.items() if n not in off]
+    return Croncierge(database, plugins=[*plugins, *also], **options)
 
 
 def sent(store):
@@ -56,7 +56,7 @@ def sent(store):
 
 
 def skip_ahead(monkeypatch, delay):
-    """Move the clock that amenities use, so a slow test run can't reach a deadline
+    """Move the clock that plugins use, so a slow test run can't reach a deadline
     early. Timers that are now due run at the next change."""
 
     class Later(datetime):
@@ -64,7 +64,7 @@ def skip_ahead(monkeypatch, delay):
         def now(cls, tz=None):
             return super().now(tz) + delay
 
-    monkeypatch.setattr("croncierge.amenities.datetime", Later)
+    monkeypatch.setattr("croncierge.plugins.datetime", Later)
 
 
 async def next_push(client, event, arguments, stack, tasks):

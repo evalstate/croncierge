@@ -500,7 +500,7 @@ async def test_messages_guide_request_and_reply(private_endpoint):
 
     async with client() as returning:
         history = await returning.call_tool(
-            "list_events", {"amenity": "messages", "name": "testing"}
+            "list_events", {"plugin": "messages", "name": "testing"}
         )
         assert history.structured_content["events"] == [
             {
@@ -547,7 +547,7 @@ async def test_subscriptions_guide_push_worker(tmp_path, private_endpoint, capsy
 async def first_retained_event(client, feed):
     while True:
         result = await client.call_tool(
-            "list_events", {"amenity": "clocks", "name": feed}
+            "list_events", {"plugin": "clocks", "name": feed}
         )
         if result.structured_content["events"]:
             [record] = result.structured_content["events"]
@@ -763,7 +763,7 @@ async def test_configurable_wheels_type_from_guide(tmp_path, monkeypatch):
         )
 
 
-async def test_amenities_guide_announces_a_free_place(tmp_path, monkeypatch):
+async def test_plugins_guide_announces_a_free_place(tmp_path, monkeypatch):
     namespace = example(
         tmp_path,
         "amenities.mdx",

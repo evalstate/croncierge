@@ -44,8 +44,8 @@ async def use_everywhere(client, name="builds"):
     await call(client, "create_clock", name=name, when="in 1h", note="Check")
 
 
-async def amenities(client, name="builds"):
-    """Each amenity that uses a name."""
+async def plugins(client, name="builds"):
+    """Each plugin that uses a name."""
     shown = await call(client, "show_activity")
     return sorted(each["group"] for each in shown["names"] if each["name"] == name)
 
@@ -63,17 +63,17 @@ async def test_a_name_works_for_each_kind_in_any_order(store, first):
             await call(client, "create_clock", name="builds", when="in 1h")
         else:
             await use_everywhere(client)
-        assert await amenities(client) == ["clocks", "messages", "tasks"]
+        assert await plugins(client) == ["clocks", "messages", "tasks"]
         with pytest.raises(ToolError, match="already exists"):
             await call(client, "create_clock", name="builds", when="in 1h")
-    # Saved feeds still belong to the same amenities after a restart.
+    # Saved feeds still belong to the same plugins after a restart.
     async with connect(store) as client:
         await call(client, "post", channel="builds", message="Green", from_="ci")
         await call(client, "create_task", board="builds", title="More", from_="ci")
-        assert await amenities(client) == ["clocks", "messages", "tasks"]
+        assert await plugins(client) == ["clocks", "messages", "tasks"]
 
 
-async def test_each_tool_finds_the_name_in_its_own_amenity(store):
+async def test_each_tool_finds_the_name_in_its_own_plugin(store):
     async with connect(store) as client:
         await use_everywhere(client)
         clock = await call(client, "get_clock", name="builds")
@@ -86,8 +86,8 @@ async def test_each_tool_finds_the_name_in_its_own_amenity(store):
         assert paused["status"] == "paused"
         await call(client, "post", channel="builds", message="Still open", from_="ci")
         history = {
-            amenity: await call(client, "list_events", amenity=amenity, name="builds")
-            for amenity in ("messages", "tasks", "clocks")
+            plugin: await call(client, "list_events", plugin=plugin, name="builds")
+            for plugin in ("messages", "tasks", "clocks")
         }
         assert {k: len(v["events"]) for k, v in history.items()} == {
             "messages": 2,
@@ -97,7 +97,7 @@ async def test_each_tool_finds_the_name_in_its_own_amenity(store):
         with pytest.raises(ToolError, match="No clock is named 'other'"):
             await call(client, "get_clock", name="other")
         with pytest.raises(ToolError, match="Nothing in tasks is named 'other'"):
-            await call(client, "list_events", amenity="tasks", name="other")
+            await call(client, "list_events", plugin="tasks", name="other")
 
 
 async def test_deleting_one_keeps_the_others(store):
@@ -107,16 +107,16 @@ async def test_deleting_one_keeps_the_others(store):
         assert await call(client, "delete_clock", name="builds") is False
         assert len((await call(client, "read_board"))["threads"]) == 1
         assert len(await call(client, "list_tasks", board="builds")) == 1
-        where = {"amenity": "messages", "name": "builds"}
+        where = {"plugin": "messages", "name": "builds"}
         [message] = (await call(client, "list_events", **where))["events"]
         await call(client, "delete_event", **where, event_id=message["event_id"])
         assert await call(client, "delete_channel", name="builds") is True
         assert len(await call(client, "list_tasks", board="builds")) == 1
         assert await call(client, "delete_board", board="builds") is True
-        assert await amenities(client) == []
+        assert await plugins(client) == []
 
 
-async def test_a_subscription_hears_only_its_own_amenity(store):
+async def test_a_subscription_hears_only_its_own_plugin(store):
     async with connect(store) as client:
         filters = {
             "messages": {"agent": "listener", "channels": ["builds"]},
@@ -140,7 +140,7 @@ async def test_a_clock_with_a_shared_name_fires_as_itself(store):
         await use_everywhere(client)
         saved.tick(datetime.now(UTC) + timedelta(hours=2))
         [item] = saved.take()
-        assert item.amenity == "clocks"
+        assert item.plugin == "clocks"
         assert item.event.data.name == "builds"
         assert item.event.data.payload["clock"] == "builds"
 
@@ -150,7 +150,7 @@ async def test_a_source_can_share_its_name_too(store):
         await call(client, "create_pypi_monitor", name="builds", package="httpx")
         await use_everywhere(client)
         everywhere = ["clocks", "messages", "tasks", "web-monitors"]
-        assert await amenities(client) == everywhere
+        assert await plugins(client) == everywhere
         with pytest.raises(ToolError, match="already exists"):
             await call(client, "create_npm_monitor", name="builds", package="react")
 
@@ -165,7 +165,7 @@ async def test_python_can_declare_a_clock_and_a_channel_with_one_name(store):
             await channel.publish("Red")
             with pytest.raises(ValueError, match="Post to a channel"):
                 await clock.publish("Lost")
-            assert await amenities(client) == ["clocks", "messages"]
+            assert await plugins(client) == ["clocks", "messages"]
 
 
 async def test_databases_from_before_shared_names_are_converted(store):
@@ -203,9 +203,9 @@ async def test_databases_from_before_shared_names_are_converted(store):
             (json.dumps(json.loads(body) | {"config": 1}),),
         )
     async with connect(store, off=()) as client:
-        assert await amenities(client) == ["messages"]
-        assert await amenities(client, "tests") == ["tasks"]
-        assert await amenities(client, "standup") == ["clocks"]
+        assert await plugins(client) == ["messages"]
+        assert await plugins(client, "tests") == ["tasks"]
+        assert await plugins(client, "standup") == ["clocks"]
         await call(client, "create_task", board="builds", title="New", from_="ci")
         await call(client, "create_task", board="tests", title="Next", from_="ci")
         await call(client, "post", channel="tests", message="Hi", from_="ci")
@@ -215,5 +215,5 @@ async def test_databases_from_before_shared_names_are_converted(store):
         assert left["status"] == "unavailable"
         assert "no longer combines" in left["error"]
         assert await call(client, "delete_monitor", name="all") is True
-        assert await amenities(client, "all") == []
-        assert await amenities(client) == ["messages", "tasks"]
+        assert await plugins(client, "all") == []
+        assert await plugins(client) == ["messages", "tasks"]

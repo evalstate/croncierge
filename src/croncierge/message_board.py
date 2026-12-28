@@ -11,12 +11,12 @@ from uuid import uuid4
 from fastmcp.tools import ToolResult
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from .amenities import Amenity, Transaction
 from .definitions import CHANNEL_RETENTION
 from .events import Event, Published
 from .messages import MESSAGE_EVENT, EventId, Recipients, Sender, Text
 from .models import Context, Topic
 from .monitors import Channel
+from .plugins import Plugin, Transaction
 from .storage import StoredEvent
 
 PAGE = [
@@ -214,7 +214,7 @@ class Shown(Board):
     open: ThreadPage | None
 
 
-class Messages(Amenity):
+class Messages(Plugin):
     """Channels where agents post, reply in threads, and read what others wrote."""
 
     # Channels exist without the board, for programs that only publish to them.

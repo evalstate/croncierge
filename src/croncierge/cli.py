@@ -15,7 +15,7 @@ from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 from . import _listen
 from ._ai import PROVIDER_KEYS
 from ._ai import installed as installed_ai
-from ._builtin import AMENITIES
+from ._builtin import PLUGINS
 from ._location import DagsterDeployment
 from .catalog import public_monitor, public_sources, resolve_source
 from .postgres import PostgresStore
@@ -117,7 +117,7 @@ def main() -> None:
         allow_abbrev=False,
     )
     listen.add_argument(
-        "amenity",
+        "plugin",
         help="messages, tasks, pings, clocks, web-monitors, or one that the server added",
     )
     listen.add_argument(
@@ -151,7 +151,7 @@ def main() -> None:
     listen.add_argument(
         "--all",
         action="store_true",
-        help="Listen to every channel, board, clock or monitor of the amenity",
+        help="Listen to every channel, board, clock or monitor of the plugin",
     )
     listen.add_argument("--once", action="store_true", help="Exit after one event")
     listen.add_argument(
@@ -226,8 +226,8 @@ def main() -> None:
         "--disable",
         action="append",
         default=[],
-        choices=sorted(AMENITIES),
-        help="Turn off a built-in amenity, with its tools and events. Its saved data stays. Repeat for more.",
+        choices=sorted(PLUGINS),
+        help="Turn off a built-in plugin, with its tools and events. Its saved data stays. Repeat for more.",
     )
     parser.add_argument(
         "--scheduler",
@@ -361,11 +361,11 @@ def main() -> None:
             store=PostgresStore(dsn) if dsn else None,
             auth=auth,
             webhooks=hooks,
-            amenities=[
+            plugins=[
                 WebMonitors(monitors, module=args.monitor_module, sites=args.site)
                 if name == "web-monitors"
                 else build()
-                for name, build in AMENITIES.items()
+                for name, build in PLUGINS.items()
                 if name not in args.disable
             ],
             scheduler=scheduler,

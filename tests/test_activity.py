@@ -12,7 +12,7 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import Implementation
 from support import build_server
 
-from croncierge import Amenity, Croncierge
+from croncierge import Croncierge, Plugin
 from croncierge.activity import _kind
 from croncierge.definitions import Definition
 
@@ -123,9 +123,9 @@ async def test_it_pages_through_every_feed(server):
         assert [feed["name"] for feed in latest["names"]] == ["feed-0", "feed-1"]
 
 
-async def test_each_feed_names_the_amenity_it_belongs_to(tmp_path):
+async def test_each_feed_names_the_plugin_it_belongs_to(tmp_path):
     server = Croncierge(tmp_path / "groups.db", scheduler="local")
-    server.add_amenity(Amenity("reservations"))
+    server.add_plugin(Plugin("reservations"))
     async with connect(server, "viewer") as client:
         await post(client, "hello")
         for name, arguments in {
@@ -148,10 +148,10 @@ async def test_each_feed_names_the_amenity_it_belongs_to(tmp_path):
             shown = await show(client, **arguments)
             return {event["name"] for event in shown["events"]}
 
-        assert await feeds(amenity="messages") == {"builds"}
-        assert await feeds(amenity="tasks") == {"tests"}
-        assert await feeds(amenity="tasks", name="builds") == set()
-        assert await feeds(amenity="reservations") == set()
+        assert await feeds(plugin="messages") == {"builds"}
+        assert await feeds(plugin="tasks") == {"tests"}
+        assert await feeds(plugin="tasks", name="builds") == set()
+        assert await feeds(plugin="reservations") == set()
 
 
 async def test_feeds_that_share_a_name_stay_apart(server):
@@ -166,8 +166,8 @@ async def test_feeds_that_share_a_name_stay_apart(server):
 
         message, work = ("messages", "main is red"), ("tasks", "Fix main: created")
         assert await seen() == [work, message]
-        assert await seen(amenity="messages") == [message]
-        assert await seen(amenity="tasks") == [work]
+        assert await seen(plugin="messages") == [message]
+        assert await seen(plugin="tasks") == [work]
         feeds = (await show(client))["names"]
         assert {(feed["group"], feed["name"]) for feed in feeds} == {
             ("messages", "builds"),

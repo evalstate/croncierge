@@ -3,7 +3,6 @@
 from ._builtin import Clocks
 from ._location import DagsterDeployment
 from .activity import Activity
-from .amenities import Amenity, Page, Transaction
 from .catalog import SourceInfo, public_monitor, public_sources
 from .definitions import MonitorType
 from .events import Addressed, Event
@@ -22,6 +21,7 @@ from .monitors import (
     monitor,
 )
 from .pings import Pings
+from .plugins import Page, Plugin, Transaction
 from .postgres import PostgresStore
 from .server import EVENT, Croncierge, create_server
 from .sqlite import SQLiteStore
@@ -36,7 +36,6 @@ __all__ = [
     "Activity",
     "Addressed",
     "AllowedWebhooks",
-    "Amenity",
     "Batch",
     "Channel",
     "Clock",
@@ -54,6 +53,7 @@ __all__ = [
     "NamedEvent",
     "Page",
     "Pings",
+    "Plugin",
     "PostgresStore",
     "SQLiteStore",
     "Schedule",

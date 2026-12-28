@@ -421,7 +421,7 @@ async def test_dagster_ai_offers_agent_monitors(tmp_path, local, monkeypatch):
 
     offered = await tools("on.db")
     assert "model" in offered["create_agent_monitor"].input_schema["required"]
-    assert "create_agent_monitor" not in await tools("off.db", amenities=[])
+    assert "create_agent_monitor" not in await tools("off.db", plugins=[])
     monkeypatch.setattr("croncierge.web_monitors.installed", lambda: False)
     assert "create_agent_monitor" not in await tools("plain.db")
 

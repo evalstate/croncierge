@@ -1,4 +1,4 @@
-"""One FastMCP server that offers its amenities in Python and over MCP."""
+"""One FastMCP server that offers its plugins in Python and over MCP."""
 
 from __future__ import annotations
 
@@ -15,14 +15,13 @@ from fastmcp.server.auth import AuthProvider
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
 from . import _splash
-from ._builtin import AMENITIES, Clocks
+from ._builtin import PLUGINS, Clocks
 from ._creation import creation_tools
 from ._location import DagsterDeployment
 from ._producers import WORKER_REQUIRED
 from ._registrations import Registration
 from ._scheduling import CREATE_HELP, EVENT, INSTRUCTIONS, install_tools
 from .activity import Activity
-from .amenities import Amenity
 from .broker import Broker
 from .catalog import catalog_id, resolve_source
 from .definitions import (
@@ -42,6 +41,7 @@ from .message_board import (
 )
 from .models import Context, Topic
 from .monitors import Channel, Check, Clock, Handle, MCPMonitor, Monitor
+from .plugins import Plugin
 from .runtime import commit
 from .sqlite import SQLiteStore, SQLStore
 from .storage import History, Store, StoredEvent
@@ -62,7 +62,7 @@ _CHOOSE = """Croncierge wakes agents up when something needs their attention, so
 respond without checking for it. Choose the tool by what the agent should respond to.
 """
 
-_SHARED = """Everything here is shared by all clients. Each amenity has its own
+_SHARED = """Everything here is shared by all clients. Each plugin has its own
 subscription: messages and tasks take your name as agent, and the others take the
 names to hear about, e.g. clocks with {"clocks":["handoff"]}. Creating something does
 not subscribe the host, so make the subscription that the create tool returns. A new
@@ -78,18 +78,18 @@ Attached = TypeVar("Attached", bound=Declared)
 Watching = TypeVar("Watching", bound=Producer)
 Limit = Annotated[int, Field(ge=1, le=100)]
 Offset = Annotated[int, Field(ge=0)]
-AmenityName = Annotated[
+PluginName = Annotated[
     str,
     Field(
-        description="The amenity to look in: messages, tasks, clocks, web-monitors, or "
+        description="The plugin to look in: messages, tasks, clocks, web-monitors, or "
         "one the server added."
     ),
 ]
 Named = Annotated[
     Topic,
-    Field(description="A channel, board, clock or monitor in that amenity."),
+    Field(description="A channel, board, clock or monitor in that plugin."),
 ]
-# What each amenity calls the things in it.
+# What each plugin calls the things in it.
 NOUNS = {"messages": "channel", "clocks": "clock", "web-monitors": "monitor"}
 READS = {"readOnlyHint": True}
 DELETES = {"destructiveHint": True, "idempotentHint": True}
@@ -118,7 +118,7 @@ class Details(Summary, Handle):
     )
     events: dict[str, dict[str, Any]]
     subscription: dict[str, Any] | None = Field(
-        description="Subscribe with this to be woken. Null if that amenity is off."
+        description="Subscribe with this to be woken. Null if that plugin is off."
     )
     preview: bool
     check: Check | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -170,7 +170,7 @@ def _summary(broker: Broker, feed: Definition) -> Summary:
         type=feed.type,
         status=status,
         retention=None
-        if broker.amenity_name(feed) in broker.log.unsaved
+        if broker.plugin_name(feed) in broker.log.unsaved
         else feed.retention,
         next_at=feed.clock.next_at
         if feed.clock and available and not feed.paused
@@ -181,10 +181,10 @@ def _summary(broker: Broker, feed: Definition) -> Summary:
 def _schemas(
     broker: Broker, feed: Definition, producer: Producer | None
 ) -> dict[str, dict[str, Any]]:
-    if amenity := broker.amenities.get(feed.type):
+    if plugin := broker.plugins.get(feed.type):
         return {
             kind: model.model_json_schema(mode="serialization")
-            for kind, model in amenity.events.items()
+            for kind, model in plugin.events.items()
         }
     if not broker.available(feed):
         return {}
@@ -210,7 +210,7 @@ def _details(
                 }
             )
     events = _schemas(broker, feed, producer)
-    amenity = broker.amenities.get(broker.amenity_name(feed))
+    plugin = broker.plugins.get(broker.plugin_name(feed))
     return Details(
         **_summary(broker, feed).model_dump(),
         config=feed.config,
@@ -223,7 +223,7 @@ def _details(
         preview=preview,
         check=check.model_copy() if check else None,
         error=broker.load_error(feed),
-        subscription=amenity.subscription(feed.name) if amenity else None,
+        subscription=plugin.subscription(feed.name) if plugin else None,
     )
 
 
@@ -261,8 +261,8 @@ class Croncierge(FastMCP):
     Python callers and MCP clients use the same methods. Run the server to
     fire clocks, check monitors and deliver events.
 
-    amenities lists exactly what this server offers, such as [Messages(), Tasks()].
-    Leave it out for every built-in one. Use add_amenity to add your own to those.
+    plugins lists exactly what this server offers, such as [Messages(), Tasks()].
+    Leave it out for every built-in one. Use add_plugin to add your own to those.
     """
 
     def __init__(
@@ -272,7 +272,7 @@ class Croncierge(FastMCP):
         store: Store | None = None,
         auth: AuthProvider | None = None,
         webhooks: AllowedWebhooks | None = None,
-        amenities: Sequence[Amenity] | None = None,
+        plugins: Sequence[Plugin] | None = None,
         scheduler: Literal["local", "embedded", "dagster"]
         | DagsterDeployment = "embedded",
         dagster_env: dict[str, str] | None = None,
@@ -287,12 +287,12 @@ class Croncierge(FastMCP):
             )
         if dagster_env and scheduler != "embedded":
             raise ValueError("Set the environment on your external Dagster workers.")
-        if amenities is None:
-            amenities = [build() for build in AMENITIES.values()]
+        if plugins is None:
+            plugins = [build() for build in PLUGINS.values()]
             if not isinstance(store, SQLStore):
-                # A custom store keeps events, but not an amenity's own records.
-                amenities = [item for item in amenities if not item._keeps_records]
-        web = next((item for item in amenities if isinstance(item, WebMonitors)), None)
+                # A custom store keeps events, but not a plugin's own records.
+                plugins = [item for item in plugins if not item._keeps_records]
+        web = next((item for item in plugins if isinstance(item, WebMonitors)), None)
         if web and scheduler == "embedded":
             dagster_env = {**(dagster_env or {}), **web._worker_env}
         self._loaded = web._loaded if web else frozenset()
@@ -301,11 +301,11 @@ class Croncierge(FastMCP):
             store,
             webhooks,
             web=web,
-            clocks=any(isinstance(amenity, Clocks) for amenity in amenities),
+            clocks=any(isinstance(plugin, Clocks) for plugin in plugins),
             scheduler=scheduler,
             dagster_env=dagster_env,
         )
-        kinds = {kind for amenity in amenities for kind in amenity._creates}
+        kinds = {kind for plugin in plugins for kind in plugin._creates}
         super().__init__(
             "Croncierge",
             instructions=_CHOOSE
@@ -315,9 +315,9 @@ class Croncierge(FastMCP):
             auth=auth,
         )
         self.add_extension(self._broker.events)
-        for amenity in amenities:
-            self._offer(amenity)
-        self._attach([item for amenity in amenities for item in amenity._declared])
+        for plugin in plugins:
+            self._offer(plugin)
+        self._attach([item for plugin in plugins for item in plugin._declared])
         self.tool(self.list_events, annotations=READS)
         self.tool(self.delete_event, annotations=DELETES)
 
@@ -339,20 +339,20 @@ class Croncierge(FastMCP):
         finally:
             self._broker.address = None
 
-    def add_amenity(self, amenity: Amenity) -> Amenity:
-        """Offer an amenity's tools and events to agents, and run its timers."""
-        if amenity._creates:
-            raise ValueError(f"Pass {type(amenity).__name__}() in amenities instead.")
-        self._offer(amenity)
-        return amenity
+    def add_plugin(self, plugin: Plugin) -> Plugin:
+        """Offer a plugin's tools and events to agents, and run its timers."""
+        if plugin._creates:
+            raise ValueError(f"Pass {type(plugin).__name__}() in plugins instead.")
+        self._offer(plugin)
+        return plugin
 
-    def _offer(self, amenity: Amenity) -> None:
-        amenity._attach(self._broker)
+    def _offer(self, plugin: Plugin) -> None:
+        plugin._attach(self._broker)
         models = self._broker.models
         for tool in creation_tools(
-            self._create, {k: v for k, v in models.items() if k in amenity._creates}
+            self._create, {k: v for k, v in models.items() if k in plugin._creates}
         ):
-            amenity.add_tool(tool)
+            plugin.add_tool(tool)
         manage: dict[str, tuple[tuple[Callable[..., Any], Any], ...]] = {
             "messages": ((self.update_channel, None), (self.delete_channel, DELETES)),
             "clocks": (
@@ -368,13 +368,13 @@ class Croncierge(FastMCP):
                 (self.delete_monitor, DELETES),
             ),
         }
-        for method, hints in manage.get(amenity.name, ()):
-            amenity.tool(method, annotations=hints)
-        self.add_provider(amenity)
-        if isinstance(amenity, Activity):
+        for method, hints in manage.get(plugin.name, ()):
+            plugin.tool(method, annotations=hints)
+        self.add_provider(plugin)
+        if isinstance(plugin, Activity):
             self.add_middleware(self._broker.events.connections)
-        if amenity.instructions:
-            self.instructions = f"{self.instructions}\n\n{amenity.instructions}"
+        if plugin.instructions:
+            self.instructions = f"{self.instructions}\n\n{plugin.instructions}"
 
     def add_channel(self, channel: Channel) -> Channel:
         """Open a channel, and return the same instance, ready for use."""
@@ -398,20 +398,20 @@ class Croncierge(FastMCP):
         broker = self._broker
         names = set()
         for item in items:
-            amenity = (
+            plugin = (
                 "messages"
                 if isinstance(item, Channel)
                 else "clocks"
                 if isinstance(item, Clock)
                 else "web-monitors"
             )
-            if amenity not in broker.amenities:
-                raise ValueError(f"This server has {amenity} turned off.")
-            if (amenity, item.name) in names or (
-                amenity == "web-monitors" and item.name in broker.installed
+            if plugin not in broker.plugins:
+                raise ValueError(f"This server has {plugin} turned off.")
+            if (plugin, item.name) in names or (
+                plugin == "web-monitors" and item.name in broker.installed
             ):
-                raise ValueError(f"Two {NOUNS[amenity]}s are named {item.name!r}.")
-            names.add((amenity, item.name))
+                raise ValueError(f"Two {NOUNS[plugin]}s are named {item.name!r}.")
+            names.add((plugin, item.name))
             owner = getattr(item, "_owner", None)
             if owner is not None and owner is not self and not owner._broker.stopped:
                 raise ValueError(f"{item.name!r} is attached to another server.")
@@ -453,43 +453,43 @@ class Croncierge(FastMCP):
         if kind not in {"channel", "clock"}:
             self._broker.sources_changed.set()
 
-    async def _find(self, amenity: str, name: str) -> Handle:
-        """What this name means in one amenity. Others can use the same name."""
+    async def _find(self, plugin: str, name: str) -> Handle:
+        """What this name means in one plugin. Others can use the same name."""
         store = self._broker.store
         for saved in await asyncio.to_thread(store.list_feeds):
-            if (self._broker.amenity_name(saved), saved.name) == (amenity, name):
+            if (self._broker.plugin_name(saved), saved.name) == (plugin, name):
                 handle = Handle()
                 handle._bind(self, name, saved.id)
                 return handle
-        if amenity == "web-monitors":
+        if plugin == "web-monitors":
             # Someone may already watch this source under another name. This says so.
             await asyncio.to_thread(store.get, name)
-        found = self._broker.amenities.get(amenity)
-        if found and found.retention is None and amenity not in NOUNS:
-            raise ValueError(f"Nothing in {amenity} is saved, so there is no history.")
-        noun = NOUNS.get(amenity)
-        where = f"No {noun} is" if noun else f"Nothing in {amenity} is"
+        found = self._broker.plugins.get(plugin)
+        if found and found.retention is None and plugin not in NOUNS:
+            raise ValueError(f"Nothing in {plugin} is saved, so there is no history.")
+        noun = NOUNS.get(plugin)
+        where = f"No {noun} is" if noun else f"Nothing in {plugin} is"
         raise ValueError(f"{where} named {name!r}.")
 
     async def _list(
-        self, amenity: str, status: Status | None, limit: int | None, offset: int = 0
+        self, plugin: str, status: Status | None, limit: int | None, offset: int = 0
     ) -> list[Summary]:
         broker = self._broker
         found = [
             _summary(broker, saved)
             for saved in await asyncio.to_thread(broker.store.list_feeds)
-            if broker.amenity_name(saved) == amenity
+            if broker.plugin_name(saved) == plugin
         ]
         end = None if limit is None else offset + limit
         return [s for s in found if status in (None, s.status)][offset:end]
 
-    async def _delete(self, amenity: str, name: str) -> bool:
+    async def _delete(self, plugin: str, name: str) -> bool:
         store = self._broker.store
         if name not in {f.name for f in await asyncio.to_thread(store.list_feeds)}:
             # Also removes something saved that this version can't read.
             return await commit(self._changed, store.delete, name)
         try:
-            handle = await self._find(amenity, name)
+            handle = await self._find(plugin, name)
         except ValueError:
             return False
         return await handle.delete()
@@ -664,7 +664,7 @@ class Croncierge(FastMCP):
     def _board(self) -> Messages:
         if board := self._broker.board:
             return board
-        raise RuntimeError("The messages amenity is turned off.")
+        raise RuntimeError("The messages plugin is turned off.")
 
     async def post(
         self,
@@ -777,7 +777,7 @@ class Croncierge(FastMCP):
 
     async def list_events(
         self,
-        amenity: AmenityName,
+        plugin: PluginName,
         name: Named,
         limit: Limit = 50,
         after: str | None = None,
@@ -787,13 +787,13 @@ class Croncierge(FastMCP):
         this returns recent events only, and none from before the server last started.
         Pass next_cursor as after for another page. Reading does not delete events or
         change a live subscription."""
-        return await (await self._find(amenity, name)).list_events(limit, after)
+        return await (await self._find(plugin, name)).list_events(limit, after)
 
     async def delete_event(
-        self, amenity: AmenityName, name: Named, event_id: str
+        self, plugin: PluginName, name: Named, event_id: str
     ) -> bool:
         """Remove one message from a channel. Replies to it remain. False if absent."""
-        return await (await self._find(amenity, name)).delete_event(event_id)
+        return await (await self._find(plugin, name)).delete_event(event_id)
 
 
 # Preserve the existing construction API for Python hosts and the CLI.

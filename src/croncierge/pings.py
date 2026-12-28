@@ -4,9 +4,9 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-from .amenities import Amenity
 from .messages import Text
 from .models import Context, Topic
+from .plugins import Plugin
 
 
 class Ping(BaseModel):
@@ -32,7 +32,7 @@ INSTRUCTIONS = (
 )
 
 
-class Pings(Amenity):
+class Pings(Plugin):
     """A direct line to agents that are listening."""
 
     _keeps_records = False

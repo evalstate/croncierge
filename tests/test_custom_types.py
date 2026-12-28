@@ -219,7 +219,7 @@ async def test_reconfigure_restarts_from_baseline_and_restart_preserves_new_posi
         )
         history = (
             await host.call_tool(
-                "list_events", {"amenity": "web-monitors", "name": "watch"}
+                "list_events", {"plugin": "web-monitors", "name": "watch"}
             )
         ).structured_content
         assert history is not None
