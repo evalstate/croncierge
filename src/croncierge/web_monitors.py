@@ -67,9 +67,8 @@ class WebMonitors(Plugin):
                 threshold and max_tokens. A subclass has to run in this process, with
                 scheduler="local". Your own Dagster deployment doesn't get these
                 settings. Put them in a module that its workers import.
-            max_turns: Dagster AI's max_turns for agent monitors that don't set their own.
-            agent_retries: Dagster AI's agent_retries for agent monitors that don't set
-                their own.
+            max_turns: Dagster AI's max_turns for every agent monitor.
+            agent_retries: Dagster AI's agent_retries for every agent monitor.
         """
         super().__init__("web-monitors", retention=None, follow="monitors")
         self.filter(_of_kinds)

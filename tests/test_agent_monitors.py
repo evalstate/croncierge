@@ -290,7 +290,7 @@ async def test_each_feed_uses_its_own_model_and_settings(local, monkeypatch):
 
     # Context is data, and an agent without the web has no tools.
     replies.extend([report(), "radar"])
-    config = agent(task=TASK, context={"home": "Ballard"}, web=False, agent_retries=0)
+    config = agent(task=TASK, context={"home": "Ballard"}, web=False)
     feed = kind.build(config)
     await feed.read(None)
     assert turns[-1][1]["background"] == {"home": "Ballard"}
@@ -320,7 +320,7 @@ def test_operator_can_set_a_default_and_limit_models(local):
             "reported a problem: Search is down",
         ),
         (2.0, {"timeout": 0.05}, {}, "Dagster AI: temporary prompt failure"),
-        ("radar", {}, {"max_turns": 1}, "Dagster AI: prompt turn or tool limit"),
+        ("radar", {"max_turns": 1}, {}, "Dagster AI: prompt turn or tool limit"),
         (RuntimeError("sk-secret"), {}, {}, "Dagster AI: prompt model or tool failed"),
     ],
 )
@@ -385,7 +385,7 @@ def test_operator_policy(local):
         {"fallbacks": {"decide": "remote"}},
         {"timeout": 3600},
     ):
-        assert bind(**allowed).build(agent(task=TASK, every="1m", max_turns=500))
+        assert bind(**allowed).build(agent(task=TASK, every="1m"))
     # Without a client, any provider the server has a key for works.
     kind = agent_monitor_type()
     source = kind.build(agent(task=TASK, model="openai:gpt-4o"))
@@ -394,15 +394,14 @@ def test_operator_policy(local):
         kind.build(agent(task=TASK, model="gpt"))
 
 
-async def test_turns_default_to_the_operators_then_dagster_ai(local):
+async def test_only_the_operator_sets_turns(local):
     bind, turns, replies = local
-    for operator, config, used in (
-        (None, {}, 8),
-        (3, {}, 3),
-        (3, {"max_turns": 12}, 12),
-    ):
+    # An earlier version saved the client's own number.
+    saved = {"max_turns": 12, "agent_retries": 5}
+    for operator, used in ((None, 8), (3, 3), (15, 15)):
         kind = bind(max_turns=operator)
-        feed = kind.build(kind.config_model(task=TASK, **config))
+        assert not saved.keys() & kind.config_model.model_json_schema()["properties"]
+        feed = kind.build(kind.config_model(task=TASK, **saved))
         turns.clear()
         replies.extend(["radar"] * used)
         with pytest.raises(MonitorError, match="turn or tool limit"):

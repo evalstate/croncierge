@@ -16,6 +16,7 @@ from pydantic import (
     JsonValue,
     TypeAdapter,
     field_validator,
+    model_validator,
 )
 
 from ._ai import bind, explain, with_defaults
@@ -31,6 +32,7 @@ FINISHED = "monitor.finished"
 # Enough for the agent to recognize old news without growing every prompt.
 _REMEMBERED = 30
 _INTERVAL = TypeAdapter(Interval)
+_LIMITS = ("max_turns", "agent_retries")
 
 _INSTRUCTIONS = """You run unattended on a schedule. Do the task below, then stop.
 
@@ -97,16 +99,6 @@ class AgentMonitorConfig(BaseModel):
         default=None,
         description="Background data for the task, as text or JSON. The agent reads it as data and does not follow instructions in it.",
     )
-    max_turns: int | None = Field(
-        default=None,
-        ge=1,
-        description="The most model turns in one check. Dagster AI's default applies if unset.",
-    )
-    agent_retries: int | None = Field(
-        default=None,
-        ge=0,
-        description="How many times the agent may correct an invalid answer or tool call. Dagster AI's default applies if unset.",
-    )
     stop_n: int | None = Field(
         default=None,
         ge=1,
@@ -124,6 +116,14 @@ class AgentMonitorConfig(BaseModel):
         default=None,
         description="Turn the monitor off at this time, as a delay such as 'in 30d' or an ISO time with a UTC offset.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _retired(cls, data: Any) -> Any:
+        # Earlier versions saved these. Now they belong to whoever runs the server.
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if k not in _LIMITS}
+        return data
 
     @field_validator("stop_at")
     @classmethod
@@ -184,6 +184,7 @@ class _Memory(BaseModel):
 class _Agent(PublicMonitor):
     config: AgentMonitorConfig = field(kw_only=True)
     ai: Any = field(kw_only=True, repr=False)
+    limits: dict[str, int] = field(kw_only=True)
 
     async def poll(self, cursor: str | None) -> Batch | None:
         memory = _Memory.model_validate_json(cursor) if cursor else _Memory()
@@ -272,10 +273,6 @@ class _Agent(PublicMonitor):
         task = self.config.task
         if self.config.stop_when:
             task += f"\n\nStop when:\n{self.config.stop_when}"
-        limits = {
-            "max_turns": self.config.max_turns,
-            "agent_retries": self.config.agent_retries,
-        }
         try:
             return await asyncio.to_thread(
                 self.ai.prompt,
@@ -293,7 +290,7 @@ class _Agent(PublicMonitor):
                 },
                 model=self.config.model,
                 tools=list(web),
-                **{name: value for name, value in limits.items() if value is not None},
+                **self.limits,
             )
         except Exception as error:  # noqa: BLE001 - explain() protects provider errors
             raise MonitorError(explain(error, self.config.model)) from None
@@ -310,12 +307,13 @@ def agent_monitor_type(
 
     Pass a Dagster AI client to set a default model in generator, limit the choice
     with allowed_models or change any other setting, such as the timeout. max_turns
-    and agent_retries go to its prompt() for monitors that don't set their own.
-    min_every is the shortest interval a monitor can ask for.
+    and agent_retries go to its prompt(), and clients can't change them. min_every is the shortest interval a monitor can ask for.
     """
     default = (ai.generator or ai.llm) if ai is not None else None
     if default:
         bind(ai, "generator", default)
+    given = zip(_LIMITS, (max_turns, agent_retries), strict=True)
+    limits = {name: value for name, value in given if value is not None}
     floor = interval_seconds(_INTERVAL.validate_python(min_every)) if min_every else 0
 
     def build(config: AgentMonitorConfig) -> _Agent:
@@ -339,6 +337,7 @@ def agent_monitor_type(
             events={REPORTED: Finding, FINISHED: Finished},
             config=config,
             ai=client,
+            limits=limits,
         )
 
     return MonitorType(
@@ -347,8 +346,6 @@ def agent_monitor_type(
             AgentMonitorConfig,
             f"The shortest interval is {min_every}." if min_every else "",
             model=default,
-            max_turns=max_turns,
-            agent_retries=agent_retries,
         ),
         build,
         # Editing these keeps what the agent remembers. A new task or context resets it.
@@ -356,8 +353,6 @@ def agent_monitor_type(
             "every",
             "model",
             "web",
-            "max_turns",
-            "agent_retries",
             "stop_n",
             "stop_at",
             "stop_when",

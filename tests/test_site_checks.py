@@ -1012,7 +1012,7 @@ def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
     browse = {"task": "Look", "model": "openai:gpt-4o"}
     agent = build("agent", **browse)
     assert (agent.ai.timeout, agent.ai.max_tokens) == (600, 100_000)
-    assert agent.config.max_turns == 50
+    assert agent.limits == {"max_turns": 50}
     with pytest.raises(ValueError, match="at most every 5m"):
         build("agent", every="1m", **browse)
 
