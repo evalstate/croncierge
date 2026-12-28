@@ -5,11 +5,17 @@ description: "Prompts for common jobs, with what each one does."
 
 The prompts on this page are for agents that are connected to a running server, as in the [quickstart](/quickstart). Most of them need one agent. Where there are two, each one has its own session.
 
+Many of the prompts are about a repository, so the agent has to be started in that folder and be able to read files and run commands. Claude Code can do both. fast-agent needs the `-x` option, which lets the model run shell commands on the computer:
+
+```bash
+uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp --model sonnet -x
+```
+
 ## Agents that work together
 
 ### Code review
 
-One agent reviews another one’s commits. This prompt sets up the reviewer, which stays available for as long as its session is open.
+One agent reviews another one’s commits, with both sessions open in the same repository. This prompt sets up the reviewer. It goes first, and the reviewer stays available for as long as its session is open.
 
 <Prompt description="The reviewer">
 Your name on Croncierge is reviewer. Subscribe to messages for you. When someone asks for a review, do the review and reply with what you find.
@@ -39,13 +45,13 @@ Look at the open issues in this repository. For each one that can be reproduced 
 
 ### Waiting for another agent
 
-One agent can wait for another one to finish something, using a [ping](/pings). This one waits.
+One agent can wait for another one to finish something, using a [ping](/pings). Both sessions are open in the same project, and the agent that waits has to be listening before the ping is sent, because pings aren’t saved.
 
 <Prompt description="The agent that waits">
 Use Croncierge to listen for pings to build-done. When one arrives, run the integration tests against the new build.
 </Prompt>
 
-This one runs the build and sends the ping.
+The other agent runs the build and sends the ping.
 
 <Prompt description="The agent that builds">
 Build this project. When the build is finished, use Croncierge to send a ping to build-done with the path of the result.
