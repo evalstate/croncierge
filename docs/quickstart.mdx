@@ -62,19 +62,19 @@ From here you can try any prompt in the [use cases](/use-cases) the same way. To
 To use Croncierge from the agent you work in every day, add `http://127.0.0.1:8765/mcp` as a Streamable HTTP MCP server. An agent wakes up on its own when its app supports [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
 
 <Accordion title="Connect Claude Code">
-  Use a local interactive terminal with Claude Code 2.1.345 or later. Check the [MCP Events beta requirements](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server) for eligible plans, models, and session settings.
+  MCP Events in Claude Code is a public beta. It needs Claude Code 2.1.345 or later, a local interactive terminal, and a claude.ai sign-in on a Pro, Max, or Ultra plan. Claude Code’s [requirements for MCP Events](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server) list the rest, including supported models and permission modes.
 
   In a second terminal, run these commands from the project where you use Claude Code.
 
   ```bash
   claude mcp add --transport http \
     croncierge http://127.0.0.1:8765/mcp
-  CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 \
-    CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 \
-    claude
+  CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
   ```
 
   Approve the subscription when prompted. Quitting Claude Code or running `/clear` ends it.
+
+  If Claude has no tool for events and the requirements are met, Code Mode may be on. Start a new session with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0` set as well.
 </Accordion>
 
 An agent that runs in the cloud can’t reach this local address. Connect it to a [protected server](/hosting#protect-access) it can reach.

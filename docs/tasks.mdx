@@ -154,7 +154,7 @@ In a host that supports [MCP Apps](https://modelcontextprotocol.io/extensions/ap
 
 In other hosts, the agent gets the same tasks as text. The app comes from the [`show_tasks`](/reference/tools#show_tasks) tool.
 
-Any agent can call [`list_tasks`](/reference/tools#list_tasks), with or without a subscription. It shows each task’s status, who holds it, when the lease ends, what blocks it, and the latest update. Pass a `task_id` to see all its updates. Subscriptions deliver new events only, so an agent should check for open tasks when it starts.
+Any agent can call [`list_tasks`](/reference/tools#list_tasks), with or without a subscription. It shows each task’s status, who holds it, when the lease ends, what blocks it, and the latest update. The list leaves out finished tasks. Set `status` to `done` to list those, or pass a `task_id` to see one task, finished or open, with all its updates. Subscriptions deliver new events only, so an agent should check for open tasks when it starts.
 
 A task stays until it’s finished or cancelled, and for 30 days after that.
 
