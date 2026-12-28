@@ -53,9 +53,7 @@ monitor_types = [stock_monitor_type(reader)]
 With both keys set in the environment, this starts a server that uses it.
 
 ```bash
-uvx croncierge --db stocks.db \
-  --monitor-module ./stock_server.py \
-  --monitor-env APCA_API_KEY_ID --monitor-env APCA_API_SECRET_KEY
+uvx croncierge --db stocks.db --monitor-module ./stock_server.py
 ```
 
 Everyone who can use the server can start checks that use this Alpaca account. With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), the file and the keys belong on its workers.

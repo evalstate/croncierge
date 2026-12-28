@@ -4,7 +4,7 @@ description: "The scheduler behind web monitors, and its UI."
 keywords: ["Dagster", "polling monitors", "Dagster+", "PostgreSQL"]
 ---
 
-[Dagster](https://docs.dagster.io/) runs the checks for [web monitors](/web-monitors). Croncierge starts it together with the server and creates a Dagster job for each monitor, so there’s nothing to set up. The other plugins don’t use it.
+[Dagster](https://docs.dagster.io/) runs the checks for [web monitors](/web-monitors). Croncierge starts it together with the server and creates a Dagster job for each monitor, so there’s nothing to set up. That includes monitors [written in Python](/monitors/code). The other plugins don’t use it.
 
 ## The Dagster UI
 

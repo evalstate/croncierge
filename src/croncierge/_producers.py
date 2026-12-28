@@ -5,7 +5,7 @@ import logging
 import os
 import runpy
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
@@ -21,11 +21,6 @@ from .monitors import MCPMonitor, Monitor, failure
 from .postgres import PostgresStore
 from .sqlite import SQLiteStore, SQLStore
 from .weather import rain
-
-WORKER_REQUIRED = (
-    "Load your own monitors with WebMonitors(module=...) so Dagster workers can import them. "
-    "Use scheduler='local' for an in-process test."
-)
 
 logger = logging.getLogger(__name__)
 
@@ -92,14 +87,23 @@ def resolve(
     return producer
 
 
+def worker_source(feed: Definition) -> Monitor:
+    """Build a monitor on a team's own Dagster workers, from what they can import."""
+    if feed.public_source or feed.type == rain.name:
+        return resolve(feed, (), ())
+    from .web_monitors import worker_types
+
+    # The operator's own type of the same name wins.
+    own, found = declarations(os.getenv("CRONCIERGE_MONITORS_MODULE"))
+    monitors = [each for each in found if isinstance(each, Monitor)]
+    return resolve(feed, (*worker_types(), *own), monitors)
+
+
 async def check(
     store: SQLStore,
     feed: Definition,
     cursor: str | None,
-    *,
-    monitor_types: Sequence[MonitorType[Any]] = (),
-    monitors: Sequence[Monitor] = (),
-    environment: bool = False,
+    build: Callable[[Definition], Monitor] = worker_source,
 ) -> bool:
     """One read. Commit the events, checkpoint and backoff in one transaction."""
     items = {}
@@ -108,14 +112,7 @@ async def check(
     reason = None
     done = False
     try:
-        if environment and not feed.public_source and feed.type != rain.name:
-            from .web_monitors import worker_types
-
-            # The operator's own type of the same name wins.
-            own, found = declarations(os.getenv("CRONCIERGE_MONITORS_MODULE"))
-            monitors = [each for each in found if isinstance(each, Monitor)]
-            monitor_types = (*worker_types(), *own)
-        source = resolve(feed, monitor_types, monitors)
+        source = build(feed)
         async with asyncio.timeout(source.timeout):
             batch = await source.read(cursor)
         if batch is not None:
@@ -134,16 +131,20 @@ async def check(
             else 0
         )
         retry_after = time.time() + delay
-    saved = store.record(
-        feed,
-        items,
-        previous=cursor,
-        position=position,
-        now=datetime.now(UTC),
-        poll_retry_after=retry_after,
-        poll_error=reason,
-        done=done,
-    )
-    if saved and (items or done) and isinstance(store, SQLiteStore):
-        marker(store).touch(mode=0o600)
-    return saved and not retry_after
+
+    def record() -> bool:
+        saved = store.record(
+            feed,
+            items,
+            previous=cursor,
+            position=position,
+            now=datetime.now(UTC),
+            poll_retry_after=retry_after,
+            poll_error=reason,
+            done=done,
+        )
+        if saved and (items or done) and isinstance(store, SQLiteStore):
+            marker(store).touch(mode=0o600)
+        return saved
+
+    return await asyncio.to_thread(record) and not retry_after

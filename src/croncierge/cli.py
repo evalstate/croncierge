@@ -177,13 +177,6 @@ def main() -> None:
         help="Trusted Python module or .py file exporting monitors or monitor_types.",
     )
     parser.add_argument(
-        "--monitor-env",
-        action="append",
-        default=[],
-        metavar="KEY",
-        help="Forward one named environment variable to the processes that run checks. Repeat for more.",
-    )
-    parser.add_argument(
         "--monitor",
         action="append",
         default=[],
@@ -233,30 +226,12 @@ def main() -> None:
         _dev(dev, args.target, args.flags)
         return
     scheduler = args.scheduler
-    dagster_env = {}
     if scheduler == "embedded":
         if args.dagster_url or args.dagster_location or args.postgres:
             parser.error(
                 "For an external deployment, set --scheduler dagster or dagster-plus."
             )
-        for key in args.monitor_env:
-            if not key.isidentifier() or key in {
-                "CRONCIERGE_TOKEN",
-                "CRONCIERGE_WEBHOOK_KEY",
-                "CRONCIERGE_DAGSTER_TOKEN",
-                "CRONCIERGE_POSTGRES_DSN",
-            }:
-                parser.error(
-                    "Use --monitor-env with the name of a variable that a monitor needs."
-                )
-            if key not in os.environ:
-                parser.error(f"Missing environment variable {key}.")
-            dagster_env[key] = os.environ[key]
     else:
-        if args.monitor_env:
-            parser.error(
-                "Configure credentials for monitors on the external Dagster workers."
-            )
         if not (args.dagster_url and args.dagster_location):
             parser.error(
                 "Set --dagster-url and --dagster-location for an external deployment."
@@ -342,7 +317,6 @@ def main() -> None:
                 if name not in args.disable
             ],
             scheduler=scheduler,
-            dagster_env=dagster_env or None,
         )
     except ImportError:
         parser.error(

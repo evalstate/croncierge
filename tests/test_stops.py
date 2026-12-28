@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from support import Message, build_server, sent
 
 from croncierge import Batch, Monitor, MonitorType
-from croncierge._producers import check
+from croncierge._producers import check, resolve
 from croncierge.definitions import Definition
 from croncierge.events import Event, Published
 from croncierge.messages import MESSAGE_EVENT
@@ -193,5 +193,5 @@ async def test_worker_check_ends_the_feed(store):
     )
     store.create(feed)
     store.schedule_polls([(feed, 60)])
-    assert await check(store, feed, None, monitor_types=KINDS)
+    assert await check(store, feed, None, lambda f: resolve(f, KINDS, ()))
     assert store.get("one").completed_at and store.registered_polls() == []

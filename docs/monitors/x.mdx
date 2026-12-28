@@ -52,8 +52,7 @@ monitor_types = [
 With `X_BEARER_TOKEN` set in the environment, this starts a server that uses it.
 
 ```bash
-uvx croncierge --db posts.db \
-  --monitor-module ./x_server.py --monitor-env X_BEARER_TOKEN
+uvx croncierge --db posts.db --monitor-module ./x_server.py
 ```
 
 Everyone who can use the server can start checks that X charges for, so it should have a [token](/hosting#authentication). With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), the file and the bearer token belong on its workers.

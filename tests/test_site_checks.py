@@ -17,7 +17,7 @@ from fastmcp.server.auth import ssrf
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 from support import build_server
 
-from croncierge import Croncierge, Monitor, MonitorError, WebMonitors
+from croncierge import Monitor, MonitorError, WebMonitors
 from croncierge.cli import main
 from croncierge.decision_monitors import decision_monitor_type
 from croncierge.site_checks import site_check_types
@@ -979,7 +979,7 @@ def test_sites_limit_what_decision_monitors_read(decider):
             decision_monitor_type(sites=sites)
 
 
-def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
+def test_checks_use_the_operators_limits():
     pytest.importorskip("dagster_ai")
     ai = import_module("dagster_ai").AI(
         decision_model="openai:gpt-6-luna",
@@ -990,11 +990,7 @@ def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
     monitors = WebMonitors(
         sites=[ORIGIN], min_every="5m", ai=ai, max_turns=50, max_page_text=90_000
     )
-    server = Croncierge(tmp_path / "broker.db", plugins=[monitors])
-    embedded = server._broker.embedded
-    assert embedded is not None
-    monkeypatch.setenv(LIMITS, embedded._environment()[LIMITS])
-    kinds = {kind.name: kind for kind in worker_types()}
+    kinds = {kind.name: kind for kind in monitors._types}
 
     def build(name, **config):
         return kinds[name].build(kinds[name].config_model(**config))
@@ -1015,13 +1011,12 @@ def test_scheduled_checks_get_the_operators_limits(tmp_path, monkeypatch):
         build("agent", every="1m", **browse)
 
 
-def test_a_live_client_cannot_reach_scheduled_checks(tmp_path, decider):
-    ai, _ = decider
-    monitors = WebMonitors(ai=ai)
-    server = Croncierge(tmp_path / "broker.db", plugins=[monitors])
-    config = {"url": URL, "question": "Is it?"}
-    with pytest.raises(ValueError, match="module"):
-        asyncio.run(server.create_monitor("check", type="decision", config=config))
+def test_external_workers_read_their_limits_from_the_environment(monkeypatch):
+    monkeypatch.setenv(LIMITS, json.dumps({"sites": [ORIGIN]}))
+    kind = next(each for each in worker_types() if each.name == "uptime")
+    assert kind.build(kind.config_model(url=URL))
+    with pytest.raises(ValueError, match="doesn't allow checks"):
+        kind.build(kind.config_model(url="https://other.example.com"))
 
 
 async def test_decision_reads_a_long_page_to_the_end(upstream, decider):

@@ -64,8 +64,7 @@ monitor_types = [price_monitor_type(read_price)]
 This command starts a server that uses it. `PRODUCT_PRICES` has to be set to the full path of the JSON file.
 
 ```bash
-uvx croncierge --db prices.db \
-  --monitor-module ./price_server.py --monitor-env PRODUCT_PRICES
+uvx croncierge --db prices.db --monitor-module ./price_server.py
 ```
 
 The monitor above stays silent at a price of 50. Changing the price in the file to 49 after the [first check](/web-monitors#status) makes the next one send `price.below`.

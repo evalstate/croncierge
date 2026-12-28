@@ -6,13 +6,12 @@ from collections.abc import AsyncGenerator, Awaitable
 from contextlib import aclosing, asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from textwrap import dedent
-from uuid import uuid4
+from types import MappingProxyType
+from typing import Literal
 
 import httpx
 import pytest
 from dagster import (
-    DagsterEventType,
     DagsterInstance,
     DagsterRun,
     DagsterRunStatus,
@@ -20,9 +19,10 @@ from dagster import (
 )
 from fastmcp import Client
 from fastmcp_events import EventOccurrence, EventsClientExtension, subscribe_events
+from pydantic import BaseModel
 from support import build_server
 
-from croncierge import Croncierge, SQLiteStore
+from croncierge import Batch, Croncierge, Monitor, MonitorType, SQLiteStore
 from croncierge._embedded import ui_port
 from croncierge.storage import History
 
@@ -35,72 +35,47 @@ pytestmark = [
 ]
 
 
-@pytest.fixture
-def probe_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    module = f"croncierge_test_probe_{uuid4().hex}"
-    (tmp_path / f"{module}.py").write_text(
-        dedent('''\
-            import os
-            from pathlib import Path
-            from typing import Literal
-
-            from pydantic import BaseModel
-
-            from croncierge import Batch, Monitor, MonitorType
+class Message(BaseModel):
+    topic: str
+    message: str
+    context: dict
 
 
-            class Message(BaseModel):
-                topic: str
-                message: str
-                context: dict
+class ProbeSettings(BaseModel):
+    """Read a test fixture on disk."""
+
+    fixture: Literal["first", "second"]
+    every: Literal[15, 60] = 15
 
 
-            class ProbeSettings(BaseModel):
-                """Read a test fixture on disk."""
+class Probe(Monitor):
+    """Defined in the test's own process, which Dagster can't import."""
 
-                fixture: Literal["first", "second"]
-                every: Literal[15, 60] = 15
+    event_models = MappingProxyType({"probe": Message})
 
+    def __init__(self, name: str, folder: Path, every: float) -> None:
+        super().__init__(name, every=every)
+        self.folder = folder
 
-            class Probe(Monitor):
-                event_models = {"probe": Message}
-
-                async def poll(self, cursor):
-                    fixture = Path(__file__).with_name(f"{self.name}.txt")
-                    version, text = fixture.read_text(encoding="utf-8").split("\\n", 1)
-                    if cursor == version:
-                        return Batch(version)
-                    message = Message(
-                        topic=self.name,
-                        message=text,
-                        context={
-                            "previous_cursor": cursor,
-                            "pid": os.getpid(),
-                            "process_group": os.getpgrp(),
-                        },
-                    )
-                    return Batch(version, {version: message})
-
-
-            def build(settings: ProbeSettings) -> Probe:
-                return Probe(settings.fixture, every=settings.every)
-
-
-            monitor_types = [MonitorType("probe", ProbeSettings, build)]
-            '''),
-        encoding="utf-8",
-    )
-    monkeypatch.syspath_prepend(str(tmp_path))
-    return module
+    async def poll(self, cursor):
+        fixture = (self.folder / f"{self.name}.txt").read_text(encoding="utf-8")
+        version, text = fixture.split("\n", 1)
+        if cursor == version:
+            return Batch(version)
+        context = {"previous_cursor": cursor, "pid": os.getpid()}
+        message = Message(topic=self.name, message=text, context=context)
+        return Batch(version, {version: message})
 
 
 @pytest.fixture
-def broker(tmp_path: Path, probe_module: str) -> Croncierge:
+def broker(tmp_path: Path) -> Croncierge:
+    def build(settings: ProbeSettings) -> Probe:
+        return Probe(settings.fixture, tmp_path, settings.every)
+
     return build_server(
         tmp_path / "broker.db",
         scheduler="embedded",
-        module=probe_module,
-        dagster_env={"PYTHONPATH": str(tmp_path)},
+        types=[MonitorType("probe", ProbeSettings, build)],
     )
 
 
@@ -138,32 +113,30 @@ async def receive(
 
 
 async def find_run(instance: DagsterInstance, event: EventOccurrence) -> DagsterRun:
+    """The successful run that was going when this event was recorded."""
     name = event.data["name"]
-    worker_pid = event.data["payload"]["context"]["pid"]
-    runs = []
+    at = datetime.fromisoformat(str(event.timestamp)).timestamp()
+    records = []
     try:
         async with asyncio.timeout(20):
             while True:
-                runs = instance.get_runs(
+                records = instance.get_run_records(
                     filters=RunsFilter(tags={"croncierge/monitor": name})
                 )
-                for run in runs:
-                    if run.status != DagsterRunStatus.SUCCESS:
-                        continue
-                    steps = instance.get_records_for_run(
-                        run.run_id, of_type=DagsterEventType.STEP_SUCCESS
-                    )
-                    if any(
-                        (step := item.event_log_entry.dagster_event)
-                        and step.pid == worker_pid
-                        for item in steps.records
+                for record in records:
+                    run = record.dagster_run
+                    if (
+                        run.status == DagsterRunStatus.SUCCESS
+                        and record.start_time is not None
+                        and record.end_time is not None
+                        and record.start_time <= at <= record.end_time
                     ):
                         assert run.job_name.startswith(f"feed_{name}_")
                         return run
                 await asyncio.sleep(0.25)
     except TimeoutError:
-        seen = [(run.job_name, run.run_id, run.status.value) for run in runs]
-        pytest.fail(f"No successful Dagster job for {name} worker {worker_pid}: {seen}")
+        seen = [(r.start_time, r.end_time, r.dagster_run.status) for r in records]
+        pytest.fail(f"No successful Dagster job for {name} at {at}: {seen}")
 
 
 async def wait_for_exit(group: int) -> None:
@@ -204,9 +177,10 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
             assert first.data["payload"]["message"] == "first sample"
             context = first.data["payload"]["context"]
             assert context["previous_cursor"] is None
-            assert context["pid"] != os.getpid()
-            group = context["process_group"]
-            assert isinstance(group, int) and group > 1 and group != os.getpgrp()
+            assert context["pid"] == os.getpid()
+            embedded = broker._broker.embedded
+            assert embedded and embedded._proc
+            group = embedded._proc.pid
             os.killpg(group, 0)
 
             with DagsterInstance.from_config(str(dagster_home)) as instance:
@@ -235,8 +209,6 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
                     observed["first"].data["payload"]["context"]["previous_cursor"]
                     == "1"
                 )
-                for event in observed.values():
-                    assert event.data["payload"]["context"]["process_group"] == group
                 next_first_run, second_run = await asyncio.gather(
                     find_run(instance, observed["first"]),
                     find_run(instance, observed["second"]),
@@ -341,11 +313,15 @@ async def test_dagster_ui_shows_runs_and_changes_nothing(
 
         # Its address is on the splash screen, so it answers before any monitor exists.
         await until_shown("{ version }", "version")
-        write_fixture(tmp_path, "first", "1", "first sample")
+        # The first check fails, because there is no file to read yet.
         await client.call_tool(
             "create_probe_monitor", {"name": "first", "fixture": "first"}
         )
         runs = "{ runsOrError { ... on Runs { results { jobName status } } } }"
+        await until_shown(runs, "'FAILURE'")
+        shown = await client.call_tool("get_monitor", {"name": "first"})
+        assert shown.data["check"]["error"] == "FileNotFoundError"
+        write_fixture(tmp_path, "first", "1", "first sample")
         await until_shown(runs, "'SUCCESS'")
         assert "feed_first_" in str(await ask(runs))
         refused = await ask('mutation { deleteRun(runId: "any") { __typename } }')

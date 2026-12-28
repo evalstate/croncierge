@@ -18,7 +18,7 @@ from ._deployment import DeploymentSync
 from ._embedded import EmbeddedDagster
 from ._location import DagsterDeployment
 from ._polls import watch_polls
-from ._producers import WORKER_REQUIRED
+from ._producers import check
 from ._registrations import Registration
 from .definitions import BUILTINS, PUBLIC_TYPES, Definition, MonitorType, Producer
 from .events import Event, PluginEvents, event_schema, producer_event
@@ -49,9 +49,7 @@ class Broker:
         web: WebMonitors | None,
         clocks: bool,
         scheduler: str | DagsterDeployment,
-        dagster_env: dict[str, str] | None,
     ):
-        self.inline_types = web._inline if web else frozenset()
         self.embedded = None
         self.deployment: DeploymentSync | None = None
         self._destination = None
@@ -70,7 +68,7 @@ class Broker:
         if scheduler == "embedded":
             if not isinstance(store, SQLiteStore):
                 raise ValueError("Embedded Dagster requires SQLiteStore.")
-            self.embedded = EmbeddedDagster(store.path, env=dagster_env)
+            self.embedded = EmbeddedDagster(store.path, self._scheduled)
         elif isinstance(scheduler, DagsterDeployment):
             if scheduler.plus and not isinstance(store, PostgresStore):
                 raise ValueError("Dagster+ requires shared PostgreSQL storage.")
@@ -115,6 +113,8 @@ class Broker:
         self.outgoing = asyncio.Event()
         self._delivering = asyncio.Lock()
         self.checks: dict[tuple[str, int], Check] = {}
+        # The monitors that Dagster schedules, ready to run in this process.
+        self.sources: dict[tuple[str, int], Monitor] = {}
         # A replacement factory can reject saved settings even if its Pydantic
         # model hasn't changed. Check before serving tools, outside write locks.
         self._unavailable: dict[str, tuple[dict[str, Any], str]] = {}
@@ -161,12 +161,6 @@ class Broker:
             definition.config, extra="forbid"
         )
         source = factory.build(settings)
-        if (
-            self.embedded
-            and definition.type in self.inline_types
-            and isinstance(source, Monitor)
-        ):
-            raise ValueError(WORKER_REQUIRED)
         if not (isinstance(source, (MCPMonitor, Monitor))):
             raise TypeError("A monitor type must build a Monitor or an MCPMonitor.")
         return source
@@ -364,6 +358,7 @@ class Broker:
                 self.running, self.stopped = False, True
                 self.loop = None
                 self.checks.clear()
+                self.sources.clear()
                 self.registrations.clear()
 
     async def _supervise(self) -> None:
@@ -396,6 +391,7 @@ class Broker:
                         if isinstance(task, asyncio.Task):
                             task.cancel()
                         self.checks.pop((old.id, old.revision), None)
+                        self.sources.pop((old.id, old.revision), None)
                         del running[key]
                 for key, definition in desired.items():
                     if key in running:
@@ -415,6 +411,7 @@ class Broker:
                         continue
                     if self.polls and isinstance(source, Monitor):
                         self.checks[definition.id, definition.revision] = Check()
+                        self.sources[definition.id, definition.revision] = source
                         running[key] = (definition, source)
                     else:
                         running[key] = (
@@ -450,6 +447,24 @@ class Broker:
                         logger.exception("Cannot register monitors. Retrying.")
                         await asyncio.sleep(1)
                         self.sources_changed.set()
+
+    async def _scheduled(self, feed_id: str, revision: int) -> str | None:
+        """Run a check that Dagster has started. Return why it failed, if it did."""
+        source = self.sources.get((feed_id, revision))
+        if source is None or self.polls is None:
+            return None  # Changed or deleted while Dagster was starting the run.
+        wanted = feed_id, revision, source.every
+        target = await asyncio.to_thread(self.polls.poll_target, *wanted)
+        if target is None:
+            return None
+        feed, cursor, *_ = target
+        if await check(self.polls, feed, cursor, lambda _: source):
+            return None
+        if await asyncio.to_thread(self.polls.poll_target, *wanted) is None:
+            return None
+        status = await asyncio.to_thread(self.polls.poll_status, feed)
+        error = status.error if status else None
+        return error or "another check finished first"
 
     async def _run(self, feed: Definition, source: Producer) -> None:
         check = Check()

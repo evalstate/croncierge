@@ -16,12 +16,10 @@ from fastmcp_events import WebhookDelivery
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
 from . import _splash
-from ._ai import provider_keys
 from ._builtin import PLUGINS, Clocks
 from ._creation import creation_tools
 from ._embedded import ui_port
 from ._location import DagsterDeployment
-from ._producers import WORKER_REQUIRED
 from ._registrations import Registration
 from .activity import Activity
 from .broker import Broker
@@ -266,7 +264,6 @@ class Croncierge(FastMCP):
         plugins: Sequence[Plugin] | None = None,
         scheduler: Literal["local", "embedded", "dagster"]
         | DagsterDeployment = "embedded",
-        dagster_env: dict[str, str] | None = None,
     ) -> None:
         if webhooks is not None and auth is None:
             raise ValueError("Webhooks require an authenticated server.")
@@ -276,17 +273,12 @@ class Croncierge(FastMCP):
             store = SQLiteStore(
                 database if database is not None else "~/.croncierge/schedules.db"
             )
-        if dagster_env and scheduler != "embedded":
-            raise ValueError("Set the environment on your external Dagster workers.")
         if plugins is None:
             plugins = [build() for build in PLUGINS.values()]
             if not isinstance(store, SQLStore):
                 # A custom store keeps events, but not a plugin's own records.
                 plugins = [item for item in plugins if not item._keeps_records]
         web = next((item for item in plugins if isinstance(item, WebMonitors)), None)
-        if web and scheduler == "embedded":
-            dagster_env = provider_keys() | (dagster_env or {}) | web._worker_env
-        self._loaded = web._loaded if web else frozenset()
         self._broker = Broker(
             self,
             store,
@@ -294,7 +286,6 @@ class Croncierge(FastMCP):
             web=web,
             clocks=any(isinstance(plugin, Clocks) for plugin in plugins),
             scheduler=scheduler,
-            dagster_env=dagster_env,
         )
         kinds = {kind for plugin in plugins for kind in plugin._creates}
         super().__init__(
@@ -421,13 +412,6 @@ class Croncierge(FastMCP):
             for item, definition in zip(items, definitions, strict=True):
                 if isinstance(item, (Monitor, MCPMonitor)):
                     event_schema(definition, item)
-                    if (
-                        broker.embedded
-                        and isinstance(item, Monitor)
-                        and not definition.public_source
-                        and item.name not in self._loaded
-                    ):
-                        raise ValueError(WORKER_REQUIRED)
             installed = broker.store.install(definitions)
         for item, definition in zip(items, installed, strict=True):
             if isinstance(item, (Monitor, MCPMonitor)):

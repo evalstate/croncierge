@@ -316,7 +316,7 @@ async def test_feed_sets_its_own_check_timeout(tmp_path):
     [feed] = store.install([Definition(name="stuck", type="installed", config={})])
     store.schedule_polls([(feed, source.every)])
     async with asyncio.timeout(5):
-        assert not await check(store, feed, None, monitors=[source])
+        assert not await check(store, feed, None, lambda _: source)
     status = store.poll_status(feed)
     assert status and (status.status, status.error) == ("retrying", "TimeoutError")
     with pytest.raises(ValueError, match="timeout"):

@@ -84,6 +84,6 @@ Everything a check needs has to be available where it runs.
 | What | On the workers |
 | --- | --- |
 | A [code monitor](/monitors/code#monitor-modules) of your own | The same module, with its name in `CRONCIERGE_MONITORS_MODULE`. The server gets the same name in `--monitor-module`. |
-| Credentials and files | Set up directly on the workers, because `--monitor-env` only works with Croncierge’s own Dagster |
+| Credentials and files | Set up directly on the workers |
 | [Limits on sites](/monitors/web#limit-the-sites-with-your-own-dagster) | The same limits in `CRONCIERGE_WEB_MONITORS` |
 | [Agent](/monitors/agent#server-setup) and [decision](/monitors/decision#server-setup) monitors | Python 3.11 to 3.13, and an API key for each provider |

@@ -9,7 +9,7 @@ from typing import Any
 import dagster as dg
 
 from ._components import MonitorComponent, definitions, snapshot
-from ._producers import check, worker_store
+from ._producers import check, resolve, worker_store
 from ._state import MonitorLibrary
 from .definitions import MonitorType
 from .monitors import Monitor
@@ -37,7 +37,7 @@ def monitor_sensor(
         due = store.due_polls(time.time(), limit=16)
         results = await asyncio.gather(
             *(
-                check(store, f, c, monitor_types=monitor_types, monitors=monitors)
+                check(store, f, c, lambda f: resolve(f, monitor_types, monitors))
                 for f, c in due
             ),
             return_exceptions=True,
