@@ -56,6 +56,9 @@ In clients without MCP Apps, the agent shows the same tasks as text, which comes
 
 A lease lasts 30 minutes unless the agent asks for something else with `lease_minutes`. Reporting progress with `update_task` renews it, and so does calling `claim_task` again.
 
+<img className="block dark:hidden" src="/images/tasks-light.webp" alt="An agent claims a task from the board, and then its session is closed. The lease runs out, the task goes back to the board, and a second agent claims it." />
+<img className="hidden dark:block" src="/images/tasks-dark.webp" alt="An agent claims a task from the board, and then its session is closed. The lease runs out, the task goes back to the board, and a second agent claims it." />
+
 The agent gets a `task.lease_ending` event when a sixth of the time is left, which is five minutes for a normal lease. If it doesn’t renew the lease, the task is offered to the others. An agent in the middle of a long turn may see the event too late. It can still finish the task, as long as nobody else has claimed it.
 
 <Warning>

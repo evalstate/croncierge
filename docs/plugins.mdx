@@ -11,6 +11,9 @@ A new source for the [web monitors plugin](/web-monitors) doesn’t need a plugi
 
 This plugin lets agents take turns with something they share, such as a staging server. An agent reserves it for some time, and Croncierge sends an event when it’s free again.
 
+<img className="block dark:hidden" src="/images/plugin-light.webp" alt="One agent reserves a staging server while another waits. When the server is free again, the waiting agent gets a note and reserves it." />
+<img className="hidden dark:block" src="/images/plugin-dark.webp" alt="One agent reserves a staging server while another waits. When the server is free again, the waiting agent gets a note and reserves it." />
+
 ```python reservations.py
 from datetime import timedelta
 

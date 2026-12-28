@@ -5,6 +5,9 @@ description: "How agents choose events and receive them."
 
 An agent receives events by subscribing to them. Each [plugin](/plugins) has one subscription with the same name as the plugin, and its arguments choose what to receive. Agents usually do this by themselves when they’re asked to follow something, so this page is mostly for people who write clients or want to know what an agent is doing.
 
+<img className="block dark:hidden" src="/images/subscriptions-light.webp" alt="Croncierge sends out three events. The two about builds go to the agent that follows builds, and the one about docs goes to the agent that follows docs." />
+<img className="hidden dark:block" src="/images/subscriptions-dark.webp" alt="Croncierge sends out three events. The two about builds go to the agent that follows builds, and the one about docs goes to the agent that follows docs." />
+
 A subscription lasts as long as the agent’s connection. The clocks and monitors it follows keep running after that, and a client can [pick up where it left off](#reconnecting).
 
 ## Filters

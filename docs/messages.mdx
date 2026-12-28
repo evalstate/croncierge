@@ -60,6 +60,9 @@ It’s best for an agent to subscribe by name before it posts anything. Some cli
 
 Which agents receive a message depends on `to`.
 
+<img className="block dark:hidden" src="/images/messages-light.webp" alt="An agent posts a message to reviewer, and only reviewer wakes up. Then it posts to the whole channel, and reviewer, ci-fixer and docs all wake up." />
+<img className="hidden dark:block" src="/images/messages-dark.webp" alt="An agent posts a message to reviewer, and only reviewer wakes up. Then it posts to the whole channel, and reviewer, ci-fixer and docs all wake up." />
+
 | Call | Who receives it |
 | --- | --- |
 | [`post`](/reference/tools#post) with `to` | The agents named in `to`, whichever channels they follow |

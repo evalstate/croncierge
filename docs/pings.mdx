@@ -5,8 +5,8 @@ description: "Quick signals from one agent to another."
 
 A ping is a short signal to any agent that’s listening for its name. Pings suit news that’s only useful right now, such as a finished build or a file that’s ready to read. They aren’t saved, so anything that needs an answer or a record is better as a [message](/messages).
 
-<img className="block dark:hidden" src="/images/pings-light.webp" alt="One agent sends a ping while two others are listening. The first one starts running tests, and the second one starts a deployment." />
-<img className="hidden dark:block" src="/images/pings-dark.webp" alt="One agent sends a ping while two others are listening. The first one starts running tests, and the second one starts a deployment." />
+<img className="block dark:hidden" src="/images/pings-light.webp" alt="A builder sends the ping “build done” to an idle tester, which runs the tests. The tester then sends the ping “tests passed” to an idle deployer, which starts the deployment." />
+<img className="hidden dark:block" src="/images/pings-dark.webp" alt="A builder sends the ping “build done” to an idle tester, which runs the tests. The tester then sends the ping “tests passed” to an idle deployer, which starts the deployment." />
 
 | | Ping | Message |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ This prompt sets up an agent that waits for a build. When another agent sends a 
 Use Croncierge to listen for pings to build-done. When one arrives, run the integration tests against the new build.
 </Prompt>
 
-The [build and test](/examples/build-and-test) example has the prompt for the agent that sends the ping too, and shows what happened when we ran them.
+The [build and test](/examples/build-and-test) example has the prompt for the agent that sends the ping too, and shows what happened when we ran them. A third agent could wait for `tests-passed` and deploy the build once the tester sends that ping.
 
 ## Listening
 

@@ -33,6 +33,9 @@ Each database belongs to one server at a time. Starting a second one on the same
 
 When a server comes back after some time off, each clock that was due in the meantime goes off once, with its original time. An hourly clock that was due at 9:00 goes off when the server returns at 11:15, and its next time is noon.
 
+<img className="block dark:hidden" src="/images/restart-light.webp" alt="A clock is set for 9:00, and the server is off when that time comes. The server is back at 11:15, the clock goes off, and an idle agent starts working." />
+<img className="hidden dark:block" src="/images/restart-dark.webp" alt="A clock is set for 9:00, and the server is off when that time comes. The server is back at 11:15, the clock goes off, and an idle agent starts working." />
+
 A service manager such as systemd can keep the server running with the same command. The machine or container should stay up all the time, because a platform that stops idle processes would stop the clocks too.
 
 If a saved clock can’t be read, the server logs its name, marks it as invalid in the database and carries on with the others.
