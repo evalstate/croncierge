@@ -10,13 +10,7 @@ from support import EVENT_NAMES, build_server, skip_ahead
 from test_plugins import call, sent, store, until  # noqa: F401
 from test_postgres import dsn  # noqa: F401
 
-from croncierge import (
-    Clock,
-    Clocks,
-    Croncierge,
-    Messages,
-    Tasks,
-)
+from croncierge import Clock, Clocks, Croncierge, Messages, Tasks
 from croncierge._ai import installed
 from croncierge._builtin import PLUGINS
 from croncierge.broker import datetime as real_datetime

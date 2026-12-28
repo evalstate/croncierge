@@ -5,10 +5,12 @@ import socket
 import ssl
 from contextlib import aclosing, asynccontextmanager
 from datetime import datetime
+from typing import Any
 
 import trustme
 import uvicorn
 from fastmcp_events import subscribe_events
+from pydantic import BaseModel
 
 from croncierge import Channel, Clock, Clocks, Croncierge, Messages, WebMonitors
 from croncierge._builtin import PLUGINS
@@ -21,6 +23,14 @@ EVENT_NAMES = [
     "tasks",
     "web-monitors",
 ]
+
+
+class Message(BaseModel):
+    """An event for tests that only need one."""
+
+    topic: str
+    message: str
+    context: dict[str, Any] = {}
 
 
 def build_server(

@@ -15,7 +15,7 @@ import pytest
 from fastmcp import Client
 from support import serve
 
-from croncierge import SQLiteStore, create_server
+from croncierge import Croncierge, SQLiteStore
 
 DEMO = Path(__file__).parents[1] / "demo.py"
 
@@ -400,7 +400,7 @@ async def test_ctrl_c_cleans_up_only_the_viewer_schedules(tmp_path, monkeypatch)
 
     monkeypatch.setattr(SQLiteStore, "delete", slow_delete)
     async with (
-        serve(create_server(tmp_path / "external.db").http_app()) as (base, _),
+        serve(Croncierge(tmp_path / "external.db").http_app()) as (base, _),
         Client(base + "/mcp") as owner,
     ):
         original = await owner.call_tool(
@@ -518,7 +518,7 @@ async def test_feed_watch_is_scoped_and_uses_real_mcp_push(
         )
 
     monkeypatch.setattr(type(public_monitor("github/prefecthq/fastmcp")), "poll", poll)
-    server = create_server(tmp_path / "server.db", scheduler="local")
+    server = Croncierge(tmp_path / "server.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         observed = asyncio.Event()
         log = []
@@ -591,7 +591,7 @@ async def test_private_viewer_stops_listening_without_deleting_a_stale_feed(
         return None
 
     monkeypatch.setattr(PublicMonitor, "read", no_upstream)
-    server = create_server(tmp_path / "stale-watch.db", scheduler="local")
+    server = Croncierge(tmp_path / "stale-watch.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         worker = Worker(
             client, client, "unused", tmp_path, lambda *args, **kwargs: None
@@ -731,7 +731,7 @@ async def test_viewer_status_uses_server_checks_without_emitting_events(
         return Batch("baseline")
 
     monkeypatch.setattr(type(public_monitor("pypi/fastmcp")), "poll", poll)
-    server = create_server(tmp_path / "checks.db", scheduler="local")
+    server = Croncierge(tmp_path / "checks.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         stages = []
         changed = asyncio.Event()
@@ -792,7 +792,7 @@ async def test_viewer_holds_first_rain_match_until_create_returns(
     received = asyncio.Event()
     observed = asyncio.Event()
     events = []
-    server = create_server(tmp_path / "rain.db", scheduler="local")
+    server = Croncierge(tmp_path / "rain.db", scheduler="local")
     subscribe = viewer_monitors.subscribe_events
 
     # Keep the real MCP stream, and signal when it actually yields the event.
@@ -875,7 +875,7 @@ async def test_viewer_does_not_attach_on_failed_creation(
         return None
 
     monkeypatch.setattr(PublicMonitor, "read", silent)
-    server = create_server(tmp_path / "collision.db", scheduler="local")
+    server = Croncierge(tmp_path / "collision.db", scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         worker = Worker(
             client, client, "unused", tmp_path, lambda *args, **kwargs: None
@@ -958,7 +958,7 @@ async def test_viewer_push_failure_prevents_creation(tmp_path, monkeypatch, stal
         viewer_monitors, "subscribe_events", lambda *a, **kw: RefusedStream()
     )
     monkeypatch.setattr(viewer_monitors, "_PUSH_TIMEOUT", 0.05)
-    server = create_server(tmp_path / "refused.db")
+    server = Croncierge(tmp_path / "refused.db")
     reports = []
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         worker = Worker(

@@ -32,7 +32,7 @@ A server can start with monitors in place. `uvx croncierge sources` lists the na
 uvx croncierge --monitor github/astral-sh/uv --monitor status/github
 ```
 
-The name is also what agents subscribe to, so `{"monitors":["github/astral-sh/uv"]}` follows uv releases. `{"monitors":["status/github"],"kinds":["resolved"]}` only reports GitHub incidents that are over. [`fastmcp`](fastmcp_releases/) is a short form of `pypi/fastmcp`.
+The name is also what agents subscribe to, so `{"monitors":["github/astral-sh/uv"]}` follows uv releases. `{"monitors":["status/github"],"kinds":["resolved"]}` only reports GitHub incidents that are over.
 
 ## Writing a monitor
 

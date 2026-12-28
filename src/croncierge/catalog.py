@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Annotated
 
 from packaging.utils import canonicalize_name
@@ -14,13 +14,7 @@ from ._http import client as _client
 from .models import Topic
 from .monitors import Batch, MCPMonitor, Monitor, NamedEvent, SourceUpdate
 from .npm import NpmRelease, NpmReleases, package_name
-from .releases import (
-    FastMCPReleases,
-    PackageRelease,
-    Release,
-    fastmcp_releases,
-    poll_releases,
-)
+from .releases import PackageRelease, Release, poll_releases
 
 _STATUS = {
     "atlassian": "https://status.atlassian.com",
@@ -125,17 +119,10 @@ class Source:
     default_seconds: int
     kinds: tuple[str, ...]
 
-    @property
-    def key(self) -> str:
-        # Keep the existing SQLite identity for the original FastMCP source.
-        return "fastmcp" if self.id == "pypi/fastmcp" else self.id
-
     def producer(
         self, *, name: str | None = None, seconds: float | None = None
     ) -> Monitor:
         every = self.default_seconds if seconds is None else seconds
-        if self.id == "fastmcp":
-            return replace(fastmcp_releases, every=every)
         if self.id.startswith("npm/"):
             return NpmReleases(
                 name or self.id, every=every, model=NpmRelease, package=self.id[4:]
@@ -147,11 +134,9 @@ class Source:
 
 def resolve_source(name: str) -> Source:
     """Resolve fixed sources and validate dynamic IDs without contacting the origin."""
+    # 0.1.0a1 saved this source without its family.
+    name = "pypi/fastmcp" if name == "fastmcp" else name
     family, _, target = name.partition("/")
-    if name == "fastmcp":
-        return Source(
-            name, "Stable FastMCP releases on PyPI", 300, ("major", "minor", "patch")
-        )
     if family == "pypi":
         project = _PYPI.validate_python(target)
         return Source(
@@ -200,8 +185,7 @@ def resolve_source(name: str) -> Source:
 def public_sources() -> tuple[SourceInfo, ...]:
     """List fixed sources and examples. Any valid public project can be configured."""
     names = (
-        "fastmcp",
-        "pypi/pydantic",
+        "pypi/fastmcp",
         "github/astral-sh/uv",
         "npm/typescript",
         *(f"status/{service}" for service in _STATUS),
@@ -330,8 +314,6 @@ class _CatalogMonitor(PublicMonitor):
 
 def catalog_id(source: Monitor | MCPMonitor) -> str | None:
     """Identify built-ins by implementation, never by a user-provided name alone."""
-    if isinstance(source, FastMCPReleases):
-        return "fastmcp"
     if isinstance(source, NpmReleases):
         return f"npm/{source.package}"
     if isinstance(source, _CatalogMonitor):

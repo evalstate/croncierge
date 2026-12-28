@@ -14,8 +14,9 @@ from fastmcp import Client
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 from support import build_server
 
-from croncierge import MESSAGE_EVENT, Channel, SQLiteStore
+from croncierge import Channel, SQLiteStore
 from croncierge.definitions import Definition
+from croncierge.messages import MESSAGE_EVENT
 
 
 @asynccontextmanager

@@ -23,7 +23,6 @@ from ._embedded import ui_port
 from ._location import DagsterDeployment
 from ._producers import WORKER_REQUIRED
 from ._registrations import Registration
-from ._scheduling import CREATE_HELP, EVENT, INSTRUCTIONS, install_tools
 from .activity import Activity
 from .broker import Broker
 from .catalog import catalog_id, resolve_source
@@ -49,16 +48,6 @@ from .runtime import commit
 from .sqlite import SQLiteStore, SQLStore
 from .storage import History, Store, StoredEvent
 from .web_monitors import WebMonitors
-
-# Older embedders install only the schedule tools on a separate server.
-__all__ = [
-    "CREATE_HELP",
-    "EVENT",
-    "INSTRUCTIONS",
-    "Croncierge",
-    "create_server",
-    "install_tools",
-]
 
 _CHOOSE = """Croncierge wakes agents up when something needs their attention, so they can
 respond without checking for it. Choose the tool by what the agent should respond to.
@@ -806,4 +795,3 @@ class Croncierge(FastMCP):
 
 
 # Preserve the existing construction API for Python hosts and the CLI.
-create_server = Croncierge

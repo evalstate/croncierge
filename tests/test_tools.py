@@ -9,14 +9,14 @@ from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, list_events
 from support import EVENT_NAMES, build_server
 
-from croncierge import create_server
+from croncierge import Croncierge
 from croncierge._ai import installed
 
 
 @pytest.fixture
 async def client(tmp_path):
     async with Client(
-        create_server(tmp_path / "broker.db"), extensions=[EventsClientExtension()]
+        Croncierge(tmp_path / "broker.db"), extensions=[EventsClientExtension()]
     ) as client:
         yield client
 

@@ -14,13 +14,7 @@ from fastmcp_events import EventsClientExtension, poll_events_mcp
 from pydantic import BaseModel, Field
 from support import build_server
 
-from croncierge import (
-    Batch,
-    Monitor,
-    MonitorType,
-    NamedEvent,
-    SQLiteStore,
-)
+from croncierge import Batch, Monitor, MonitorType, NamedEvent, SQLiteStore
 
 
 class RepositorySettings(BaseModel):

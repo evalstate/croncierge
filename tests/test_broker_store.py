@@ -12,7 +12,6 @@ from croncierge.events import CLOCK_FIRED, ClockFired, Event
 from croncierge.messages import MESSAGE_EVENT
 from croncierge.models import Schedule
 from croncierge.sqlite import SQLiteStore
-from croncierge.store import SQLiteBook
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -319,10 +318,17 @@ def test_record_from_producer_that_is_no_longer_active_is_rejected(
 
 def test_legacy_migration_preserves_clocks_with_conflicting_and_invalid_names(tmp_path):
     path = tmp_path / "legacy.db"
-    legacy = SQLiteBook(path)
-    legacy.create(Schedule.create("alarm", "in 1m", note="first", now=NOW))
-    legacy.create(Schedule.create("alarm", "in 2m", note="second", now=NOW))
-    legacy.create(Schedule.create("! invalid slug", "in 3m", note="third", now=NOW))
+    saved = [
+        Schedule.create("alarm", "in 1m", note="first", now=NOW),
+        Schedule.create("alarm", "in 2m", note="second", now=NOW),
+        Schedule.create("! invalid slug", "in 3m", note="third", now=NOW),
+    ]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE schedules (id TEXT, body TEXT)")
+        db.executemany(
+            "INSERT INTO schedules VALUES(?,?)",
+            [(each.id, each.model_dump_json()) for each in saved],
+        )
     store = SQLiteStore(path)
 
     store.install([])

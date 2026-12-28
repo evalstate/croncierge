@@ -6,7 +6,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from pydantic import BaseModel, Field
-from support import build_server
+from support import Message, build_server
 
 from croncierge import Croncierge, MonitorType, monitor
 from croncierge._ai import installed
@@ -25,7 +25,7 @@ class Conflicting(BaseModel):
     preview: bool = True
 
 
-@monitor("observations", every=60)
+@monitor("observations", every=60, model=Message)
 async def observations(cursor):
     return None
 
@@ -47,9 +47,9 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
             "create_catalog_monitor",
         }.isdisjoint(tools | others)
         created = await right.create_monitor(
-            "dry", type="catalog", config={"source": "fastmcp"}, preview=True
+            "dry", type="catalog", config={"source": "pypi/fastmcp"}, preview=True
         )
-        assert created.config == {"source": "fastmcp"}
+        assert created.config == {"source": "pypi/fastmcp"}
         schema = tools["create_observations_monitor"].input_schema
         assert schema["additionalProperties"] is False
         assert set(schema["required"]) == {"name", "station"}

@@ -15,16 +15,9 @@ from fastmcp_events import (
     subscribe_events,
 )
 from pydantic import BaseModel
-from support import EVENT_NAMES, build_server, next_push
+from support import EVENT_NAMES, Message, build_server, next_push
 
-from croncierge import (
-    Batch,
-    Message,
-    Monitor,
-    NamedEvent,
-    SQLiteStore,
-    monitor,
-)
+from croncierge import Batch, Monitor, NamedEvent, SQLiteStore, monitor
 
 REVIEWS = {"monitors": ["reviews"]}
 MESSAGES = {"agent": "me", "channels": ["review-requests"]}
@@ -53,7 +46,7 @@ async def test_feed_read_checks_once_per_call_without_server():
     message = Message(topic="reviews", message="Ready")
     cursors = []
 
-    @monitor("reviews", every=60)
+    @monitor("reviews", every=60, model=Message)
     async def reviews(cursor: str | None) -> Batch:
         cursors.append(cursor)
         return Batch(cursor="next", events={"review-1": message})
@@ -69,7 +62,7 @@ async def test_feed_read_checks_once_per_call_without_server():
 
 
 async def test_feed_read_rejects_empty_new_cursor():
-    @monitor("reviews", every=60)
+    @monitor("reviews", every=60, model=Message)
     async def reviews(cursor: str | None) -> Batch:
         return Batch(cursor="")
 
@@ -80,7 +73,7 @@ async def test_feed_read_rejects_empty_new_cursor():
 async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path):
     upstream = Upstream()
 
-    @monitor("reviews", every=0.05)
+    @monitor("reviews", every=0.05, model=Message)
     async def reviews(cursor: str | None) -> Batch | None:
         return await upstream.poll(cursor)
 
@@ -143,7 +136,7 @@ async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path)
 async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
     upstream = Upstream()
 
-    @monitor("reviews", every=0.05)
+    @monitor("reviews", every=0.05, model=Message)
     async def reviews(cursor: str | None) -> Batch | None:
         return await upstream.poll(cursor)
 
@@ -204,7 +197,7 @@ async def test_baseline_cursor_survives_restart_and_none_keeps_it(tmp_path):
 async def test_failed_batch_rolls_back_without_stalling_clock(tmp_path):
     upstream = Upstream()
 
-    @monitor("reviews", every=0.05)
+    @monitor("reviews", every=0.05, model=Message)
     async def reviews(cursor: str | None) -> Batch | None:
         return await upstream.poll(cursor)
 
@@ -386,7 +379,7 @@ async def test_malformed_item_does_not_advance_cursor_or_emit(
 ):
     upstream = Upstream()
 
-    @monitor("reviews", every=0.05)
+    @monitor("reviews", every=0.05, model=Message)
     async def reviews(cursor: str | None) -> Batch | None:
         return await upstream.poll(cursor)
 
@@ -420,7 +413,7 @@ async def no_change(cursor: str | None) -> Batch | None:
 @pytest.mark.parametrize("interval", [0, -1, True, float("inf"), float("nan")])
 def test_feed_requires_positive_finite_interval(interval):
     with pytest.raises(ValueError):
-        monitor("reviews", every=interval)(no_change)
+        monitor("reviews", every=interval, model=Message)(no_change)
 
 
 async def test_feed_names_do_not_register_additional_mcp_events(tmp_path):
@@ -472,8 +465,8 @@ async def test_class_feed_instances_expose_shared_event_schemas(tmp_path):
 
 
 def test_server_rejects_duplicate_source_names(tmp_path):
-    first = monitor("reviews", every=0.05)(no_change)
-    duplicate = monitor("reviews", every=1)(no_change)
+    first = monitor("reviews", every=0.05, model=Message)(no_change)
+    duplicate = monitor("reviews", every=1, model=Message)(no_change)
     with pytest.raises(ValueError):
         build_server(
             tmp_path / "agenda.db", items=[first, duplicate], scheduler="local"
@@ -514,7 +507,7 @@ async def test_adding_a_producer_while_serving_starts_its_poll_loop(tmp_path):
 async def test_operator_installed_producer_cannot_be_deleted_over_python_or_mcp(
     tmp_path,
 ):
-    reviews = monitor("reviews", every=60)(no_change)
+    reviews = monitor("reviews", every=60, model=Message)(no_change)
     server = build_server(tmp_path / "broker.db", items=[reviews], scheduler="local")
     async with client(server) as host:
         with pytest.raises(ValueError, match="Pause this monitor"):

@@ -126,7 +126,7 @@ def test_custom_definition_uses_supplied_schema_for_creation_and_updates():
 
 
 def test_catalog_type_requires_a_schema_in_the_configured_models():
-    config = {"source": "fastmcp"}
+    config = {"source": "pypi/fastmcp"}
     default = Definition.create("releases", type="catalog", config=config, now=NOW)
     assert default.config == config
 

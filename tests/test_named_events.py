@@ -229,16 +229,6 @@ async def test_event_discovery_describes_subscription_argument_bounds(connection
     ("catalog_source", "project", "item"),
     [
         (
-            "fastmcp",
-            "fastmcp",
-            Release(
-                version="1.0.0",
-                kind="major",
-                url="https://pypi.org/project/fastmcp/1.0.0/",
-                published_at=NOW,
-            ),
-        ),
-        (
             "pypi/pydantic",
             "pydantic",
             SourceUpdate(
@@ -275,7 +265,7 @@ def test_catalog_producer_rejects_payload_from_a_different_model():
     definition = Definition.create(
         "releases", type="catalog", config={"source": "fastmcp"}, now=NOW
     )
-    source = public_monitor("fastmcp")
+    source = public_monitor("pypi/fastmcp")
     with pytest.raises(ValueError, match="Invalid event in monitor"):
         producer_event(definition, source, CustomPayload(count=1, label="x"))
 

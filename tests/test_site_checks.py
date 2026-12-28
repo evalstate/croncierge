@@ -17,12 +17,7 @@ from fastmcp.server.auth import ssrf
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 from support import build_server
 
-from croncierge import (
-    Croncierge,
-    Monitor,
-    MonitorError,
-    WebMonitors,
-)
+from croncierge import Croncierge, Monitor, MonitorError, WebMonitors
 from croncierge.cli import main
 from croncierge.decision_monitors import decision_monitor_type
 from croncierge.site_checks import site_check_types

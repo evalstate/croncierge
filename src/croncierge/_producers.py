@@ -17,7 +17,7 @@ from ._http import _retry_delay
 from ._polls import marker
 from .definitions import Definition, MonitorType
 from .events import producer_event
-from .monitors import Monitor, failure
+from .monitors import MCPMonitor, Monitor, failure
 from .postgres import PostgresStore
 from .sqlite import SQLiteStore, SQLStore
 from .weather import rain
@@ -45,7 +45,7 @@ def worker_store() -> SQLStore:
 
 def declarations(
     module: str | None,
-) -> tuple[tuple[MonitorType[Any], ...], tuple[Monitor, ...]]:
+) -> tuple[tuple[MonitorType[Any], ...], tuple[Monitor | MCPMonitor, ...]]:
     """Only the operator may select a module. A monitor's settings never supply imports."""
     if not module:
         return (), ()
@@ -68,7 +68,7 @@ def declarations(
         ) from None
     if not (types or monitors) or not (
         all(isinstance(item, MonitorType) for item in types)
-        and all(isinstance(item, Monitor) for item in monitors)
+        and all(isinstance(item, (Monitor, MCPMonitor)) for item in monitors)
     ):
         raise ValueError("A monitor module must export monitor_types or monitors.")
     return types, monitors
@@ -112,7 +112,8 @@ async def check(
             from .web_monitors import worker_types
 
             # The operator's own type of the same name wins.
-            own, monitors = declarations(os.getenv("CRONCIERGE_MONITORS_MODULE"))
+            own, found = declarations(os.getenv("CRONCIERGE_MONITORS_MODULE"))
+            monitors = [each for each in found if isinstance(each, Monitor)]
             monitor_types = (*worker_types(), *own)
         source = resolve(feed, monitor_types, monitors)
         async with asyncio.timeout(source.timeout):

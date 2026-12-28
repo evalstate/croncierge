@@ -30,13 +30,12 @@ from support import build_server, next_push, sent, serve, skip_ahead
 
 from croncierge import (
     AllowedWebhooks,
+    Croncierge,
     Monitor,
     catalog,
-    create_server,
     npm,
     public_monitor,
     public_sources,
-    releases,
     weather,
 )
 from croncierge._ai import installed
@@ -80,7 +79,7 @@ async def test_tool_reference_examples_work_through_mcp(tmp_path):
     if not installed():
         # Dagster AI needs Python below 3.14.
         del tools["create_agent_monitor"], tools["create_decision_monitor"]
-    async with Client(create_server(tmp_path / "demo.db")) as client:
+    async with Client(Croncierge(tmp_path / "demo.db")) as client:
         assert set(tools) == {tool.name for tool in await client.list_tools()}
         for name, args in tools.items():
             if name.startswith("create_") and name.endswith("_monitor"):
@@ -128,7 +127,7 @@ async def test_message_reference_examples_work_through_mcp(tmp_path):
     )
     assert documented.name == "messages"
     async with Client(
-        create_server(tmp_path / "agenda.db"), extensions=[EventsClientExtension()]
+        Croncierge(tmp_path / "agenda.db"), extensions=[EventsClientExtension()]
     ) as client:
         await client.call_tool("create_channel", {"name": request["channel"]})
         filters = {"agent": "me", "channels": [request["channel"]]}
@@ -230,7 +229,7 @@ async def test_earthquake_example_matches_the_public_threshold_schema(tmp_path):
     request = examples["create_earthquake_monitor"]
     minimum = request["min_magnitude"]
     assert minimum <= examples["data"]["payload"]["details"]["magnitude"]
-    async with Client(create_server(tmp_path / "earthquake-schema.db")) as client:
+    async with Client(Croncierge(tmp_path / "earthquake-schema.db")) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
     schema = tools["create_earthquake_monitor"].input_schema
     threshold = schema["properties"]["min_magnitude"]
@@ -281,11 +280,10 @@ async def test_docs_catalog_family_examples_work_through_mcp(
 
     monkeypatch.setattr(catalog, "_client", stub_client)
     monkeypatch.setattr(npm, "_client", stub_client)
-    monkeypatch.setattr(releases, "_client", stub_client)
     monkeypatch.setattr(Broker, "producer", fast_producer)
     async with (
         Client(
-            create_server(tmp_path / "catalog.db", scheduler="local"),
+            Croncierge(tmp_path / "catalog.db", scheduler="local"),
             extensions=[EventsClientExtension()],
         ) as client,
         asyncio.timeout(10),
@@ -376,7 +374,7 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
     monkeypatch.setattr(Broker, "producer", fast_producer)
     async with (
         Client(
-            create_server(tmp_path / "rain.db", scheduler="local"),
+            Croncierge(tmp_path / "rain.db", scheduler="local"),
             extensions=[EventsClientExtension()],
         ) as client,
         asyncio.timeout(10),
@@ -617,7 +615,7 @@ async def test_webhook_receiver_and_subscription_examples(
         hooks = AllowedWebhooks(
             [origin], allow_private_addresses=True, ssl_context=tls, interval=0.1
         )
-        scheduler = create_server(tmp_path / "webhooks.db", auth=auth, webhooks=hooks)
+        scheduler = Croncierge(tmp_path / "webhooks.db", auth=auth, webhooks=hooks)
         async with serve(scheduler.http_app()) as (url, _):
             endpoint = url + "/mcp"
             subscriber = example(
@@ -689,7 +687,7 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
     )
     args = shlex.split(command)
     report = json.loads(args[args.index("--input-json") + 1])
-    upstream = create_server(tmp_path / "upstream.db")
+    upstream = Croncierge(tmp_path / "upstream.db")
     book = SQLiteStore(tmp_path / "reviews.db")
     async with serve(upstream.http_app()) as (base, _), asyncio.timeout(10):
         url = f"{base}/mcp"
@@ -799,7 +797,7 @@ async def test_plugins_guide_announces_a_free_place(tmp_path, monkeypatch):
 
 
 async def test_welcome_plugin_wakes_agents_when_a_passing_branch_breaks(tmp_path):
-    server = create_server(tmp_path / "builds.db")
+    server = Croncierge(tmp_path / "builds.db")
     server.add_plugin(example(tmp_path, "welcome.mdx", "builds.py")["builds"])
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         filters = {"branches": ["main"]}
@@ -815,7 +813,7 @@ async def test_welcome_plugin_wakes_agents_when_a_passing_branch_breaks(tmp_path
 
 async def test_task_reference_examples_work_through_mcp(tmp_path):
     tools = dict(arguments("reference/tools.mdx"))
-    async with Client(create_server(tmp_path / "agenda.db")) as client:
+    async with Client(Croncierge(tmp_path / "agenda.db")) as client:
         created = await client.call_tool("create_task", tools["create_task"])
         task = {"task_id": created.structured_content["task_id"]}
         for name in ("claim_task", "update_task", "finish_task"):

@@ -2,15 +2,16 @@
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from types import MappingProxyType
 from typing import Any
 
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from pydantic import BaseModel
-from support import build_server, sent
+from support import Message, build_server, sent
 
-from croncierge import Batch, Clock, Message, Monitor, MonitorType
+from croncierge import Batch, Monitor, MonitorType
 from croncierge._producers import check
 from croncierge.definitions import Definition
 from croncierge.events import Event, Published
@@ -89,24 +90,14 @@ def test_end_time_can_move(store):
     assert store.tick(NOW + timedelta(days=2)) == (0, NOW + timedelta(days=9))
 
 
-def test_clocks_still_accept_until(tmp_path):
-    config = {"when": "every 5m", "until": "in 1h"}
-    feed = Definition.create("pulse", type="clock", config=config, now=NOW)
-    assert feed.config["stop_at"] == "in 1h" and "until" not in feed.config
-    assert feed.clock and feed.clock.rule.until == NOW + timedelta(hours=1)
-    # A clock saved under the old name loads, and either name edits it.
-    body = feed.model_dump(mode="json")
+def test_clocks_saved_by_the_first_release_still_load():
+    config = {"when": "every 5m", "stop_at": "in 1h"}
+    clock = Definition.create("pulse", type="clock", config=config, now=NOW)
+    body = clock.model_dump(mode="json")
     body["config"]["until"] = body["config"].pop("stop_at")
-    assert Definition.model_validate(body) == feed
-    for name in ("until", "stop_at"):
-        later = feed.update(config={name: "in 2h"}, now=NOW)
-        assert later.clock and later.clock.rule.until == NOW + timedelta(hours=2)
-    with pytest.raises(ValueError, match="old name"):
-        Clock("pulse", when="every 5m", stop_at="in 1h", until="in 1h")
-    server = build_server(
-        tmp_path / "clock.db", items=[Clock("pulse", when="every 5m", until="in 1h")]
-    )
-    assert server._broker.store.get("pulse").config["stop_at"] == "in 1h"
+    assert Definition.model_validate(body) == clock
+    with pytest.raises(ValueError, match="until"):
+        clock.update(config={"until": "in 2h"}, now=NOW)
 
 
 @pytest.mark.parametrize(
@@ -137,6 +128,8 @@ class OwnStop(BaseModel):
 
 
 class Counter(Monitor):
+    event_models = MappingProxyType({"count": Message})
+
     async def poll(self, cursor):
         number = int(cursor or 0) + 1
         return Batch(

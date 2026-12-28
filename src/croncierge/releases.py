@@ -1,4 +1,4 @@
-"""Stable releases from PyPI's Simple API, including the FastMCP event."""
+"""Stable releases from PyPI's Simple API."""
 
 from __future__ import annotations
 
@@ -17,9 +17,8 @@ from packaging.utils import (
 from packaging.version import Version
 from pydantic import AwareDatetime, BaseModel, Field
 
-from ._http import PublicMonitor, snapshot
-from ._http import client as _client
-from .monitors import Batch, NamedEvent
+from ._http import snapshot
+from .monitors import Batch
 
 
 class Release(BaseModel):
@@ -85,7 +84,7 @@ def _release(project: str, version: str, published_at: datetime) -> Release:
 
 
 async def poll_releases(
-    cursor: str | None, client: httpx2.AsyncClient, *, project: str = "fastmcp"
+    cursor: str | None, client: httpx2.AsyncClient, *, project: str
 ) -> Batch | None:
     """Use the project serial for freshness and version identity for deduplication."""
     previous = _Cursor.model_validate_json(cursor) if cursor is not None else None
@@ -152,23 +151,3 @@ def _parse_index(
             if version not in seen
         },
     )
-
-
-class FastMCPReleases(PublicMonitor):
-    """Seed on first use, then report new stable releases from PyPI."""
-
-    @property
-    def event_models(self):
-        return {"pypi.release": PackageRelease}
-
-    def named_event(self, item: BaseModel | NamedEvent) -> NamedEvent:
-        if type(item) is Release:
-            item = PackageRelease(project="fastmcp", **item.model_dump())
-        return super().named_event(item)
-
-    async def poll(self, cursor: str | None) -> Batch | None:
-        async with _client() as client:
-            return await poll_releases(cursor, client)
-
-
-fastmcp_releases = FastMCPReleases("fastmcp", every=300, model=Release)

@@ -46,7 +46,13 @@ def probe_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
             from pydantic import BaseModel
 
-            from croncierge import Batch, Monitor, MonitorType, Message
+            from croncierge import Batch, Monitor, MonitorType
+
+
+            class Message(BaseModel):
+                topic: str
+                message: str
+                context: dict
 
 
             class ProbeSettings(BaseModel):
@@ -57,6 +63,8 @@ def probe_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
 
             class Probe(Monitor):
+                event_models = {"probe": Message}
+
                 async def poll(self, cursor):
                     fixture = Path(__file__).with_name(f"{self.name}.txt")
                     version, text = fixture.read_text(encoding="utf-8").split("\\n", 1)

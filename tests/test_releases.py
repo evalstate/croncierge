@@ -32,13 +32,14 @@ from support import EVENT_NAMES, build_server, serve
 from croncierge import (
     AllowedWebhooks,
     Batch,
+    Croncierge,
     SourceUpdate,
-    create_server,
+    catalog,
     monitor,
-    releases,
+    public_monitor,
 )
 from croncierge.cli import main
-from croncierge.releases import fastmcp_releases, poll_releases
+from croncierge.releases import poll_releases
 from croncierge.webhooks import encrypted_store
 
 SIMPLE = "https://pypi.org/simple/fastmcp/"
@@ -119,16 +120,16 @@ async def test_pypi_baselines_then_selects_only_stable_available_versions():
         return response
 
     async with index_client(respond) as client:
-        baseline = await poll_releases(None, client)
+        baseline = await poll_releases(None, client, project="fastmcp")
         assert baseline is not None
         assert baseline.events == {}
-        batch = await poll_releases(baseline.cursor, client)
+        batch = await poll_releases(baseline.cursor, client, project="fastmcp")
         assert batch is not None
         assert set(batch.events) == {"4.2.11", "3.4.17"}
-        assert await poll_releases(batch.cursor, client) is None
-        absent = await poll_releases(batch.cursor, client)
+        assert await poll_releases(batch.cursor, client, project="fastmcp") is None
+        absent = await poll_releases(batch.cursor, client, project="fastmcp")
         assert absent is not None and absent.events == {}
-        readded = await poll_releases(absent.cursor, client)
+        readded = await poll_releases(absent.cursor, client, project="fastmcp")
         assert readded is not None and readded.events == {}
 
 
@@ -153,18 +154,18 @@ async def test_pypi_unchanged_stale_and_failed_snapshots_do_not_advance():
         return responses.popleft()
 
     async with index_client(respond) as client:
-        baseline = await poll_releases(None, client)
+        baseline = await poll_releases(None, client, project="fastmcp")
         assert baseline is not None
-        assert await poll_releases(baseline.cursor, client) is None
-        assert await poll_releases(baseline.cursor, client) is None
-        assert await poll_releases(baseline.cursor, client) is None
+        assert await poll_releases(baseline.cursor, client, project="fastmcp") is None
+        assert await poll_releases(baseline.cursor, client, project="fastmcp") is None
+        assert await poll_releases(baseline.cursor, client, project="fastmcp") is None
         with pytest.raises(httpx2.HTTPStatusError):
-            await poll_releases(baseline.cursor, client)
+            await poll_releases(baseline.cursor, client, project="fastmcp")
         with pytest.raises(ValueError):
-            await poll_releases(baseline.cursor, client)
+            await poll_releases(baseline.cursor, client, project="fastmcp")
         with pytest.raises(ValueError, match="no usable releases"):
-            await poll_releases(baseline.cursor, client)
-        recovered = await poll_releases(baseline.cursor, client)
+            await poll_releases(baseline.cursor, client, project="fastmcp")
+        recovered = await poll_releases(baseline.cursor, client, project="fastmcp")
         assert recovered is not None
         assert set(recovered.events) == {"4.2.11"}
 
@@ -187,13 +188,19 @@ def live_index(monkeypatch):
             return httpx2.Response(304)
         return index_response(serial, current)
 
-    monkeypatch.setattr(releases, "_client", lambda: index_client(respond))
+    monkeypatch.setattr(catalog, "_client", lambda: index_client(respond))
 
     def publish(*versions):
         nonlocal current
         current = [*old, *(file(version, now) for version in versions)]
 
-    return replace(fastmcp_releases, every=0.05), ready, settled, publish, now
+    return (
+        replace(public_monitor("pypi/fastmcp"), every=0.05),
+        ready,
+        settled,
+        publish,
+        now,
+    )
 
 
 def events_client(target, **options):
@@ -201,21 +208,21 @@ def events_client(target, **options):
 
 
 async def test_release_feed_is_opt_in(tmp_path):
-    async with events_client(create_server(tmp_path / "agenda.db")) as client:
+    async with events_client(Croncierge(tmp_path / "agenda.db")) as client:
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
         with pytest.raises(ToolError):
-            await client.call_tool("get_monitor", {"name": "fastmcp"})
+            await client.call_tool("get_monitor", {"name": "pypi/fastmcp"})
 
 
 async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live_index):
     feed, ready, settled, publish, uploaded = live_index
     database = tmp_path / "agenda.db"
     server = build_server(database, items=[feed], scheduler="local")
-    filters = {"monitors": ["fastmcp"], "types": ["pypi.release"]}
+    filters = {"monitors": ["pypi/fastmcp"], "types": ["pypi.release"]}
     async with events_client(server) as client, asyncio.timeout(10):
         await ready.wait()
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
-        result = await client.call_tool("get_monitor", {"name": "fastmcp"})
+        result = await client.call_tool("get_monitor", {"name": "pypi/fastmcp"})
         details = result.structured_content
         assert details is not None
         schema = details["events"]["pypi.release"]
@@ -259,7 +266,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
                 assert pushed in result.events
             for version, event in by_version.items():
                 assert event.name == "web-monitors"
-                assert event.data["name"] == "fastmcp"
+                assert event.data["name"] == "pypi/fastmcp"
                 assert event.data["type"] == "pypi.release"
                 assert event.event_id == ids.setdefault(version, event.event_id)
                 payload = event.data["payload"]
@@ -280,7 +287,7 @@ async def test_publishing_to_release_feed_does_not_forge_release(tmp_path, live_
     server = build_server(tmp_path / "agenda.db", items=[feed], scheduler="local")
     async with events_client(server) as client, asyncio.timeout(10):
         await ready.wait()
-        filters = {"monitors": ["fastmcp"]}
+        filters = {"monitors": ["pypi/fastmcp"]}
         cursor = (await poll_events_mcp(client, "web-monitors", filters)).cursor
         message = {
             "from": "ci",
@@ -293,7 +300,7 @@ async def test_publishing_to_release_feed_does_not_forge_release(tmp_path, live_
         ).events
 
 
-@pytest.mark.parametrize("feed_name", ["fastmcp", "status/github"])
+@pytest.mark.parametrize("feed_name", ["pypi/fastmcp", "status/github"])
 async def test_feed_reaches_persisted_signed_webhook_after_restart(
     tmp_path, live_index, feed_name
 ):
@@ -439,7 +446,7 @@ async def test_cli_enables_fastmcp_feed(tmp_path, monkeypatch, live_index):
         events_client(base + "/mcp") as client,
     ):
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
-        result = await client.call_tool("get_monitor", {"name": "fastmcp"})
+        result = await client.call_tool("get_monitor", {"name": "pypi/fastmcp"})
         assert result.structured_content is not None
         assert set(result.structured_content["events"]) == {"pypi.release"}
 
