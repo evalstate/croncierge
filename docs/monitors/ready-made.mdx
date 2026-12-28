@@ -14,9 +14,9 @@ Subscribe to Croncierge’s PyPI monitor for FastMCP. Send me the version number
 
 Croncierge checks PyPI every five minutes by default. The first check records existing versions quietly. When a new stable version appears, Croncierge sends the version number and a link to your subscribed app.
 
-## Choose a source
+## Sources
 
-These sources need no model. The first eight work on a default server. If yours isn’t here, an agent monitor or a decision monitor can probably cover it, or you can [write a monitor](/monitors/custom#write-a-monitor) in Python.
+These sources need no model. The first eight work on a default server. If yours isn’t here, an agent monitor or a decision monitor can probably cover it, or you can [write a monitor](/monitors/custom#a-monitor-in-python) in Python.
 
 | Source | What you need |
 | --- | --- |
@@ -32,7 +32,7 @@ These sources need no model. The first eight work on a default server. If yours 
 | [Product prices](/monitors/prices) | A product ID from a connected catalog and a price threshold |
 | [X posts](/monitors/x) | A public username and a server with X API access |
 
-To see what your own server offers, ask your agent [what Croncierge supports](/reference/tools#discover-tools).
+To see what your own server offers, ask your agent [what Croncierge supports](/reference/tools#tool-discovery).
 
 <Accordion title="Supported status pages">
   <Services />
@@ -40,7 +40,7 @@ To see what your own server offers, ask your agent [what Croncierge supports](/r
 
 Ready-made monitors for new items skip what’s already there on the first check. A condition can match right away. For example, a rain alert can arrive as soon as Croncierge reads tomorrow’s forecast.
 
-## Check a monitor
+## Status of a monitor
 
 You can check that a monitor is running before anything changes.
 
@@ -66,7 +66,7 @@ If your app supports only MCP tools, it can still create the monitor. You won’
   Look under `structured_content.check`. A status of `ok` and a time in `last_success_at` confirm a successful check. A new monitor can show `pending` while the first check runs. If the source couldn’t be read, the status is `retrying`.
 </Accordion>
 
-## Change the interval
+## Intervals
 
 Checks start when you add a monitor. You can choose a different schedule for each one.
 
@@ -78,7 +78,7 @@ Everyone following a monitor shares its check interval. To keep a separate sched
 
 On a default server, [Dagster](/dagster#schedules) checks both packages as soon as it can. It then checks FastMCP at ten-minute marks on the UTC clock and waits three days between checks of Dagster.
 
-## Stop a monitor automatically
+## Automatic stop
 
 A monitor runs until you pause or delete it. If you only need it for a while, say when it should end.
 
@@ -104,9 +104,9 @@ Your agent can set either of these when it creates the monitor. The first one me
 
 The monitor’s status becomes `completed`, and the monitor disappears when its last event expires. A monitor that reaches its end time sends no extra event. Everyone following a monitor shares its ending, so create one with a different interval if someone else needs the same source for longer.
 
-An [agent monitor](/monitors/agent#turn-itself-off) can also stop on a condition you describe.
+An [agent monitor](/monitors/agent#endings) can also stop on a condition you describe.
 
-## Configure a monitor
+## Settings
 
 If you’re building an MCP client, [subscribe before creating a monitor](/subscriptions#subscribing-before-something-exists) that could alert on its first check.
 

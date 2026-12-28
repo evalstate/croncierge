@@ -74,14 +74,14 @@ Use Croncierge’s PyPI monitor to tell me when the next version of FastMCP is r
 }
 ```
 
-The [ready-made monitors](/monitors/ready-made#choose-a-source) cover package releases, service incidents, articles, weather, stock prices, and more.
+The [ready-made monitors](/monitors/ready-made#sources) cover package releases, service incidents, articles, weather, stock prices, and more.
 
 ## On the server
 
 [Dagster](/dagster) runs the checks. Croncierge starts an embedded Dagster with the first monitor and stops it with the last one, so there is nothing to install. Every check is a run in the [Dagster UI](/dagster#the-dagster-ui).
 
-Decision monitors and agent monitors call a model, so the operator sets a model provider’s API key when starting the server. See [Enable decision monitors](/monitors/decision#enable-decision-monitors) and [Enable agent monitors](/monitors/agent#enable-agent-monitors).
+Decision monitors and agent monitors call a model, so the operator sets a model provider’s API key when starting the server. See [Enable decision monitors](/monitors/decision#server-setup) and [Enable agent monitors](/monitors/agent#server-setup).
 
 Any client of the server can create a monitor, and a monitor keeps running when nobody is subscribed. The operator can limit the sites, the shortest interval, and the number of agent turns with [`WebMonitors`](/plugins#built-in-plugins), or start the server with `--disable web-monitors`.
 
-A monitor can stop on its own after a number of events, at a set time, or, for an agent monitor, [when a condition you describe is met](/monitors/agent#turn-itself-off).
+A monitor can stop on its own after a number of events, at a set time, or, for an agent monitor, [when a condition you describe is met](/monitors/agent#endings).

@@ -46,13 +46,13 @@ Tools work the same way. [`get_clock`](/reference/tools#get_clock) finds only th
 
 ## Subscribing before something exists
 
-A short timer can fire while a client connects. A [rain forecast](/monitors/rain) can already meet your threshold on the first check. To catch either one, subscribe to the name **before** [creating it](/reference/tools#create-something). Wait until the host confirms the subscription is active.
+A short timer can fire while a client connects. A [rain forecast](/monitors/rain) can already meet your threshold on the first check. To catch either one, subscribe to the name **before** [creating it](/reference/tools#names-and-settings). Wait until the host confirms the subscription is active.
 
 If your host needs it to exist first, create it, wait for the subscription to open, then read [`list_events`](/reference/tools#list_events) while you keep listening. For example, use `{"plugin":"web-monitors","name":"seattle-rain"}` to pick up any forecast recorded before you connected.
 
 History and live delivery can overlap. Match the `event_id` in history to the [`eventId`](/reference/event#duplicates-and-gaps) in the callback and handle each ID once. Apply your subscription filters to history too.
 
-## Listen from a terminal
+## From a terminal
 
 Leave the [server](/hosting) running. From another terminal, open a push subscription. Name the plugin, then what to follow in it.
 
@@ -72,7 +72,7 @@ The command prints **Listening** once the server has opened the stream. Since a 
 
 Redirect standard output to capture one JSON event per line. The readiness message goes to standard error. To connect elsewhere, pass `--url` with a trusted HTTPS or loopback HTTP endpoint. The listener sends `CRONCIERGE_TOKEN` if set.
 
-## Listen from an agent
+## From an agent
 
 An agent host opens the subscription through MCP Events. The quickstart shows how to [test push delivery with fast-agent](/quickstart) or [connect Claude Code](/quickstart). Hosts that only support MCP tools can still create clocks and monitors and read [recent events](#what-is-kept).
 
@@ -123,9 +123,9 @@ A disconnected laptop cannot start itself from a push event. For a callback next
 
 A webhook is a delivery method for a subscription. A host registers a receiver, proves control of it, and renews the subscription. The agent setting an alarm only supplies the time and the context. It never selects a destination.
 
-If a worker can hold a push connection open, [start there](#listen-from-an-agent). A webhook is useful when the host can run an HTTPS endpoint and dispatch a new worker on demand.
+If a worker can hold a push connection open, [start there](#from-an-agent). A webhook is useful when the host can run an HTTPS endpoint and dispatch a new worker on demand.
 
-### Authorize the receiver
+### Receiver authorization
 
 First [protect the HTTP server](/hosting#authentication) with `CRONCIERGE_TOKEN`. Set `CRONCIERGE_WEBHOOK_KEY` to a persistent Fernet key. With OpenSSL installed, generate the key once and save it securely. Croncierge uses it to encrypt subscription records in a directory next to the database.
 
@@ -138,7 +138,7 @@ Replace `https://hooks.example.org` with the receiver's actual origin. Each `--w
 
 In this example, keep `data/agenda.db.webhooks/` and the encryption key across restarts. Losing either means clients may need to subscribe again. With `--postgres`, set `--webhook-dir` to a persistent directory for this server’s encrypted subscriptions.
 
-### Verify each request
+### Request verification
 
 The host and its receiver share a signing secret. Generate it once with `fastmcp_events.new_webhook_secret()` and provide it to both as `RECEIVER_SECRET`. Keep the server's Fernet key separate.
 
@@ -174,7 +174,7 @@ app = Starlette(routes=[Route("/events", receive, methods=["POST"])])
 
 Verify the original request bytes before reading any fields. In a real handler, save the event and its ID before acknowledging it. Use the ID to make retries safe. FastMCP 4.2.11 defaults to a ten-minute retry window for transient failures. A successful HTTP response tells the sender that the receiver accepted the event. The host still has to perform the work.
 
-### Register and renew
+### Registration and renewal
 
 Run the subscription client with the same `RECEIVER_SECRET` as the receiver and the bearer token for Croncierge. Adjust the URLs to your deployment. The example requests a one-day subscription for the `review` clock and prints the lease metadata. Save it as `subscribe.py` and run `uv run --no-project --with "fastmcp[events]==4.2.11" python subscribe.py`.
 

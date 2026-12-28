@@ -20,7 +20,7 @@ For a dollar alert, the price must be strictly above or below the amount you cho
   {"monitors": ["msft-move"]}
   ```
 
-  Use [`create_stock_monitor`](/reference/tools#more-monitor-tools) with exactly one of `percent`, `above`, or `below`. Use `2` for a rise of at least 2% or `-2` for a decline of at least 2%.
+  Use [`create_stock_monitor`](/reference/tools#other-monitor-tools) with exactly one of `percent`, `above`, or `below`. Use `2` for a rise of at least 2% or `-2` for a decline of at least 2%.
 
   ```json create_stock_monitor
   {
@@ -62,6 +62,6 @@ uvx croncierge --db stocks.db \
 
 Try the MSFT subscription above. For another authorized data source, pass an async function that takes a symbol and returns a `StockQuote` to `stock_monitor_type`.
 
-Croncierge skips trades more than 15 minutes old, future trades, and trades from a different New York date. It only uses trades newer than the last one processed. A percentage check also needs an opening price dated that same day. A [successful check](/monitors/ready-made#check-a-monitor) can therefore produce no alert outside market hours.
+Croncierge skips trades more than 15 minutes old, future trades, and trades from a different New York date. It only uses trades newer than the last one processed. A percentage check also needs an opening price dated that same day. A [successful check](/monitors/ready-made#status-of-a-monitor) can therefore produce no alert outside market hours.
 
 If you [run Dagster separately](/dagster#custom-monitors-and-credentials), configure the reader and credentials on the workers instead of using `--monitor-env`.

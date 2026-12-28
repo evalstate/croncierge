@@ -13,14 +13,14 @@ Send this to an agent [connected to Croncierge](/quickstart).
 
 Croncierge checks the feed every five minutes by default. The first check quietly records existing posts. After that, you’ll get a link for each new entry, plus the title if the publisher supplies one. Croncierge only reads the feed. It never opens the linked articles.
 
-You can [check when Croncierge last read the feed](/monitors/ready-made#check-a-monitor) before the next post appears.
+You can [check when Croncierge last read the feed](/monitors/ready-made#status-of-a-monitor) before the next post appears.
 
 ## Follow one section
 
 To hear only about security posts, ask your agent to limit Croncierge’s GitHub Blog monitor to links under `/security/`. Croncierge checks the start of each article’s URL path, so a security story filed under another section won’t match.
 
 <Accordion title="MCP request and subscription">
-  Use [`create_articles_monitor`](/reference/tools#more-monitor-tools) with the direct feed URL. This example includes every section. For security posts only, set `path_prefix` to `"/security/"`.
+  Use [`create_articles_monitor`](/reference/tools#other-monitor-tools) with the direct feed URL. This example includes every section. For security posts only, set `path_prefix` to `"/security/"`.
 
   ```json create_articles_monitor
   {

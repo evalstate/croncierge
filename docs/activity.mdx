@@ -26,7 +26,7 @@ Watching is free of side effects. It wakes no agent and marks nothing as read.
 
 [Pings](/pings) are the one thing the app leaves out. Croncierge passes a ping on without saving it, so there is nothing to list.
 
-## See who is connected
+## Connections
 
 **Connections** lists each open subscription: the agent it named, the client, what it asked for, and how many events it was sent. Below that are the clients that called a tool in the last hour. This is the place to look when an agent should have been woken and wasn’t.
 
@@ -34,7 +34,7 @@ A subscription appears under an agent’s name when it includes [`agent`](/messa
 
 A client that polls is listed until it has been quiet for five minutes. A [webhook](/subscriptions#webhooks) shows its host name, the time of its last delivery, and its last error. It has no count of events sent.
 
-## How far back it goes
+## History
 
 The app opens with the latest 100 events, and **Show older events** loads more. It can load any event the server [still has](/subscriptions#what-is-kept). For clocks and monitors, that starts over when the server restarts. Events you’ve already seen stay in the open app after the server drops them, up to the latest 2,000.
 

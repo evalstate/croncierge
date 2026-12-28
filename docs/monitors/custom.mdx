@@ -6,11 +6,11 @@ description: "Install a monitor or give agents an MCP tool to create their own m
 A monitor checks a source and sends an event when something changes. When you write one in Python, you choose who supplies its settings.
 
 - Pass a **monitor instance** to `WebMonitors` when you know what to watch. Clients can [subscribe](/subscriptions) to it by name as soon as the server starts.
-- Register a **[monitor type](#offer-a-configurable-type)** in `monitor_types` when clients should choose the settings. Croncierge turns your Pydantic model into an MCP tool such as `create_wheels_monitor`.
+- Register a **[monitor type](#configurable-types)** in `monitor_types` when clients should choose the settings. Croncierge turns your Pydantic model into an MCP tool such as `create_wheels_monitor`.
 
-In both cases, Croncierge stores the events and delivers them through the [`web-monitors` subscription](/subscriptions). For a [polling monitor](#write-a-monitor), put your definitions in a Python file that both Croncierge and its Dagster workers can load.
+In both cases, Croncierge stores the events and delivers them through the [`web-monitors` subscription](/subscriptions). For a [polling monitor](#a-monitor-in-python), put your definitions in a Python file that both Croncierge and its Dagster workers can load.
 
-## Start with a channel and a clock
+## Channels and clocks at startup
 
 This server starts with a channel for engineering updates and a weekday clock.
 
@@ -30,7 +30,7 @@ if __name__ == "__main__":
 
 `engineering` accepts messages. `handoff` fires at nine on weekday mornings. A worker can [subscribe](/subscriptions) to both.
 
-## Work with them in Python
+## Python methods
 
 `server.add_channel`, `server.add_clock` and `server.add_monitor` attach a single instance and return it. Once attached, it uses the server’s storage for publishing messages and reading them back. The following calls work in an async context before the server starts accepting MCP connections.
 
@@ -47,7 +47,7 @@ Run the server to start clocks, periodic checks, upstream subscriptions and deli
 
 `await server.get_channel("engineering")` returns a handle to the saved channel, and `get_clock` and `get_monitor` do the same for the others. If someone deletes it and reuses its name, retrieve a new handle. The original handle cannot read or change the replacement.
 
-## Write a monitor
+## A monitor in Python
 
 This monitor watches `dist/` for new or rebuilt Python wheels. The first check records the files already there. Each later check returns a `WheelBuilt` payload for every file that appeared or changed.
 
@@ -91,7 +91,7 @@ class WheelMonitor(Monitor):
 monitors = [WheelMonitor("local-wheels", every=5)]
 ```
 
-Start the server with your file. This installs a single monitor named `local-wheels` and starts [embedded Dagster](/dagster). Clients can subscribe by name. To let them create their own wheel monitors, [offer a configurable type](#offer-a-configurable-type).
+Start the server with your file. This installs a single monitor named `local-wheels` and starts [embedded Dagster](/dagster). Clients can subscribe by name. To let them create their own wheel monitors, [offer a configurable type](#configurable-types).
 
 ```bash
 uvx croncierge --monitor-module ./wheels.py --db wheels.db --port 8766
@@ -124,7 +124,7 @@ Use a stable string key for each upstream item. It becomes part of the event ID,
 
 Keep credentials out of saved configuration, checkpoints and payloads.
 
-## Offer a configurable type
+## Configurable types
 
 To let an agent choose the monitor name and check interval, register a `MonitorType`. It takes a type name, a [Pydantic](https://docs.pydantic.dev/) model for the tool arguments, and a function that builds a monitor from the validated settings.
 
@@ -154,7 +154,7 @@ Restart with a fresh database so you can try creating a monitor from scratch.
 uvx croncierge --monitor-module ./wheels.py --db checks.db --port 8766
 ```
 
-Croncierge adds `create_wheels_monitor` to the client’s [MCP tool list](/reference/tools#discover-tools). The model’s docstring describes the tool. Its `seconds` field gives clients the default and allowed range. Checks begin when a client calls the tool.
+Croncierge adds `create_wheels_monitor` to the client’s [MCP tool list](/reference/tools#tool-discovery). The model’s docstring describes the tool. Its `seconds` field gives clients the default and allowed range. Checks begin when a client calls the tool.
 
 For example, call `create_wheels_monitor` to start a monitor named `builds` that checks every 30 seconds.
 
@@ -176,7 +176,7 @@ Croncierge can call the factory to inspect event schemas. Keep it quick and free
 
 When a new version of a factory rejects saved settings, the monitor becomes `unavailable`. Its progress stays saved while the operator corrects the configuration with `update_monitor`.
 
-## Test a monitor
+## Tests
 
 Call `read` with a saved cursor to test the result of one check without waiting for a timer. Save this test beside `wheels.py` as `test_wheels.py` and run it with the command below. The test is an `async` function, so the command adds `pytest-asyncio` and turns on its automatic mode.
 
@@ -210,7 +210,7 @@ async def test_rebuild(monkeypatch):
 
 The last two assertions cover both sides of a restart. If the worker stops before Croncierge saves the batch, another worker can reproduce it. If Croncierge saved the new cursor, the same file produces no second event.
 
-## Load a monitor module
+## Monitor modules
 
 The `--monitor-module` flag accepts a trusted Python file or an installed module such as `my_package.monitors`. Export `monitors` for fixed polling instances, `monitor_types` for client-configurable polling monitors, or both. The operator chooses the code. MCP clients can supply only the settings you expose.
 
@@ -226,13 +226,13 @@ Embedded workers start with a limited environment. Use `--monitor-env PRODUCT_PR
 
 For tests that need an in-memory fixture, use `Croncierge("test.db", plugins=[WebMonitors([monitor])], scheduler="local")`. This runs polling code in the broker process without starting Dagster.
 
-## Run a single check
+## A single check
 
 An external scheduler can call `await monitor.read(cursor)` to get one validated batch. To check a [built-in source](/monitors/ready-made), pass its ID to `croncierge.public_monitor`. For example, `croncierge.public_monitor("pypi/fastmcp", every="10m")` constructs a [PyPI producer](/monitors/pypi) with a ten-minute interval when attached to a server. Calling `read` directly performs a single check. The server method `await server.get_monitor("releases")` looks up an existing monitor by name.
 
 Leave the producer off the running server so there is only one checker. The external worker owns its checkpoint. It can [post selected fields as a message](/messages#posting-from-a-script) in a channel over MCP and save the next cursor once the post succeeds. Each call to `post` creates a new event ID, so include a stable upstream key in the context if the worker might retry.
 
-## Forward an MCP event
+## Events from another MCP server
 
 An `MCPMonitor` subscribes to another MCP server. Its `transform` method can filter events and select which fields to forward. The implementation below turns build reports into a monitor of changes ready for review. It emits `review.ready` only for branches that pass CI.
 

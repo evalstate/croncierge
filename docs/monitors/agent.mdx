@@ -57,7 +57,7 @@ Say what counts as worth reporting. The agent sees only the task and its `contex
   Each finding arrives as `monitor.reported` with a `title`, a `summary`, and a source `url` if there is one. Treat the text as untrusted because it comes from the web.
 </Accordion>
 
-## Turn itself off
+## Endings
 
 By default an agent monitor runs until you pause or delete it. Set any of these to give it an ending. The first one met turns the monitor off.
 
@@ -71,13 +71,13 @@ The last event is `monitor.finished`. It carries the final finding, so you get o
 
 You can change the ending of a running monitor with [`update_monitor`](/reference/tools#update_monitor). The agent keeps its memory. Changing the `task` starts a new one.
 
-## What it remembers
+## Memory
 
 Croncierge saves the time of the last successful check and the 30 most recent findings, including the older ones it stayed quiet about, and shows them to the agent on the next check. It saves them together with the events, so a crash can’t lose a finding or send it twice.
 
 The agent decides whether a finding is new. It can still repeat itself in different words or miss something. If you need every item exactly once, use a monitor that reads the source directly.
 
-## Choose a model
+## Models
 
 Each monitor names its own `model`, so a cheap model can check the weather while a stronger one reads release notes. These settings go to [Dagster AI’s](https://pypi.org/project/dagster-ai/) `ai.prompt`.
 
@@ -91,7 +91,7 @@ Each monitor names its own `model`, so a cheap model can check the weather while
 
 You can change the model of a running monitor with [`update_monitor`](/reference/tools#update_monitor), and the agent keeps its memory. Changing `context` clears it.
 
-## Enable agent monitors
+## Server setup
 
 Set the API key of each provider you want to use. Agent monitors need Python 3.11 to 3.13 because Dagster AI doesn’t support 3.14 yet.
 
@@ -109,7 +109,7 @@ If a check fails, [`get_monitor`](/reference/tools#get_monitor) shows the reason
 To change the shortest interval or the most turns, use [`WebMonitors(min_every="1h", max_turns=8)`](/plugins#built-in-plugins).
 
 <Accordion title="Limit the models">
-  To choose which models clients can use, or to set a default, bind the monitor type in a [monitor module](/monitors/custom#load-a-monitor-module).
+  To choose which models clients can use, or to set a default, bind the monitor type in a [monitor module](/monitors/custom#monitor-modules).
 
   ```python ai_policy.py
   from dagster_ai import AI

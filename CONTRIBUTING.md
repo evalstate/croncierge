@@ -27,10 +27,10 @@ Both `dev docs` and `dev demo` accept `--no-open` to print the local URL without
 
 ## Contribute a monitor
 
-If you have a source in mind, start with the [monitor catalog](monitors/README.md) and the [wheel example](docs/monitors/custom.mdx#write-a-monitor). You can try your monitor from a single Python file without editing the broker.
+If you have a source in mind, start with the [monitor catalog](monitors/README.md) and the [wheel example](docs/monitors/custom.mdx#a-monitor-in-python). You can try your monitor from a single Python file without editing the broker.
 
-1. Subclass `Monitor`, declare the payload models in `event_models`, and implement `async def poll(self, cursor)`. Return a `Batch` with the new cursor and a stable key for each change. [Test the cursor](docs/monitors/custom.mdx#test-a-monitor) with local data, including the first read, a repeat, a change, a failed read, and a restart.
-2. Export `monitors` for a fixed source or [`monitor_types`](docs/monitors/custom.mdx#offer-a-configurable-type) for a configurable one. A `MonitorType` pairs a Pydantic settings model with a factory. Croncierge generates an MCP creation tool for each type and a Dagster job for each active polling monitor. Keep credentials and raw upstream responses out of event payloads.
+1. Subclass `Monitor`, declare the payload models in `event_models`, and implement `async def poll(self, cursor)`. Return a `Batch` with the new cursor and a stable key for each change. [Test the cursor](docs/monitors/custom.mdx#tests) with local data, including the first read, a repeat, a change, a failed read, and a restart.
+2. Export `monitors` for a fixed source or [`monitor_types`](docs/monitors/custom.mdx#configurable-types) for a configurable one. A `MonitorType` pairs a Pydantic settings model with a factory. Croncierge generates an MCP creation tool for each type and a Dagster job for each active polling monitor. Keep credentials and raw upstream responses out of event payloads.
 3. Run `uv run --locked croncierge --monitor-module ./wheels.py` with your file. Check the tool and event schemas, then verify that an MCP subscriber receives the expected fields. See the [custom type tests](tests/test_custom_types.py) and [guide tests](tests/test_docs.py) for examples.
 
 Include a short guide with your contribution. Show how to enable the source, subscribe, and recognize a callback. Explain what counts as a change, how often the monitor checks, and what a subscriber could miss during an outage. Mention credentials, rate limits, and costs where applicable.

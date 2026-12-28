@@ -8,9 +8,9 @@ A decision monitor uses a model to evaluate information you point it to. It watc
 
 To follow incident updates, use a [service incident monitor](/monitors/incidents). For a specific field, try a [JSON check](/monitors/web#compare-a-json-field). Both work without a model.
 
-If the answer depends on how you interpret the text, your operator can enable either of these previews. You can [point a model at one page](#follow-an-answer) or [let it choose which approved pages to read](#ask-about-approved-pages).
+If the answer depends on how you interpret the text, your operator can enable either of these previews. You can [point a model at one page](#a-yes-or-no-answer) or [let it choose which approved pages to read](#approved-pages).
 
-## Follow an answer
+## A yes-or-no answer
 
 <Prompt description="Publishing packages on npm">
 Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.
@@ -44,7 +44,7 @@ If the model finds an active incident on the first check, you’ll get an alert 
   Croncierge skips inference when the extracted text, question, instructions, model name, and threshold are unchanged since the last decision, even if that decision was uncertain. A failed model call retries on a later check.
 </Accordion>
 
-## Follow new posts
+## New posts
 
 <Prompt description="FastMCP on the Prefect blog">
 Use Croncierge’s decision monitor to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
@@ -79,7 +79,7 @@ If the site publishes an RSS feed or sitemap and you want every post, an [articl
   Croncierge follows links on the same origin only, ignores query strings, and reads no page that needs JavaScript. It asks about up to five new posts per check and leaves the rest for the next one. If the model fails, the same posts are tried again.
 </Accordion>
 
-## Ask about approved pages
+## Approved pages
 
 <Prompt description="Publishing with provenance">
 Use Croncierge’s prompt monitor to check hourly for active npm incidents affecting package publishing with provenance. Tell me when an incident starts or clears and include the source link.
@@ -98,7 +98,7 @@ You’ll get the first “yes” and a link to the cited page, even if the incid
   {"monitors": ["npm-provenance"]}
   ```
 
-  Your operator must have approved npm’s status page. The [`create_prompt_monitor`](/reference/tools#more-monitor-tools) tool lists the approved page IDs. Pass a question and an optional check interval. The default interval is one hour. Set `model` to use something other than the operator’s default.
+  Your operator must have approved npm’s status page. The [`create_prompt_monitor`](/reference/tools#other-monitor-tools) tool lists the approved page IDs. Pass a question and an optional check interval. The default interval is one hour. Set `model` to use something other than the operator’s default.
 
   ```json create_prompt_monitor
   {
@@ -113,7 +113,7 @@ You’ll get the first “yes” and a link to the cited page, even if the incid
   An unknown answer leaves the last supported answer in place. A missing or unmatched quote fails the check. Use [`get_monitor`](/reference/tools#get_monitor) to check for retries.
 </Accordion>
 
-## Enable decision monitors
+## Server setup
 
 Use Python 3.11 to 3.13 and set the API key of your model’s provider.
 
@@ -133,9 +133,9 @@ If the key is missing, [`get_monitor`](/reference/tools#get_monitor) names it in
 
 Two more settings go to Dagster AI’s `ai.decide`. Use `instructions` to explain what counts as a yes. Raise or lower `threshold`, from 0.5 to 1, to set how sure the model must be. The default is 0.9, and anything less is uncertain.
 
-To set a default model or limit the choice, pass a Dagster AI client to `croncierge.decision_monitors.decision_monitor_type` in a [monitor module](/monitors/custom#load-a-monitor-module), with `decision_model` and `allowed_models`.
+To set a default model or limit the choice, pass a Dagster AI client to `croncierge.decision_monitors.decision_monitor_type` in a [monitor module](/monitors/custom#monitor-modules), with `decision_model` and `allowed_models`.
 
-## Enable the prompt monitor in Python
+## Setup in Python
 
 Run this example from the root of a current [Croncierge checkout](https://github.com/jlowin/croncierge). The command uses [uv](https://docs.astral.sh/uv/getting-started/installation/) to load the local source with Python 3.12 and [Dagster AI 0.1.0](https://pypi.org/project/dagster-ai/0.1.0/). Croncierge `0.1.0a1` on PyPI uses an older prompt API and can’t run the multi-turn example with this version of Dagster AI.
 
@@ -169,9 +169,9 @@ External inference requires `allow_external=True` and can send the question and 
     --monitor-env OPENAI_API_KEY
   ```
 
-  Look for `create_prompt_monitor` and try the [provenance check](#ask-about-approved-pages). Each check calls `decision.prompt` with one read-only tool. It allows up to three model turns and two page reads. Set a timeout of at most 30 seconds per check and an output limit of at most 4,096 tokens per model request. Use provider spending controls to cap total costs.
+  Look for `create_prompt_monitor` and try the [provenance check](#approved-pages). Each check calls `decision.prompt` with one read-only tool. It allows up to three model turns and two page reads. Set a timeout of at most 30 seconds per check and an output limit of at most 4,096 tokens per model request. Use provider spending controls to cap total costs.
 </Accordion>
 
-## Choose the page
+## Page requirements
 
 The [web origin rules](/monitors/web#limit-the-sites) apply. Use an uncompressed HTTP 200 response with UTF-8 HTML or plain text, up to 256 KiB. Croncierge skips scripts and styles, collapses whitespace, and accepts 1–8,192 characters of extracted text. It runs no JavaScript. A missing, oversized, or unreadable page fails the check and leaves the last answer in place.

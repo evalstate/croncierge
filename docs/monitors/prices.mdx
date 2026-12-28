@@ -22,7 +22,7 @@ A price can change and return to its original value between checks. Croncierge c
 
   The [local test](#connect-a-price-source) below defines `item-1`. For a real alert, use the product ID from your catalog.
 
-  Use [`create_price_monitor`](/reference/tools#more-monitor-tools) with one of `below` or `above`, a positive amount, and a three-letter currency code. The default currency is USD.
+  Use [`create_price_monitor`](/reference/tools#other-monitor-tools) with one of `below` or `above`, a positive amount, and a three-letter currency code. The default currency is USD.
 
   ```json create_price_monitor
   {
@@ -76,6 +76,6 @@ uvx croncierge --db prices.db \
   --monitor-module ./price_server.py --monitor-env PRODUCT_PRICES
 ```
 
-Subscribe to `item-price`, then create the example monitor. The starting price of `50` produces no alert. After the [first successful check](/monitors/ready-made#check-a-monitor), change the file’s price to `49`. The next check sends `price.below`.
+Subscribe to `item-price`, then create the example monitor. The starting price of `50` produces no alert. After the [first successful check](/monitors/ready-made#status-of-a-monitor), change the file’s price to `49`. The next check sends `price.below`.
 
 A missing product or currency mismatch fails the check and preserves the previous price comparison. If you [run Dagster separately](/dagster#custom-monitors-and-credentials), give workers access to the file and set `PRODUCT_PRICES` there instead of using `--monitor-env`.

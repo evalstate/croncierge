@@ -22,7 +22,7 @@ A first response of 200 stays quiet. If the first response is 503, you’ll hear
   {"monitors": ["github-endpoint"]}
   ```
 
-  Once the subscription is active, call [`create_uptime_monitor`](/reference/tools#more-monitor-tools).
+  Once the subscription is active, call [`create_uptime_monitor`](/reference/tools#other-monitor-tools).
 
   ```json create_uptime_monitor
   {
@@ -53,7 +53,7 @@ GitHub uses `"none"` for normal service. If that’s the first reading, you’ll
   {"monitors": ["github-health"]}
   ```
 
-  Call [`create_json_monitor`](/reference/tools#more-monitor-tools) to compare the `indicator` field inside `status` to the string `"none"`.
+  Call [`create_json_monitor`](/reference/tools#other-monitor-tools) to compare the `indicator` field inside `status` to the string `"none"`.
 
   ```json create_json_monitor
   {
@@ -78,7 +78,7 @@ Use Croncierge’s Statuspage monitor to check `https://status.twilio.com` every
 Use this for a Statuspage site outside the [built-in list](/monitors/incidents#services). Croncierge skips existing updates on the first check. If Twilio is already investigating a problem, you can still hear when it’s resolved.
 
 <Accordion title="MCP request and subscription">
-  Pass the site address without a trailing slash to [`create_statuspage_monitor`](/reference/tools#more-monitor-tools). Croncierge reads `/api/v2/incidents.json`.
+  Pass the site address without a trailing slash to [`create_statuspage_monitor`](/reference/tools#other-monitor-tools). Croncierge reads `/api/v2/incidents.json`.
 
   ```json create_statuspage_monitor
   {
@@ -100,7 +100,7 @@ Use this for a Statuspage site outside the [built-in list](/monitors/incidents#s
 
 ## Troubleshoot a check
 
-Ask your agent [when Croncierge last checked the site successfully](/monitors/ready-made#check-a-monitor). A successful HTTP check means Croncierge finished testing the endpoint. The endpoint itself can still be down.
+Ask your agent [when Croncierge last checked the site successfully](/monitors/ready-made#status-of-a-monitor). A successful HTTP check means Croncierge finished testing the endpoint. The endpoint itself can still be down.
 
 JSON and Statuspage checks require an uncompressed HTTP 200 response. The limit is 256 KiB for JSON and 4 MiB for Statuspage. Failed reads retry without changing the last valid result.
 
@@ -118,7 +118,7 @@ Each flag allows clients to request checks on **any path** at that exact origin.
 
 The limit also covers [article monitors](/monitors/articles) and [decision monitors](/monitors/decision). In Python, use `WebMonitors(sites=[...])`.
 
-The client’s [MCP tool list](/reference/tools#more-monitor-tools) shows the checks available on this server. Checks default to every five minutes. Changing only [`every`](/monitors/ready-made#change-the-interval) preserves the previous result.
+The client’s [MCP tool list](/reference/tools#other-monitor-tools) shows the checks available on this server. Checks default to every five minutes. Changing only [`every`](/monitors/ready-made#intervals) preserves the previous result.
 
 ## Limit the sites with your own Dagster
 
@@ -130,4 +130,4 @@ If you [run Dagster separately](/dagster#your-own-dagster-deployment), also set 
 export CRONCIERGE_WEB_MONITORS='{"sites":["https://www.githubstatus.com","https://status.twilio.com"]}'
 ```
 
-To check the setup, create the [GitHub status monitor](#check-an-http-status) and look for a successful [first check](/monitors/ready-made#check-a-monitor).
+To check the setup, create the [GitHub status monitor](#check-an-http-status) and look for a successful [first check](/monitors/ready-made#status-of-a-monitor).

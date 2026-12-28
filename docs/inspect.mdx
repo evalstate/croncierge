@@ -78,7 +78,7 @@ Choose **Add monitor** to follow [FastMCP on PyPI](/monitors/pypi) in your brows
 
 The first successful check records existing versions silently. In **Activity**, expand **fastmcp-releases created** to inspect the request and receipt. When FastMCP publishes a new stable version on PyPI, expand its entry in **Activity** to see `event.data.payload.version` and the PyPI link in `event.data.payload.url`. The viewer shows these events directly. Only the demo clocks send receipts to the separate review inbox.
 
-To follow FastMCP’s release notes too, add a **GitHub releases** monitor named `fastmcp-github`. Enter `PrefectHQ/fastmcp` for **Repository** and `30m` for **Check every**. GitHub releases and PyPI uploads produce [separate callbacks](/monitors/ready-made#configure-a-monitor), even for the same version.
+To follow FastMCP’s release notes too, add a **GitHub releases** monitor named `fastmcp-github`. Enter `PrefectHQ/fastmcp` for **Repository** and `30m` for **Check every**. GitHub releases and PyPI uploads produce [separate callbacks](/monitors/ready-made#settings), even for the same version.
 
 You can also follow an npm package, choose a service for [incident updates](/monitors/incidents), set a minimum magnitude for [earthquakes](/monitors/earthquakes), or use [Weather](/monitors/rain) to follow US rain forecasts. If the forecast already meets your threshold, the alert can appear in **Activity** on the first check.
 
