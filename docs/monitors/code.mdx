@@ -156,12 +156,12 @@ This creates a monitor named `builds` that checks every 30 seconds, and agents s
 
 `cadence_field` names the setting that holds the interval. When an agent changes only that setting with [`update_monitor`](/reference/tools#update_monitor), the monitor keeps its cursor. Croncierge calls the function that builds the monitor whenever it needs the event descriptions, so that function should be quick, and network requests belong in `poll`.
 
-If a new version of the code doesn’t accept a monitor’s saved settings, the monitor becomes `unavailable`. Its cursor is kept, and `update_monitor` can correct the settings.
+A monitor becomes `unavailable` if a new version of the code doesn’t accept its saved settings. Its cursor is kept, and `update_monitor` can correct the settings.
 
 <Accordion title="Tool names">
   The type name should be short and unique, such as `wheels`. Croncierge rejects duplicates and the names of its own types. If the name is long, has punctuation, or clashes with another tool, the tool’s name gets a suffix, and `tools/list` shows the exact one.
 
-  Every tool also takes `name` and `preview`. If the settings have a field with one of those names, they’re grouped under `config`.
+  Every tool also takes `name` and `preview`. The settings are grouped under `config` if they have a field with one of those names.
 </Accordion>
 
 ## Monitor modules

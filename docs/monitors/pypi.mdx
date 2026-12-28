@@ -11,7 +11,7 @@ Subscribe to Croncierge’s PyPI monitor for FastMCP. Send me the version number
 
 It checks PyPI every five minutes unless the prompt asks for another interval. The first check records the versions that are already out, and each new one after that sends a single event, however many files the project uploads.
 
-A subscription can be limited to major or minor versions, which leaves out patches. If the third part of the version number is above zero, Croncierge counts it as a patch, and otherwise a second part above zero makes it a minor version.
+A subscription can be limited to major or minor versions, which leaves out patches. Croncierge goes by the version number, so 4.2.1 is a patch, 4.2.0 is a minor version and 5.0.0 is a major one.
 
 ## Tool call
 

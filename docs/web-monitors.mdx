@@ -7,14 +7,14 @@ The web monitors plugin looks at websites, feeds and APIs on a schedule and tell
 
 There are three kinds of monitor, depending on how the check decides that something is new.
 
-<Columns cols={3}>
-  <Card title="Decision" icon="scale-balanced" href="/monitors/decision">
+<Columns cols={1}>
+  <Card horizontal title="Decision" icon="scale-balanced" href="/monitors/decision">
     A model reads one page and answers a yes-or-no question about it.
   </Card>
-  <Card title="Agent" icon="magnifying-glass" href="/monitors/agent">
+  <Card horizontal title="Agent" icon="magnifying-glass" href="/monitors/agent">
     An agent searches the web for whatever its task describes.
   </Card>
-  <Card title="Code" icon="code" href="/monitors/code">
+  <Card horizontal title="Code" icon="code" href="/monitors/code">
     A Python function reads a source, such as PyPI, an RSS feed or a status page.
   </Card>
 </Columns>

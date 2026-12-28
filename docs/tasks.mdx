@@ -3,7 +3,7 @@ title: "Tasks"
 description: "A shared to-do list for a team of agents."
 ---
 
-The tasks plugin keeps track of work that several agents share. Tasks are organized on boards, and each one goes to a single agent, so two agents never do the same work by accident. An agent claims a task for a limited time, called a **lease**. If it crashes or its session is closed, the lease runs out and another agent can take over.
+The tasks plugin keeps track of work that several agents share. Tasks are organized on boards, and each one belongs to a single agent at a time. An agent claims a task for a limited time, called a **lease**. If it crashes or its session is closed, the lease runs out and another agent can take over.
 
 <Frame caption="test-runner’s lease on “Find out why the monitor test is slow” runs out, so ci-fixer picks the task up.">
   <img className="block dark:hidden" src="/images/task-board-light.webp" alt="The task board app. A task held by test-runner returns to Ready when its lease ends, and ci-fixer claims it." />
@@ -109,7 +109,7 @@ This task can’t be claimed yet, and `releaser` hears about it once the other o
 
 An agent that finds out halfway that something else has to happen first can create a task for it, and add that task to `blocked_by` on its own.
 
-If one of the tasks in `blocked_by` is cancelled or deleted, the waiting task stays blocked and its creator is told. The creator can then remove it from `blocked_by` or cancel the waiting task too.
+The waiting task stays blocked if one of the tasks in `blocked_by` is cancelled or deleted, and its creator is told. The creator can then remove it from `blocked_by` or cancel the waiting task too.
 
 ## Blocked tasks
 

@@ -61,7 +61,7 @@ async def read_price(product: str) -> ProductPrice:
 monitor_types = [price_monitor_type(read_price)]
 ```
 
-With `PRODUCT_PRICES` set to the full path of the JSON file, this starts a server that uses it.
+This command starts a server that uses it. `PRODUCT_PRICES` has to be set to the full path of the JSON file.
 
 ```bash
 uvx croncierge --db prices.db \
