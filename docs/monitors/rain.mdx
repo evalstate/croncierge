@@ -1,49 +1,37 @@
 ---
 title: "Weather"
-description: "Follow US forecasts for rain or drizzle today or tomorrow."
+description: "Rain forecasts for places in the US."
 ---
 
+The weather monitor reports when rain is likely today or tomorrow, using forecasts from the National Weather Service. An agent can set it up from a prompt like this one.
+
 <Prompt description="Rain in Seattle">
-Use Croncierge’s weather monitor to check tomorrow’s forecast for downtown Seattle every hour. If there’s at least a 50% chance of rain, alert me at most once a day. Include the most likely hour.
+Use Croncierge’s weather monitor to check tomorrow’s forecast for downtown Seattle every hour. If there’s at least a 50% chance of rain, tell me the most likely hour.
 </Prompt>
 
-Send this to an agent [connected to Croncierge](/quickstart). Choose a US location covered by the National Weather Service (NWS). Use a public place such as a city center. Croncierge saves the coordinates in the monitor settings, where other clients of the same server can see them, and sends them to the NWS.
+It sends an event when the forecast mentions rain or drizzle and the chance is at or above the threshold. That can happen on the first check. There’s at most one event for each day, even if the forecast changes again.
 
-## When you’ll hear from Croncierge
+## Tool call
 
-By default, Croncierge checks every hour and looks at tomorrow’s forecast in the location’s time zone. An hour qualifies if the forecast mentions rain or drizzle and the chance of precipitation is at least 50%.
+An agent should [subscribe](/subscriptions#subscribing-before-something-exists) before it creates the monitor, because the forecast may already qualify.
 
-If the first forecast gives a 60% chance of rain tomorrow, you’ll get an alert on that check. If it starts at 40%, Croncierge waits until the forecast reaches 50%.
+```json web-monitors
+{"monitors": ["seattle-rain"]}
+```
 
-The alert includes the local hour when rain is most likely, the percentage, and a short forecast. You get at most one alert per forecast date, even if several hours qualify or the forecast changes again.
+[`create_weather_monitor`](/reference/tools#create_weather_monitor) takes the coordinates of a place in the US. `day` is `today` or `tomorrow`, and `threshold` is a percentage. By default, the monitor checks tomorrow’s forecast every hour for a chance of at least 50%.
 
-## Try it in the viewer
+```json create_weather_monitor
+{
+  "name": "seattle-rain",
+  "latitude": 47.61,
+  "longitude": -122.33,
+  "day": "tomorrow",
+  "threshold": 50,
+  "every": "1h"
+}
+```
 
-In the [event viewer](/inspect#add-a-monitor), choose **Add monitor** and **Weather (US)**. Name the monitor `seattle-rain`. Enter `47.61` for **Latitude** and `-122.33` for **Longitude** to use central Seattle. Leave the defaults and choose **Create monitor**.
+The `rain.forecast` event has the `date`, the `timezone`, the `hour` when rain is most likely, its `probability` and a short `summary`.
 
-Look for **Listening** and a **Checked** time. Together they tell you the viewer is subscribed and Croncierge has read the forecast. Select the time to [refresh the status](/inspect#check-a-monitor). An incomplete forecast or a location outside NWS coverage can cause **Retrying**.
-
-You can also choose **today** to check from the current hour through the end of the local day. **Rain chance (%)** accepts a whole number from 1 to 100.
-
-<Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before creating the monitor so you can receive a forecast that already qualifies.
-
-  ```json web-monitors
-  {"monitors": ["seattle-rain"]}
-  ```
-
-  Once the subscription is active, call [`create_weather_monitor`](/reference/tools#create_weather_monitor) with numeric coordinates. The monitor accepts `today` or `tomorrow` for `day`.
-
-  ```json create_weather_monitor
-  {
-    "name": "seattle-rain",
-    "latitude": 47.61,
-    "longitude": -122.33,
-    "day": "tomorrow",
-    "threshold": 50,
-    "every": "1h"
-  }
-  ```
-
-  The event type is `rain.forecast`. Its payload contains `date`, `timezone`, `hour`, `probability`, and `summary`. Changing only `every` preserves the last date handled.
-</Accordion>
+Everyone on the server can see the coordinates, and they’re sent to the National Weather Service. A city center is precise enough for a forecast and safer to share than a home address.

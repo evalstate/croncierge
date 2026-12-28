@@ -1,53 +1,45 @@
 ---
 title: "Product prices"
-description: "Get an alert when a product in your operator’s catalog is above or below your target price."
+description: "Price alerts for products in a catalog."
 ---
 
-Once your operator has [connected a price source](#connect-a-price-source), replace `YOUR-PRODUCT-ID` with the ID from that catalog.
+The price monitor reports when a product goes above or below a price. The prices come from a [source that’s connected to the server](#connect-a-price-source), such as a shop’s own catalog. With one in place, an agent can set up an alert from a prompt like this one, with an ID from that catalog.
 
-<Prompt description="Price drop">
-Use Croncierge’s price monitor to alert me if YOUR-PRODUCT-ID costs less than 50 USD. Include the current price.
+<Prompt description="Wait for a lower price">
+Use Croncierge’s price monitor to tell me when YOUR-PRODUCT-ID costs less than 50 USD. Include the current price.
 </Prompt>
 
-Croncierge checks every five minutes by default. If the first price is 49 USD, you’ll get an alert right away. At exactly 50 USD, the monitor stays quiet. To get another alert, the price must return to 50 USD or more on one check and fall below 50 USD on a later check.
+It checks every five minutes by default. If the price is already below 50 USD, the first check sends an event. The next one is sent after the price has gone back to 50 USD or more and dropped again.
 
-A price can change and return to its original value between checks. Croncierge can only report prices the source supplies in the requested currency.
+## Tool call
 
-<Accordion title="MCP request and subscription for the local test">
-  [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before creating the price alert.
+An agent should [subscribe](/subscriptions#subscribing-before-something-exists) before it creates the monitor, because the price may already qualify.
 
-  ```json web-monitors
-  {"monitors": ["item-price"]}
-  ```
+```json web-monitors
+{"monitors": ["item-price"]}
+```
 
-  The [local test](#connect-a-price-source) below defines `item-1`. For a real alert, use the product ID from your catalog.
+[`create_price_monitor`](/reference/tools#other-monitor-tools) takes the product, either `below` or `above`, and a currency code. The default currency is USD.
 
-  Use [`create_price_monitor`](/reference/tools#other-monitor-tools) with one of `below` or `above`, a positive amount, and a three-letter currency code. The default currency is USD.
+```json create_price_monitor
+{
+  "name": "item-price",
+  "product": "item-1",
+  "currency": "USD",
+  "below": 50,
+  "every": "5m"
+}
+```
 
-  ```json create_price_monitor
-  {
-    "name": "item-price",
-    "product": "item-1",
-    "currency": "USD",
-    "below": 50,
-    "every": "5m"
-  }
-  ```
-
-  A `price.below` or `price.above` event includes the product ID, price, currency, and threshold.
-</Accordion>
+The event is `price.below` or `price.above`, with the product, price, currency and threshold.
 
 ## Connect a price source
 
-The operator supplies a reader that authorizes each product ID and returns its current price. This example reads a local JSON file maintained by the operator. Include only products every client of this server may follow.
-
-Set `PRODUCT_PRICES` to the absolute path of the file. For a local test, save this starting price in the file.
+A price source is a function that takes a product ID and returns its current price. This one reads a JSON file, which is enough to try the monitor on one machine.
 
 ```json
 {"item-1": {"price": 50, "currency": "USD"}}
 ```
-
-Save this as `price_server.py` in the directory where you [start the server](/hosting#start).
 
 ```python price_server.py
 import asyncio
@@ -69,13 +61,13 @@ async def read_price(product: str) -> ProductPrice:
 monitor_types = [price_monitor_type(read_price)]
 ```
 
-Start Croncierge and pass the file path to the embedded Dagster workers.
+With `PRODUCT_PRICES` set to the full path of the JSON file, this starts a server that uses it.
 
 ```bash
 uvx croncierge --db prices.db \
   --monitor-module ./price_server.py --monitor-env PRODUCT_PRICES
 ```
 
-Subscribe to `item-price`, then create the example monitor. The starting price of `50` produces no alert. After the [first successful check](/monitors/ready-made#status-of-a-monitor), change the file’s price to `49`. The next check sends `price.below`.
+The monitor above stays silent at a price of 50. Changing the price in the file to 49 after the [first check](/web-monitors#status) makes the next one send `price.below`.
 
-A missing product or currency mismatch fails the check and preserves the previous price comparison. If you [run Dagster separately](/dagster-deployment#custom-monitors-and-credentials), give workers access to the file and set `PRODUCT_PRICES` there instead of using `--monitor-env`.
+If a product is missing or has a different currency, the check fails and the last price is kept for comparison. Everyone who can use the server can follow any product that the function returns. With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), its workers need the file and `PRODUCT_PRICES`.

@@ -1,6 +1,6 @@
 ---
 title: "Examples"
-description: "Complete runs with clocks, messages, tasks, web monitors, and pings: what to open, what to paste, and what happens."
+description: "One complete run for each of the built-in plugins."
 ---
 
 Each example needs a running server and one or more **agent sessions** connected to it, as set up in the [quickstart](/quickstart). A session is one terminal running Claude Code, fast-agent, or another host with MCP Events. An example with two agents needs two terminals.
@@ -98,7 +98,7 @@ Use Croncierge to tell me when the next version of FastMCP is on PyPI. Read the 
 
 The agent creates a PyPI monitor, subscribes to it, and stops. Nothing happens until a release. When one arrives, the session starts a new turn with the version number and a link.
 
-PyPI is one of the [ready-made monitors](/monitors/ready-made), which read a known source with plain code. For a page that takes judgment to read, a [decision monitor](/monitors/decision) asks a model a yes-or-no question about it. When there is no page to watch, an [agent monitor](/monitors/agent) searches the web. Those two need a model provider’s API key on the server.
+PyPI is one of the [ready-made monitors](/monitors/code#included-monitors), which read a known source with plain code. For a page that takes judgment to read, a [decision monitor](/monitors/decision) asks a model a yes-or-no question about it. When there is no page to watch, an [agent monitor](/monitors/agent) searches the web. Those two need a model provider’s API key on the server.
 
 <Prompt description="An agent monitor that reports once">
 Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.

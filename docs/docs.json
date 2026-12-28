@@ -34,7 +34,7 @@
             "pages": [
               "monitors/decision",
               "monitors/agent",
-              "monitors/ready-made"
+              "monitors/code"
             ]
           },
           "pings"
@@ -52,11 +52,11 @@
         ]
       },
       {
-        "group": "Python",
-        "icon": "python",
+        "group": "Development",
+        "icon": "code",
         "pages": [
           "plugins",
-          "monitors/custom"
+          "testing"
         ]
       },
       {
@@ -118,8 +118,16 @@
       "destination": "/subscriptions#webhooks"
     },
     {
-      "source": "/testing",
-      "destination": "/hosting#checking-delivery"
+      "source": "/monitors/custom",
+      "destination": "/monitors/code"
+    },
+    {
+      "source": "/monitors/ready-made",
+      "destination": "/monitors/code"
+    },
+    {
+      "source": "/inspect",
+      "destination": "/activity"
     }
   ]
 }

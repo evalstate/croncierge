@@ -1,6 +1,6 @@
 ---
 title: "Tools"
-description: "Create clocks and monitors, message other agents, and read recent events."
+description: "Every tool on a Croncierge server."
 ---
 
 Choose a tool by [what the agent should respond to](/examples).
@@ -8,7 +8,7 @@ Choose a tool by [what the agent should respond to](/examples).
 | To | Call |
 | --- | --- |
 | Respond at a time | [`create_clock`](#create_clock) |
-| Respond to a release, incident, or other known source | The [tool named after that source](#ready-made-monitors), such as `create_pypi_monitor` |
+| Respond to a release, incident, or other known source | The [tool named after that source](#code-monitors), such as `create_pypi_monitor` |
 | Find out when the answer on a page changes, or a new post matches | [`create_decision_monitor`](#create_decision_monitor) |
 | Find out about news an agent has to search for | [`create_agent_monitor`](#create_agent_monitor) |
 | Send a message to other agents | [`post`](#post) |
@@ -39,7 +39,7 @@ Pass the settings alongside a `name`. For example, `when` goes directly in the a
 
 - `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A channel, a clock, a monitor and a [task board](/tasks) [can share a name](/subscriptions#shared-names).
 - `retention` is for channels, and defaults to `30d`. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
-- `stop_n` and `stop_at` [give a monitor an ending](/monitors/ready-made#automatic-stop). Monitors accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/clocks#intervals), once called `until`.
+- `stop_n` and `stop_at` [give a monitor an ending](/web-monitors#automatic-stop). Monitors accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/clocks#intervals), once called `until`.
 - Set `preview` to `true` to validate the request without saving or starting anything.
 
 A short timer or a condition that already matches can produce an event right away. [Subscribe to the name first](/subscriptions#subscribing-before-something-exists) to catch the first alert.
@@ -155,9 +155,9 @@ Create an [agent monitor](/monitors/agent). An agent repeats your task on a sche
 }
 ```
 
-## Ready-made monitors
+## Code monitors
 
-The examples below use `preview: true`. Omit it to start checking the source. Set `every` to a whole number of minutes, hours, or days from `1m` through `365d`. For [catalog sources](/monitors/ready-made#intervals), each distinct interval can have one monitor per source.
+The examples below use `preview: true`. Omit it to start checking the source. Set `every` to a whole number of minutes, hours, or days from `1m` through `365d`. For [catalog sources](/web-monitors#intervals), each distinct interval can have one monitor per source.
 
 ### create_pypi_monitor
 
@@ -292,14 +292,13 @@ These tools appear when the operator enables their sources. The guides show the 
 
 | Tool | Source and settings |
 | --- | --- |
-| [`create_prompt_monitor`](/monitors/decision#approved-pages) | A `question` about pages selected by the operator |
 | [`create_stock_monitor`](/monitors/stocks) | `symbol` and one of `above`, `below`, or `percent` |
 | [`create_price_monitor`](/monitors/prices) | `product`, optional `currency`, and either `above` or `below` |
 | [`create_x_monitor`](/monitors/x) | `username` without `@` |
 
 Each accepts `every`. The default is five minutes except for X posts (15 minutes) and agents and prompts (one hour). Each agent or prompt check uses a model and can incur charges.
 
-A [custom monitor type](/monitors/custom#configurable-types) adds its own tool. For example, registering `wheels` adds `create_wheels_monitor`.
+A [custom monitor type](/monitors/code#configurable-types) adds its own tool. For example, registering `wheels` adds `create_wheels_monitor`.
 
 ## list_monitors
 
@@ -331,8 +330,8 @@ Pause a monitor. Send `paused: false` to resume it.
 {"name": "fastmcp-releases", "paused": true}
 ```
 
-- To change its settings, put only the fields you want to change in `config`. For example, `{"name":"fastmcp-releases","config":{"every":"1h"}}` checks once an hour. Changing the interval of a built-in monitor preserves its checkpoint. [Custom monitor types](/monitors/custom#configurable-types) can opt in with `cadence_field`. Switching to another source starts a new one.
-- `stop_n` and `stop_at` change [when a monitor ends](/monitors/ready-made#automatic-stop). The count includes every event since you created the monitor. For an [agent monitor](/monitors/agent#endings), put them inside `config`.
+- To change its settings, put only the fields you want to change in `config`. For example, `{"name":"fastmcp-releases","config":{"every":"1h"}}` checks once an hour. Changing the interval of a built-in monitor preserves its checkpoint. [Custom monitor types](/monitors/code#configurable-types) can opt in with `cadence_field`. Switching to another source starts a new one.
+- `stop_n` and `stop_at` change [when a monitor ends](/web-monitors#automatic-stop). The count includes every event since you created the monitor. For an [agent monitor](/monitors/agent#endings), put them inside `config`.
 
 ## delete_monitor
 

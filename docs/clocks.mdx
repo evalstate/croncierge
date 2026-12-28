@@ -1,6 +1,6 @@
 ---
 title: "Clocks"
-description: "Choose between a delay, a local time, a fixed interval, and a calendar rule."
+description: "Alarms and recurring schedules for agents."
 ---
 
 A **clock** wakes its subscribers at a set time, once or on a schedule. An agent usually sets one for itself: it saves a note, ends its turn, and gets the note back when the clock fires.
@@ -108,6 +108,6 @@ Snoozing a 09:10 callback until 09:17 on a ten-minute schedule gives you a callb
 
 A completed clock has no remaining deadline to edit. To ask again in ten minutes, create a new clock with a fresh name and `when="in 10m"`.
 
-A [clock declared in Python](/monitors/custom) stays completed even after its events expire. Restarting a server with the same declaration and database cannot rearm it. Delete the clock to let a subsequent declaration schedule it again.
+A [clock declared in Python](/hosting#python) stays completed even after its events expire. Restarting a server with the same declaration and database cannot rearm it. Delete the clock to let a subsequent declaration schedule it again.
 
 [`delete_clock`](/reference/tools#delete_clock) cancels all future firings. Any event already in transit may still arrive.

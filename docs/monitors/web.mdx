@@ -1,112 +1,98 @@
 ---
 title: "Web checks"
-description: "Find out when an endpoint goes down, a service reports trouble, or an incident gets resolved."
+description: "Alerts from HTTP statuses, JSON fields and status pages."
 ---
 
-A status page can stay online throughout an outage. To check the page itself, watch its HTTP response. To follow the service it describes, watch a [status field](#compare-a-json-field) or [individual incidents](#add-a-statuspage-site).
-
-Use these requests with an agent [connected to Croncierge](/quickstart).
+There are three monitors for sites and APIs that don’t have one of their own. They can check whether an address responds, watch one field in a JSON response, or follow a status page.
 
 ## Check an HTTP status
 
-<Prompt description="GitHub’s status endpoint">
-Use Croncierge’s uptime monitor to check `https://www.githubstatus.com/api/v2/status.json` every two minutes. Alert me if it fails to return HTTP 200 and when it recovers. Include the status code if available.
+The uptime monitor reports when an address stops returning the expected status and when it recovers.
+
+<Prompt description="Watch an address">
+Use Croncierge’s uptime monitor to check `https://www.githubstatus.com/api/v2/status.json` every two minutes. Tell me if it stops returning HTTP 200 and when it recovers.
 </Prompt>
 
-A first response of 200 stays quiet. If the first response is 503, you’ll hear about the failure right away. Further failures stay quiet until the endpoint returns 200 and you get a recovery alert.
+If the first response is already wrong, there’s an event straight away, so an agent should [subscribe](/subscriptions#subscribing-before-something-exists) before it creates the monitor.
 
-<Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before starting the check.
+```json web-monitors
+{"monitors": ["github-endpoint"]}
+```
 
-  ```json web-monitors
-  {"monitors": ["github-endpoint"]}
-  ```
+```json create_uptime_monitor
+{
+  "name": "github-endpoint",
+  "url": "https://www.githubstatus.com/api/v2/status.json",
+  "expect": 200,
+  "every": "2m"
+}
+```
 
-  Once the subscription is active, call [`create_uptime_monitor`](/reference/tools#other-monitor-tools).
-
-  ```json create_uptime_monitor
-  {
-    "name": "github-endpoint",
-    "url": "https://www.githubstatus.com/api/v2/status.json",
-    "expect": 200,
-    "every": "2m"
-  }
-  ```
-
-  `uptime.down` and `uptime.up` include the URL and `payload.status_code`. A connection failure or timeout counts as down with a null status code.
-
-  `expect` accepts an exact HTTP status from 200 through 599 and defaults to 200. With `"not 404"`, a first 404 counts as down. A subsequent 500 counts as recovery because it satisfies the condition.
-</Accordion>
+`uptime.down` and `uptime.up` have the address and the `status_code`, which is empty if the connection failed. `expect` is a status from 200 to 599. It can also be a status to avoid, such as `"not 404"`.
 
 ## Compare a JSON field
 
-<Prompt description="GitHub service health">
-Use Croncierge’s JSON monitor to check `https://www.githubstatus.com/api/v2/status.json`. Let me know when the status indicator is “none”, even on the first check, and when that changes.
+The JSON monitor reports when a field in a response becomes equal to a value, and when it stops being equal.
+
+<Prompt description="Watch a JSON field">
+Use Croncierge’s JSON monitor to check `https://www.githubstatus.com/api/v2/status.json`. Tell me when the status indicator is “none”, including on the first check, and when that changes.
 </Prompt>
 
-GitHub uses `"none"` for normal service. If that’s the first reading, you’ll get a confirmation right away. If the monitor starts at `"minor"`, it waits for `"none"`. Once service is normal, you’ll hear when GitHub reports an impact and again when service recovers.
+GitHub uses `"none"` when everything is working. The subscription comes first here too, because the field may already have that value.
 
-<Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before creating the monitor to catch an immediate match.
+```json web-monitors
+{"monitors": ["github-health"]}
+```
 
-  ```json web-monitors
-  {"monitors": ["github-health"]}
-  ```
+```json create_json_monitor
+{
+  "name": "github-health",
+  "url": "https://www.githubstatus.com/api/v2/status.json",
+  "path": "/status/indicator",
+  "equals": "none"
+}
+```
 
-  Call [`create_json_monitor`](/reference/tools#other-monitor-tools) to compare the `indicator` field inside `status` to the string `"none"`.
+`path` leads to the field through the keys of nested objects, with slashes between them. Arrays aren’t supported. `equals` can be a string, a number or a boolean, and the type has to match.
 
-  ```json create_json_monitor
-  {
-    "name": "github-health",
-    "url": "https://www.githubstatus.com/api/v2/status.json",
-    "path": "/status/indicator",
-    "equals": "none"
-  }
-  ```
-
-  The first match sends `json.matched` with `payload.matched` set to `true`. A change from `"none"` to `"minor"` sends `json.cleared` with `false`. A further change to `"major"` stays quiet. Returning to `"none"` sends `json.matched` again. Both events include the URL.
-
-  Use slash-separated object keys in `path`. Arrays are unsupported. Match a string, boolean, integer, or decimal of the same type. A missing field or a type change fails the check and preserves the previous result.
-</Accordion>
+A match sends `json.matched`, and a change to any other value sends `json.cleared`. If the field is missing or its type changes, the check fails and the last result stays as it was.
 
 ## Add a Statuspage site
 
-<Prompt description="Twilio incidents">
+The Statuspage monitor works like the [incident monitor](/monitors/incidents), for services that it doesn’t cover.
+
+<Prompt description="Follow Twilio incidents">
 Use Croncierge’s Statuspage monitor to check `https://status.twilio.com` every ten minutes. Send me a link when Twilio starts investigating an incident and when it marks one resolved.
 </Prompt>
 
-Use this for a Statuspage site outside the [built-in list](/monitors/incidents#services). Croncierge skips existing updates on the first check. If Twilio is already investigating a problem, you can still hear when it’s resolved.
+```json create_statuspage_monitor
+{
+  "name": "twilio-incidents",
+  "url": "https://status.twilio.com",
+  "every": "10m"
+}
+```
 
-<Accordion title="MCP request and subscription">
-  Pass the site address without a trailing slash to [`create_statuspage_monitor`](/reference/tools#other-monitor-tools). Croncierge reads `/api/v2/incidents.json`.
+This subscription only receives the start and the end of each incident. Without `kinds`, it receives [every update](/monitors/incidents#incident-details).
 
-  ```json create_statuspage_monitor
-  {
-    "name": "twilio-incidents",
-    "url": "https://status.twilio.com",
-    "every": "10m"
-  }
-  ```
+```json web-monitors
+{
+  "monitors": ["twilio-incidents"],
+  "kinds": ["investigating", "resolved"]
+}
+```
 
-  ```json web-monitors
-  {
-    "monitors": ["twilio-incidents"],
-    "kinds": ["investigating", "resolved"]
-  }
-  ```
+The address is the front of the site, without a slash at the end. Croncierge adds `/api/v2/incidents.json`.
 
-  This subscription receives `status.incident` for investigations and resolutions. It leaves out intermediate updates such as `monitoring`. Use `payload.title` and `payload.url` to open the report. Omit `kinds` for [all updates](/monitors/incidents#incident-details).
-</Accordion>
+## Limits
 
-## Troubleshoot a check
+All three check every five minutes by default. JSON and Statuspage checks need an uncompressed response with status 200, up to 256 KiB for JSON and 4 MiB for Statuspage. If a check fails, the monitor keeps its last result and tries again at the next interval.
 
-Ask your agent [when Croncierge last checked the site successfully](/monitors/ready-made#status-of-a-monitor). A successful HTTP check means Croncierge finished testing the endpoint. The endpoint itself can still be down.
-
-JSON and Statuspage checks require an uncompressed HTTP 200 response. The limit is 256 KiB for JSON and 4 MiB for Statuspage. Failed reads retry without changing the last valid result.
+Croncierge doesn’t send credentials or follow redirects. It only connects to public addresses, and the URL can’t have a port, a query string or a fragment.
 
 ## Limit the sites
 
-By default, agents can check any public HTTPS site. To allow only some, start Croncierge with one `--site` flag per origin.
+By default, agents can check any public HTTPS site. `--site` limits them to the ones that are listed.
 
 ```bash
 uvx croncierge \
@@ -114,20 +100,12 @@ uvx croncierge \
   --site https://status.twilio.com
 ```
 
-Each flag allows clients to request checks on **any path** at that exact origin. Omit the trailing slash. Subdomains need a flag of their own. Croncierge sends a GET without credentials, checks that the destination is public on every request, and never follows redirects. URLs cannot contain an IP address, explicit port, credentials, query string, or fragment.
-
-The limit also covers [article monitors](/monitors/articles) and [decision monitors](/monitors/decision). In Python, use `WebMonitors(sites=[...])`.
-
-The client’s [MCP tool list](/reference/tools#other-monitor-tools) shows the checks available on this server. Checks default to every five minutes. Changing only [`every`](/monitors/ready-made#intervals) preserves the previous result.
+Each site covers all of its paths, and a subdomain counts as a site of its own. The limit also applies to [article monitors](/monitors/articles) and [decision monitors](/monitors/decision). In Python, it’s `WebMonitors(sites=[...])`.
 
 ## Limit the sites with your own Dagster
 
-With the default [embedded Dagster](/dagster) setup, the flags above are all you need.
-
-If you [run Dagster separately](/dagster-deployment), also set `CRONCIERGE_WEB_MONITORS` in the worker environment, with the same sites.
+When checks run in [another Dagster deployment](/dagster-deployment), its workers need the same list in `CRONCIERGE_WEB_MONITORS`.
 
 ```bash
 export CRONCIERGE_WEB_MONITORS='{"sites":["https://www.githubstatus.com","https://status.twilio.com"]}'
 ```
-
-To check the setup, create the [GitHub status monitor](#check-an-http-status) and look for a successful [first check](/monitors/ready-made#status-of-a-monitor).

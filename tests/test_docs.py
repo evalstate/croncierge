@@ -5,6 +5,7 @@ import json
 import re
 import runpy
 import shlex
+import subprocess
 import sys
 from collections import Counter
 from contextlib import AsyncExitStack, aclosing, suppress
@@ -220,7 +221,7 @@ def test_docs_list_the_fixed_incident_services():
     expected = {info.id for info in public_sources() if info.id.startswith("status/")}
     assert Counter(documented) == Counter(expected)
     assert Counter(github_inventory) == Counter(expected)
-    assert snippet in (DOCS / "monitors/ready-made.mdx").read_text()
+    assert snippet in (DOCS / "monitors/code.mdx").read_text()
     assert snippet in (DOCS / "monitors/incidents.mdx").read_text()
 
 
@@ -642,7 +643,7 @@ async def test_wheels_guide_emits_a_new_build_after_its_baseline(tmp_path, monke
     dist = tmp_path / "dist"
     dist.mkdir()
     (dist / "existing-1.0-py3-none-any.whl").write_bytes(b"existing")
-    [feed] = example(tmp_path, "monitors/custom.mdx", "wheels.py")["monitors"]
+    [feed] = example(tmp_path, "monitors/code.mdx", "wheels.py")["monitors"]
     server = build_server(
         tmp_path / "wheels.db", items=[replace(feed, every=0.05)], scheduler="local"
     )
@@ -683,7 +684,7 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
     monkeypatch.chdir(tmp_path)
     command = next(
         body
-        for _, body in blocks(DOCS / "monitors/custom.mdx", "bash")
+        for _, body in blocks(DOCS / "monitors/code.mdx", "bash")
         if "--input-json" in body
     )
     args = shlex.split(command)
@@ -694,7 +695,7 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
         url = f"{base}/mcp"
         relay = example(
             tmp_path,
-            "monitors/custom.mdx",
+            "monitors/code.mdx",
             "reviews.py",
             **{"http://127.0.0.1:8765/mcp": url},
         )["server"]
@@ -738,10 +739,10 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
 
 async def test_configurable_wheels_type_from_guide(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    scope = example(tmp_path, "monitors/custom.mdx", "wheels.py")
+    scope = example(tmp_path, "monitors/code.mdx", "wheels.py")
     [source] = [
         body
-        for _, body in blocks(DOCS / "monitors/custom.mdx", "python")
+        for _, body in blocks(DOCS / "monitors/code.mdx", "python")
         if 'MonitorType("wheels"' in body
     ]
     script = tmp_path / "configurable_wheels.py"
@@ -754,7 +755,7 @@ async def test_configurable_wheels_type_from_guide(tmp_path, monkeypatch):
         tools = {t.name: t for t in await client.list_tools()}
         schema = tools["create_wheels_monitor"].input_schema
         assert "seconds" in schema["properties"]
-        request = dict(arguments("monitors/custom.mdx"))["create_wheels_monitor"]
+        request = dict(arguments("monitors/code.mdx"))["create_wheels_monitor"]
         result = await client.call_tool("create_wheels_monitor", request)
         details = result.structured_content
         assert details["config"] == {"seconds": 30}
@@ -798,15 +799,9 @@ async def test_plugins_guide_announces_a_free_place(tmp_path, monkeypatch):
 
 
 async def test_welcome_plugin_wakes_agents_when_a_passing_branch_breaks(tmp_path):
-    namespace = example(
-        tmp_path,
-        "welcome.mdx",
-        "builds.py",
-        **{'"builds.db"': repr(str(tmp_path / "builds.db"))},
-    )
-    async with Client(
-        namespace["server"], extensions=[EventsClientExtension()]
-    ) as client:
+    server = create_server(tmp_path / "builds.db")
+    server.add_plugin(example(tmp_path, "welcome.mdx", "builds.py")["builds"])
+    async with Client(server, extensions=[EventsClientExtension()]) as client:
         filters = {"branches": ["main"]}
         cursor = (await poll_events_mcp(client, "builds", filters)).cursor
         for passed in (False, True, False, False):
@@ -831,3 +826,21 @@ async def test_task_reference_examples_work_through_mcp(tmp_path):
         assert result.structured_content["status"] == "done"
         listing = await client.call_tool("list_tasks", tools["list_tasks"])
         assert listing.structured_content["result"] == []
+
+
+@pytest.mark.parametrize(
+    ("page", "source", "test"),
+    [
+        ("welcome.mdx", "builds.py", "test_builds.py"),
+        ("monitors/code.mdx", "wheels.py", "test_wheels.py"),
+    ],
+)
+def test_testing_guide_examples_pass(tmp_path, page, source, test):
+    for guide, name in ((page, source), ("testing.mdx", test)):
+        code = dict(blocks(DOCS / guide, "python"))[name]
+        (tmp_path / name).write_text(code, encoding="utf-8")
+    command = [sys.executable, "-m", "pytest", "-q", "-o", "asyncio_mode=auto", test]
+    result = subprocess.run(
+        command, cwd=tmp_path, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stdout

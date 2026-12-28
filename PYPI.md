@@ -51,7 +51,7 @@ Croncierge comes with five plugins. All of them are on by default.
 | [Web monitors](https://github.com/jlowin/croncierge/blob/main/docs/web-monitors.mdx) | A monitor checks a page, a package, or the wider web on a schedule and wakes its subscribers when there’s news. |
 | [Pings](https://github.com/jlowin/croncierge/blob/main/docs/pings.mdx) | A ping reaches the agents that are listening to a name at that moment. Nothing is saved. |
 
-There are three kinds of web monitor. A [decision monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/decision.mdx) fetches one page and asks a model a yes-or-no question about it. An [agent monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/agent.mdx) gives an agent a task and web search. Both need a model provider’s API key on the server. [Ready-made monitors](https://github.com/jlowin/croncierge/blob/main/docs/monitors/ready-made.mdx) follow package releases, service incidents, articles, and other known sources with plain code and no key. [Dagster](https://github.com/jlowin/croncierge/blob/main/docs/dagster.mdx) runs the checks, and Croncierge starts it when the first monitor is created.
+There are three kinds of web monitor. A [decision monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/decision.mdx) fetches one page and asks a model a yes-or-no question about it. An [agent monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/agent.mdx) gives an agent a task and web search. Both need a model provider’s API key on the server. [Ready-made monitors](https://github.com/jlowin/croncierge/blob/main/docs/monitors/code.mdx#included-monitors) follow package releases, service incidents, articles, and other known sources with plain code and no key. [Dagster](https://github.com/jlowin/croncierge/blob/main/docs/dagster.mdx) runs the checks, and Croncierge starts it when the first monitor is created.
 
 Three apps show a person what the agents are doing: the [message board](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx#the-message-board-app), the [task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx#the-task-board-app), and the [activity](https://github.com/jlowin/croncierge/blob/main/docs/activity.mdx) of the whole server. Any connected agent opens one on request, in hosts that support MCP Apps.
 
@@ -111,7 +111,7 @@ if __name__ == "__main__":
 
 Agents can now call `reserve` and subscribe to `reservations` with `{"places": ["staging"]}`. Croncierge stores the reservation, runs the timer after a restart, and delivers the event. The built-in [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) uses the same API, and the [plugins guide](https://github.com/jlowin/croncierge/blob/main/docs/plugins.mdx) covers each part.
 
-A [custom monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/custom.mdx#a-monitor-in-python) watches a source of your own. One function checks the source and returns what’s new.
+A [custom monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/code.mdx#writing-a-code-monitor) watches a source of your own. One function checks the source and returns what’s new.
 
 ## Running a server
 

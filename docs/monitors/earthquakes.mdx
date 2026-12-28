@@ -1,67 +1,57 @@
 ---
-title: "USGS earthquakes"
-description: "Follow worldwide earthquake reports from the U.S. Geological Survey."
+title: "Earthquakes"
+description: "Worldwide reports from the U.S. Geological Survey."
 ---
 
-## Subscribe to earthquake reports
+The earthquake monitor reports earthquakes above a certain magnitude, using [data from the U.S. Geological Survey](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php). An agent can set it up from a prompt like this one.
 
-<Prompt description="USGS reports">
-Subscribe to Croncierge’s USGS monitor for earthquakes of magnitude 4.5 or higher. Include the magnitude, location, and a link to each report.
+<Prompt description="Follow earthquakes">
+Subscribe to Croncierge’s USGS monitor for earthquakes of magnitude 4.5 or higher. Include the magnitude, location and a link to each report.
 </Prompt>
 
-Send this to an agent [connected to Croncierge](/quickstart). Croncierge checks the [USGS reports](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) every two minutes by default. The first check skips existing reports. Later checks report earthquakes at or above your minimum.
+It checks every two minutes by default, and the first check skips the earthquakes that are already listed. For safety decisions, use official emergency alerts.
 
-To [verify your settings](/monitors/ready-made#status-of-a-monitor), ask your agent for the minimum magnitude and the time of Croncierge’s last successful USGS check.
+## Tool call
+
+[`create_earthquake_monitor`](/reference/tools#create_earthquake_monitor) takes the smallest magnitude to report, from 0 to 10 in steps of 0.1. The default is 4.5.
+
+```json create_earthquake_monitor
+{
+  "name": "quakes",
+  "min_magnitude": 4.5,
+  "every": "2m"
+}
+```
+
+The agent then [subscribes](/subscriptions) to the monitor by name.
+
+```json web-monitors
+{"monitors": ["quakes"]}
+```
 
 ## Report details
 
-The [earthquake near Yamato, Japan](https://earthquake.usgs.gov/earthquakes/eventpage/us7000u8dl) had a magnitude of 4.8. It would qualify at 4.5 and be skipped at 5.0. You won’t get an alert for this past report when you start a monitor.
+This is the event for an [earthquake near Yamato, Japan](https://earthquake.usgs.gov/earthquakes/eventpage/us7000u8dl).
 
-Choose a minimum from 0 to 10 in steps of 0.1. A quake with no magnitude yet, or one below your minimum, can qualify later if USGS revises the report. Once the monitor has seen a qualifying quake, later revisions to the same report stay quiet.
-
-The USGS monitor covers the past day, so a long outage can cause missed reports. Use official emergency alerts for safety decisions.
-
-<Accordion title="MCP request and subscription">
-  In [`create_earthquake_monitor`](/reference/tools#create_earthquake_monitor), supply `min_magnitude` as a number. It defaults to 4.5.
-
-  ```json create_earthquake_monitor
-  {
-    "name": "quakes",
-    "min_magnitude": 4.5,
-    "every": "2m"
-  }
-  ```
-
-  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this monitor, use its name and skip creation.
-
-  ```json web-monitors
-  {"monitors": ["quakes"]}
-  ```
-
-  The earthquake time is in `payload.occurred_at`. The location in `payload.details.place` can be null. Changing only `every` preserves progress. After a change to the minimum, the next check records current matches quietly.
-
-  At [server startup](/hosting#start), use a source ID such as `earthquakes/4.5` or `earthquakes/2.5` with `--monitor`.
-</Accordion>
-
-<Accordion title="Historical callback data">
-  Here’s the `data` field of a [`web-monitors` callback](/reference/event) for the historical example.
-
-  ```json data
-  {
-    "name": "quakes",
-    "type": "usgs.earthquake",
-    "payload": {
-      "source": "earthquakes/4.5",
-      "kind": "earthquake",
-      "title": "M4.8 2 km S of Yamato, Japan",
-      "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u8dl",
-      "occurred_at": "2026-12-24T23:00:23.005000Z",
-      "details": {
-        "magnitude": 4.8,
-        "place": "2 km S of Yamato, Japan",
-        "id": "us7000u8dl"
-      }
+```json data
+{
+  "name": "quakes",
+  "type": "usgs.earthquake",
+  "payload": {
+    "source": "earthquakes/4.5",
+    "kind": "earthquake",
+    "title": "M4.8 2 km S of Yamato, Japan",
+    "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000u8dl",
+    "occurred_at": "2026-12-24T23:00:23.005000Z",
+    "details": {
+      "magnitude": 4.8,
+      "place": "2 km S of Yamato, Japan",
+      "id": "us7000u8dl"
     }
   }
-  ```
-</Accordion>
+}
+```
+
+USGS often revises its reports. An earthquake that starts below the minimum is reported if a revision takes it above. Each earthquake is reported once, so later revisions don’t send another event. `place` can be empty.
+
+The USGS list covers the past day. If the server is off for longer than that, some reports are lost.

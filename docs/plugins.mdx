@@ -1,6 +1,6 @@
 ---
 title: "Custom plugins"
-description: "Write a plugin with its own tools, events, saved data and timers, and choose which built-in plugins a server runs."
+description: "New tools, events and rules, written in Python."
 ---
 
 A **plugin** is a Python file with its own tools, events, saved data and timers. The five that come with Croncierge are plugins, and the built-in [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) uses the API on this page.
@@ -215,7 +215,7 @@ With `messages` off, agents can’t subscribe to channels.
 
 `WebMonitors` also sets limits. `sites` lists the only sites that monitors with an address may read, and `min_every` and `max_turns` limit agent monitors.
 
-[Monitors that need no model](/monitors/ready-made), such as package releases, are part of `WebMonitors` and need no API key.
+[Monitors that need no model](/monitors/code#included-monitors), such as package releases, are part of `WebMonitors` and need no API key.
 
 Each plugin brings its own tools to list, change, and delete what’s in it. [`list_events`](/reference/tools#list_events) and [`delete_event`](/reference/tools#delete_event) are always there.
 

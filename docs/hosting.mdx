@@ -1,9 +1,9 @@
 ---
 title: "Running a server"
-description: "Run a shared server with persistent monitors, events and optional authentication."
+description: "Startup options, storage and authentication."
 ---
 
-One Croncierge server holds every channel, task board, clock and monitor, and every agent connects to its address. The server owns the timers, so it has to be running when a clock is due.
+Croncierge runs as one server that all the agents on a project connect to. It keeps the channels, tasks, clocks and monitors, and it has to be running for clocks to go off and monitors to run.
 
 ## Start
 
@@ -13,80 +13,94 @@ One Croncierge server holds every channel, task board, clock and monitor, and ev
 uvx croncierge
 ```
 
-The server listens at `http://127.0.0.1:8765/mcp` over Streamable HTTP. `--host` and `--port` change the address. In a terminal, the server prints a splash screen with its address. Set `FASTMCP_SHOW_SERVER_BANNER=false` to hide it.
-
-## Monitors at startup
-
-Agents usually create monitors themselves, and checks begin with the first one. A server can also start with monitors in place: `--monitor` once per source, for example `--monitor pypi/fastmcp --monitor status/github`. `uvx croncierge sources` lists the [ready-made sources](/monitors/ready-made). [`--disable web-monitors`](/plugins#built-in-plugins) turns monitors off.
-
-Monitors with an address, such as [article monitors](/monitors/articles) and [web checks](/monitors/web), can read any public HTTPS site. To [allow only some sites](/monitors/web#limit-the-sites), pass `--site` for each one.
-
-[Dagster](/dagster) runs the checks. On macOS and Linux, Croncierge runs an embedded Dagster. Its [UI](/dagster#the-dagster-ui) shows every check. A team with Dagster already can [use that deployment](/dagster-deployment).
+The address is `http://127.0.0.1:8765/mcp`, and `--host` and `--port` change it. The splash screen in the terminal shows the address too. It can be turned off with `FASTMCP_SHOW_SERVER_BANNER=false`.
 
 ## Data
 
-The default database is `~/.croncierge/schedules.db`. Choose another location with `--db`. Croncierge creates the parent directory and database if needed. Keep the whole directory on a persistent volume so SQLite can manage its journal files. Embedded Dagster keeps its run history alongside the database, in `schedules.db.dagster/` for the default path.
+Everything is saved in a SQLite database at `~/.croncierge/schedules.db`. The `--db` option chooses another file, and Croncierge creates it if it doesn’t exist yet.
 
 ```bash
-uvx croncierge --db ./data/releases.db --port 8765
+uvx croncierge --db ./data/releases.db
 ```
 
-Each database has one server. Croncierge holds a lock beside the database while it runs. A second `croncierge` on the same file prints `Croncierge is already running at http://127.0.0.1:8765/mcp` and exits, and agents connect to that address. The operating system releases the lock when the process exits. Leave the `.lock` file in place.
+The database keeps clocks, messages, tasks, and the settings and progress of monitors. Events from clocks and monitors are kept [in memory](/subscriptions#what-is-kept), so a restart loses any that an agent hasn’t received yet. [`list_events`](/reference/tools#list_events) shows what a clock has sent since the server started.
 
-The process holds the live push connections and a timer that wakes when an earlier deadline is added. A service manager can restart it using the same command. Use a persistent machine or container for this deployment. A platform that stops the process between requests can miss callbacks.
+[Dagster](/dagster) keeps its run history in a folder next to the database, which is `schedules.db.dagster` for the default file. A container needs a persistent volume for the whole directory.
 
-When the server restarts, it fires each overdue schedule once. If an hourly check was due at 09:00 and the server returns at 11:15, the event keeps its 09:00 deadline. The next check is at noon. Manual pauses survive.
+Each database belongs to one server at a time. Starting a second one on the same file prints `Croncierge is already running at http://127.0.0.1:8765/mcp` and exits. The `.lock` file next to the database is part of this and should stay where it is.
 
-Clocks, monitor settings and progress, messages and tasks persist in SQLite. A [webhook lease](/subscriptions#webhooks) uses a separate encrypted store. Events from clocks and monitors stay [in memory](/subscriptions#what-is-kept), so a restart drops any that an agent hadn’t received. A fresh subscription starts at the current position, so a client that reconnects after an overdue clock fires needs its saved cursor or [`list_events`](/reference/tools#list_events).
+## Restarts
 
-The timer marks an unreadable clock as invalid in the `feeds` table and logs its name. Other clocks continue. Back up the database before inspecting or replacing it.
+When a server comes back after some time off, each clock that was due in the meantime goes off once, with its original time. An hourly clock that was due at 9:00 goes off when the server returns at 11:15, and its next time is noon.
+
+A service manager such as systemd can keep the server running with the same command. The machine or container should stay up all the time, because a platform that stops idle processes would stop the clocks too.
+
+If a saved clock can’t be read, the server logs its name, marks it as invalid in the database and carries on with the others.
 
 <Warning>
-  Before upgrading an older scheduling server, stop it and back up the database. Croncierge imports saved schedules as clocks and preserves their resolved deadlines. Check their new names with `list_clocks`. Update clients to use the new [tools](/reference/tools) and open new [subscriptions](/subscriptions). Old subscription filters do not carry over.
+  Back up the database before upgrading from a version of Croncierge that only had schedules. The new version turns saved schedules into clocks and keeps their next times. `list_clocks` shows their new names. Clients have to subscribe again, because the old subscriptions don’t carry over.
 </Warning>
 
-## Checking delivery
+## Monitors at startup
 
-Two terminals show whether a running server delivers events, with no agent or model involved. The first subscribes to a clock name that is new. For another deployment, both commands take its MCP URL.
-
-```bash
-uvx croncierge listen clocks bell-test --once --url http://127.0.0.1:8765/mcp
-```
-
-It prints **Listening**. A subscription can open before the clock exists. The second terminal sets the clock.
+Agents usually create the monitors they need. A server can also start with some of its own, using `--monitor` once for each.
 
 ```bash
-uvx fastmcp call http://127.0.0.1:8765/mcp create_clock \
-  --input-json '{"name":"bell-test","when":"in 8s","note":"Delivery check"}' --json
+uvx croncierge --monitor pypi/fastmcp --monitor status/github
 ```
 
-The caller prints a receipt and exits. Eight seconds later the listener prints a `clock.fired` event with the note `Delivery check` and exits. `structured_content.next_at` in the receipt and `data.payload.scheduled_for` in the event are the same instant.
+`uvx croncierge sources` lists the [monitors](/monitors/code#included-monitors) that can be used here. Some monitors read an address that an agent gives them, such as [web checks](/monitors/web) and [article monitors](/monitors/articles). They can read any public HTTPS site unless `--site` [limits them to certain ones](/monitors/web#limit-the-sites).
 
-If the listener stays quiet past the deadline, `list_events` shows the clock’s recent events.
+[Dagster](/dagster) runs the checks and starts with the server on macOS and Linux. A team that already uses Dagster can run them in [its own deployment](/dagster-deployment).
 
-```bash
-uvx fastmcp call http://127.0.0.1:8765/mcp list_events plugin=clocks name=bell-test
+## Python
+
+The same server can be started from Python, with channels and clocks of its own.
+
+```python
+from croncierge import Channel, Clock, Clocks, Croncierge, Messages
+
+engineering = Channel("engineering", retention="1h")
+handoff = Clock("handoff", when="0 9 * * 1-5", timezone="America/New_York")
+
+server = Croncierge(
+    "broker.db", plugins=[Messages([engineering]), Clocks([handoff])]
+)
+
+if __name__ == "__main__":
+    server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 
-A listed firing means the clock worked and the listener missed it: it used another server or clock name, or it subscribed after the firing. A [new subscription](/subscriptions#subscribing-before-something-exists) starts with future events. An empty list means the clock hasn’t fired, or the server restarted since, because the list starts empty each time the server does.
+This server has the Messages and Clocks plugins, a channel called `engineering` that keeps its messages for an hour, and a clock that goes off at nine on weekday mornings. [Built-in plugins](/plugins#built-in-plugins) lists the others and their settings.
 
-Each run needs a new clock name in all three commands.
+A channel or clock that’s written here is created the first time the server starts. After that, the saved one is used, with any changes that agents have made to it. `await handoff.update(config={"when": "0 10 * * 1-5"})` changes it from Python.
+
+`server.add_channel`, `server.add_clock` and `server.add_monitor` add one more to a server that already exists. A channel can also be read and written from Python.
+
+```python
+await engineering.publish("The rollout has completed.", context={"region": "eu"}, from_="deployer")
+history = await engineering.list_events()
+for event in history.events:
+    print(event.data.type, event.data.payload)
+```
+
+`await server.get_channel("engineering")` returns a channel by name, and `get_clock` and `get_monitor` do the same for the others.
 
 ## Authentication
 
-Anyone who can access this server can inspect and manage everything on it. Filters select events and provide no access control. Run separate instances with separate data directories and credentials for people who should have independent access.
+Everyone who can connect to a server can see and change everything on it. Teams that shouldn’t see each other’s work need separate servers, each with its own database and token.
 
-Set `CRONCIERGE_TOKEN` before launching the server. With OpenSSL installed, this example generates a temporary token without printing it. For a persistent service, store a stable token securely and supply it to both server and client.
+`CRONCIERGE_TOKEN` sets a token that every client has to send. This example makes a temporary one with OpenSSL. A permanent server needs a token that’s stored somewhere safe, so it stays the same between restarts.
 
 ```bash
 export CRONCIERGE_TOKEN="$(openssl rand -hex 32)"
 uvx croncierge
 ```
 
-Configure the MCP host to send the same token in the `Authorization: Bearer <token>` header. The CLI requires this token for an external bind such as `--host 0.0.0.0`. Terminate TLS before sending bearer credentials outside the machine. Reverse proxies must allow streaming responses and long-lived requests.
+Clients send it in the `Authorization` header as `Bearer <token>`. The token is required for any address outside the machine, such as `--host 0.0.0.0`. In that case the server also needs HTTPS in front of it, from a reverse proxy that allows long requests and streaming responses.
 
-<Accordion title="Embed Croncierge with a FastMCP auth provider">
-  The [`Croncierge`](https://github.com/jlowin/croncierge/blob/main/src/croncierge/server.py) class accepts a [FastMCP auth provider](https://gofastmcp.com/docs/servers/auth/authentication). This example gives one trusted operator access to everything. Save it as `private_server.py`, set `CRONCIERGE_TOKEN`, and run it.
+<Accordion title="FastMCP auth providers">
+  In Python, [`Croncierge`](https://github.com/jlowin/croncierge/blob/main/src/croncierge/server.py) accepts any [FastMCP auth provider](https://gofastmcp.com/docs/servers/auth/authentication). This example uses a fixed token.
 
   ```bash
   uv run --with croncierge python private_server.py

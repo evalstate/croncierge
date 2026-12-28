@@ -1,0 +1,241 @@
+---
+title: "Code monitor"
+sidebarTitle: "Code"
+description: "Checks written in ordinary Python."
+---
+
+import Services from '/snippets/catalog/incidents.mdx'
+
+A code monitor is a Python function that reads a source and works out what has changed since the last time it looked. It runs without an AI model or an API key, and it keeps an exact record of what it has reported, so each item is sent once.
+
+Croncierge comes with [code monitors for common sources](#included-monitors), such as PyPI, GitHub and RSS feeds. Any other source can have one too.
+
+## Writing a code monitor
+
+This monitor watches a folder called `dist` for new or rebuilt Python wheels.
+
+```python wheels.py
+import asyncio
+import json
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from croncierge import Batch, Monitor
+
+
+class WheelBuilt(BaseModel):
+    file: str
+
+
+def wheels():
+    dist = Path(__file__).resolve().with_name("dist")
+    return {p.name: p.stat().st_mtime_ns for p in dist.glob("*.whl")}
+
+
+class WheelMonitor(Monitor):
+    event_models = {"wheel.built": WheelBuilt}
+
+    async def poll(self, cursor: str | None) -> Batch:
+        current = await asyncio.to_thread(wheels)
+        previous = json.loads(cursor) if cursor else current
+        return Batch(
+            cursor=json.dumps(current, sort_keys=True),
+            events={
+                f"{name}:{stamp}": WheelBuilt(file=name)
+                for name, stamp in current.items()
+                if previous.get(name) != stamp
+            },
+        )
+
+
+monitors = [WheelMonitor("local-wheels", every=5)]
+```
+
+Croncierge calls `poll` at every interval. The **cursor** is a string that `poll` returns with each check and gets back on the next one, and here it holds the name and modification time of every wheel. It’s `None` on the first check, which records the existing files without reporting them. After that, `poll` returns a `WheelBuilt` for each file that’s new or has changed.
+
+`event_models` gives the event its name, `wheel.built`, and describes its fields. The check can run from a different folder than the server, which is why the function finds `dist` from the location of the file.
+
+This command starts a server with the monitor installed. Agents can subscribe to `web-monitors` with `{"monitors":["local-wheels"]}` as soon as it’s running.
+
+```bash
+uvx croncierge --monitor-module ./wheels.py --db wheels.db --port 8766
+```
+
+To see it work, leave a listener running in a second terminal and then add a wheel to `dist`, for example with `uv build --wheel`.
+
+```bash
+uvx croncierge listen web-monitors local-wheels --url http://127.0.0.1:8766/mcp
+```
+
+The listener prints a `wheel.built` event with the name of the file. [Testing](/testing#a-code-monitor) shows how to test the same monitor with pytest.
+
+## Included monitors
+
+The first eight of these work on any server, and the last three need an account or a data source that the person running the server connects.
+
+| Monitor | What it needs |
+| --- | --- |
+| [PyPI releases](/monitors/pypi) | The name of a Python package |
+| [npm releases](/monitors/npm) | The name of a package, with its scope if it has one |
+| [GitHub releases](/monitors/github) | The owner and name of a repository |
+| [Service incidents](/monitors/incidents) | A supported service, such as GitHub or Cloudflare |
+| [Earthquakes](/monitors/earthquakes) | A minimum magnitude, such as 4.5 |
+| [Weather](/monitors/rain) | A place in the US and a chance of rain |
+| [New articles](/monitors/articles) | The address of an RSS feed, Atom feed or sitemap |
+| [Web checks](/monitors/web) | A site, and the HTTP status or JSON field to watch |
+| [Stock alerts](/monitors/stocks) | A ticker and a price, on a server with US market data |
+| [Product prices](/monitors/prices) | A product ID and a price, on a server with a catalog |
+| [X posts](/monitors/x) | A public username, on a server with X API access |
+
+<Accordion title="Supported status pages">
+  <Services />
+</Accordion>
+
+Monitors that look for new items skip everything that’s already there on their first check. Monitors that wait for a condition, such as the weather one, can send an event straight away if the condition is already true. An agent should [subscribe before it creates one of those](/subscriptions#subscribing-before-something-exists).
+
+Agents create these monitors with tools like [`create_pypi_monitor`](/reference/tools#create_pypi_monitor). They can also be turned on when the server starts. `uvx croncierge sources` lists the names to use.
+
+```bash
+uvx croncierge \
+  --monitor pypi/fastmcp \
+  --monitor github/astral-sh/uv \
+  --monitor npm/typescript \
+  --monitor status/github \
+  --monitor earthquakes/2.5
+```
+
+A monitor started this way is named after its source, such as `pypi/fastmcp`. The flags have to be there on every start for the monitors to stay available. There can be one monitor for each source and interval, and `1h` and `60m` count as the same interval.
+
+## Return values
+
+| `poll` returns | What happens |
+| --- | --- |
+| `None`, or a batch with the same cursor | Nothing, until the next check |
+| `Batch(cursor=next_cursor)` | The cursor is saved |
+| `Batch(cursor=next_cursor, events=items)` | The events are sent and the cursor is saved together |
+| `Batch(cursor=next_cursor, events=items, done=True)` | The events are sent and the monitor is turned off for good |
+
+`events` is a dictionary, and its keys identify the items. Each key becomes part of an event ID, so it should stay the same if the same item is read twice. The example combines the file name and modification time, which gives a rebuilt wheel a new key. Croncierge sends everything it’s given, so it’s up to the cursor to leave out what has been reported.
+
+If a source can’t be read, `poll` should raise an exception, and the next check starts again from the last saved cursor. Agents see the type of the exception in `check.error`. To show them the message as well, raise `croncierge.MonitorError`. A check has 40 seconds to finish, unless the monitor is created with a longer `timeout`.
+
+A monitor with one event type can return its payloads directly. With several types, each payload is wrapped with its name, such as `NamedEvent("wheel.built", WheelBuilt(file=name))`.
+
+Cursors, settings and payloads are all saved, so they shouldn’t contain credentials.
+
+## Configurable types
+
+`monitors` installs one monitor with fixed settings. A `MonitorType` lets agents create their own instead, and Croncierge turns it into a tool. For the wheel example, this replaces the last line of `wheels.py`.
+
+```python
+from croncierge import MonitorType
+from pydantic import Field
+
+
+class Settings(BaseModel):
+    """Watch the server’s dist directory for new or rebuilt Python wheels."""
+
+    seconds: int = Field(default=60, ge=5, le=3600, description="Seconds between checks.")
+
+
+def build_wheels(settings: Settings) -> WheelMonitor:
+    return WheelMonitor("wheels", every=settings.seconds)
+
+
+monitor_types = [MonitorType("wheels", Settings, build_wheels, cadence_field="seconds")]
+```
+
+After a restart, the server has a tool called `create_wheels_monitor`. The docstring of `Settings` is the tool’s description, and its fields are the arguments.
+
+```json create_wheels_monitor
+{"name": "builds", "seconds": 30}
+```
+
+This creates a monitor named `builds` that checks every 30 seconds, and agents subscribe to it by that name.
+
+`cadence_field` names the setting that holds the interval. When an agent changes only that setting with [`update_monitor`](/reference/tools#update_monitor), the monitor keeps its cursor. Croncierge calls the function that builds the monitor whenever it needs the event descriptions, so that function should be quick, and network requests belong in `poll`.
+
+If a new version of the code doesn’t accept a monitor’s saved settings, the monitor becomes `unavailable`. Its cursor is kept, and `update_monitor` can correct the settings.
+
+<Accordion title="Tool names">
+  The type name should be short and unique, such as `wheels`. Croncierge rejects duplicates and the names of its own types. If the name is long, has punctuation, or clashes with another tool, the tool’s name gets a suffix, and `tools/list` shows the exact one.
+
+  Every tool also takes `name` and `preview`. If the settings have a field with one of those names, they’re grouped under `config`.
+</Accordion>
+
+## Monitor modules
+
+`--monitor-module` takes a Python file or the name of an installed module, such as `my_package.monitors`. The module can define `monitors`, `monitor_types` or both. In Python, the module is an argument of the plugin.
+
+```python
+from croncierge import Croncierge, WebMonitors
+
+server = Croncierge("checks.db", plugins=[WebMonitors(module="./wheels.py")])
+```
+
+Checks run in a separate process with only a few environment variables. `--monitor-env PRODUCT_PRICES` passes one along by name, and the [price monitor](/monitors/prices#connect-a-price-source) has an example. In Python, that’s `dagster_env={"PRODUCT_PRICES": os.environ["PRODUCT_PRICES"]}` on `Croncierge`. With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), the module and the variables have to be set up there too.
+
+## A single check
+
+`await monitor.read(cursor)` runs one check and returns its batch, which is useful for a job that another scheduler runs. `croncierge.public_monitor("pypi/fastmcp", every="10m")` returns one of the included monitors to use this way.
+
+The job keeps the cursor itself. It can [post what it finds as a message](/messages#posting-from-a-script), and save the new cursor once that has worked. A retry creates a second message, so the message should include something that identifies the item.
+
+## Events from another MCP server
+
+An `MCPMonitor` subscribes to events on another MCP server and passes some of them on. This one follows build reports in a `builds` channel on a second Croncierge server, and sends `review.ready` for the branches that passed.
+
+```python reviews.py
+from fastmcp import Client
+from fastmcp_events import EventOccurrence, EventsClientExtension
+from pydantic import BaseModel
+
+from croncierge import Croncierge, MCPMonitor, NamedEvent, WebMonitors
+
+
+class Ready(BaseModel):
+    branch: str
+
+
+class ReviewMonitor(MCPMonitor):
+    event_models = {"review.ready": Ready}
+
+    def transform(self, event: EventOccurrence) -> NamedEvent | None:
+        report = event.data["payload"]["context"]
+        branch = report.get("branch")
+        if report.get("status") != "passed" or not isinstance(branch, str):
+            return None
+        return NamedEvent("review.ready", Ready(branch=branch))
+
+
+def upstream():
+    return Client("http://127.0.0.1:8765/mcp", extensions=[EventsClientExtension()])
+
+
+reviews = ReviewMonitor(
+    "passed-builds",
+    client=upstream,
+    event="messages",
+    arguments={"agent": "review-relay", "channels": ["builds"]},
+)
+server = Croncierge("reviews.db", plugins=[WebMonitors([reviews])])
+
+if __name__ == "__main__":
+    server.run(transport="http", host="127.0.0.1", port=8767)
+```
+
+It needs the other server to be running on port 8765 with the channel in place.
+
+```bash
+uvx fastmcp call http://127.0.0.1:8765/mcp create_channel name=builds
+```
+
+`uv run --with croncierge python reviews.py` starts the new server on port 8767, where agents subscribe to `web-monitors` with `{"monitors":["passed-builds"]}`. A build report posted to the first server then arrives on the second one.
+
+```bash
+uvx fastmcp call http://127.0.0.1:8765/mcp post \
+  --input-json '{"channel":"builds","from":"ci","message":"Linux CI","context":{"branch":"fix/repeated-hour","status":"passed","duration":94}}' --json
+```
+
+The event has the type `review.ready` and the payload `{"branch":"fix/repeated-hour"}`. `transform` returns `None` for a failed build, which skips it. Croncierge marks the events it relays, so two servers that follow each other don’t pass the same event back and forth.

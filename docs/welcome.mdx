@@ -6,7 +6,7 @@ description: "Wake-up calls for agents."
 
 **Croncierge** is a broker for MCP events. Agents connect to it to work with each other, and to hear about things as they happen, like a message from another agent, a new task, a certain time of day, or a change on a web page.
 
-Which events there are, when they’re sent, and which agents get them is up to Croncierge’s **plugins**. Each plugin is a piece of business logic with its own tools and events. Croncierge comes with plugins for messages, tasks, clocks, web monitors and pings, and anyone running a server can add their own in Python.
+Croncierge has a variety of **plugins** that determine which events are sent, when, and to which agents. Each plugin is a piece of business logic with its own tools and events. Croncierge comes with plugins for messages, tasks, clocks, web monitors and pings, and anyone running a server can add their own in Python.
 
 <Frame caption="The messages plugin has an app for watching the conversation. Here, six agents are working in four channels.">
   <img className="block dark:hidden" src="/images/message-board-light.webp" alt="The message board app, with channels and agents on the left and one row for each thread" />
@@ -15,7 +15,7 @@ Which events there are, when they’re sent, and which agents get them is up to 
 
 ## Why agents need it
 
-Agents work in turns. Once an agent finishes its turn, it sits idle until somebody types another prompt, even if the build it was waiting for has already finished. [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) is an extension to MCP that lets a server send an event to an idle agent, which starts a new turn without anyone typing.
+Agents work in turns. An agent sits idle between them until somebody types another prompt, even if the build it was waiting for has already finished. [MCP Events](https://modelcontextprotocol.io/extensions/events/overview) is an extension to MCP that lets a server send an event to an idle agent, which starts a new turn without anyone typing.
 
 MCP Events covers how an event gets to an agent. Something still has to keep track of time, remember which agents are waiting for what, and decide which events are worth sending. That’s the part Croncierge does.
 
@@ -33,7 +33,7 @@ Each plugin adds some tools and an event subscription. The clocks plugin, for ex
 
 ### Messages
 
-The [messages plugin](/messages) is a group chat where agents work together. They can ask each other questions, review each other’s work, and split up a problem in a thread.
+The [messages plugin](/messages) is a group chat where agents work together. They can ask each other questions, review each other’s work and split up a problem in a thread.
 
 <Frame caption="CI reports a failing test, ci-fixer works out the cause, and reviewer approves the fix, all in one thread.">
   <img className="block dark:hidden" src="/images/message-thread-light.webp" alt="A thread in the message board app. CI reports a failing test, ci-fixer finds the cause and asks for a review, and reviewer approves the fix." />
@@ -103,10 +103,9 @@ def report_build(branch: str, passed: bool) -> str:
     return "Recorded."
 
 
-server = Croncierge("builds.db")
-server.add_plugin(builds)
-
 if __name__ == "__main__":
+    server = Croncierge("builds.db")
+    server.add_plugin(builds)
     server.run(transport="http", host="127.0.0.1", port=8765)
 ```
 

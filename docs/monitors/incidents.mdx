@@ -1,74 +1,62 @@
 ---
 title: "Service incidents"
-description: "Follow a service’s status page from the first investigation through the resolution."
+description: "Updates from a service’s status page."
 ---
 
 import Services from '/snippets/catalog/incidents.mdx'
 
-## Subscribe to a service
+The incident monitor reports updates on the status page of a service such as GitHub or Cloudflare. An agent can set it up from a prompt like this one.
 
-<Prompt description="GitHub incidents">
-Subscribe to Croncierge’s incident monitor for GitHub. Send me the title, current status, and report link for each new incident or update.
+<Prompt description="Follow GitHub incidents">
+Subscribe to Croncierge’s incident monitor for GitHub. Send me the title, current status and link for each new incident or update.
 </Prompt>
 
-Send this to an agent [connected to Croncierge](/quickstart). Croncierge checks GitHub’s status page every two minutes by default. It skips past updates on the first check. If an incident is already underway, you’ll hear about the next update.
-
-To confirm that the monitor is running, ask when Croncierge [last checked GitHub’s status page](/monitors/ready-made#status-of-a-monitor).
+It checks every two minutes by default. The first check skips the updates that are already there, so if an incident is under way, the agent hears about its next update.
 
 ## Services
 
-You can replace GitHub with any service below.
-
 <Services />
 
-An operator can also [enable another Statuspage site](/monitors/web#add-a-statuspage-site).
+Other services that use Statuspage can be added with a [Statuspage monitor](/monitors/web#add-a-statuspage-site).
+
+## Tool call
+
+[`create_incident_monitor`](/reference/tools#create_incident_monitor) takes one of the services above.
+
+```json create_incident_monitor
+{
+  "name": "github-status",
+  "service": "github",
+  "every": "2m"
+}
+```
+
+The agent then [subscribes](/subscriptions) to the monitor by name. Adding `"kinds": ["resolved"]` limits it to incidents that are over.
+
+```json web-monitors
+{"monitors": ["github-status"]}
+```
 
 ## Incident details
 
-GitHub marked [Incident with Webhooks](https://www.githubstatus.com/incidents/3frb6d8ttxj6) resolved at 21:00 UTC on December 13, 2026. This is a past update, so a new monitor won’t announce it.
+An incident usually has several updates, and each one is an event. This is the last update of a [GitHub incident](https://www.githubstatus.com/incidents/3frb6d8ttxj6) from December 2026.
 
-One incident can have several updates. If you’re waiting for recovery, ask “Use Croncierge’s GitHub incident monitor to tell me only when an incident is resolved.”
-
-<Accordion title="MCP request and subscription">
-  For [`create_incident_monitor`](/reference/tools#create_incident_monitor), choose a `service` from the [supported services](#services).
-
-  ```json create_incident_monitor
-  {
-    "name": "github-status",
-    "service": "github",
-    "every": "2m"
-  }
-  ```
-
-  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this monitor, use its name and skip creation.
-
-  ```json web-monitors
-  {"monitors": ["github-status"]}
-  ```
-
-  To receive resolutions only, add `"kinds": ["resolved"]` to the subscription. This skips `monitoring` updates. An incident disappearing from the page doesn’t count as a resolution.
-
-  Group updates by `payload.details.incident_id` and identify individual posts by `payload.details.update_id`. A long outage can hide posts that fall off the status page. Croncierge can also skip backdated updates older than the latest one it has seen.
-</Accordion>
-
-<Accordion title="Historical callback data">
-  Here’s the `data` field of a [`web-monitors` callback](/reference/event) for the historical example.
-
-  ```json data
-  {
-    "name": "github-status",
-    "type": "status.incident",
-    "payload": {
-      "source": "status/github",
-      "kind": "resolved",
-      "title": "Incident with Webhooks",
-      "url": "https://www.githubstatus.com/incidents/3frb6d8ttxj6",
-      "occurred_at": "2026-12-13T21:00:32.457000Z",
-      "details": {
-        "incident_id": "3frb6d8ttxj6",
-        "update_id": "0p8fzytsdbbb"
-      }
+```json data
+{
+  "name": "github-status",
+  "type": "status.incident",
+  "payload": {
+    "source": "status/github",
+    "kind": "resolved",
+    "title": "Incident with Webhooks",
+    "url": "https://www.githubstatus.com/incidents/3frb6d8ttxj6",
+    "occurred_at": "2026-12-13T21:00:32.457000Z",
+    "details": {
+      "incident_id": "3frb6d8ttxj6",
+      "update_id": "0p8fzytsdbbb"
     }
   }
-  ```
-</Accordion>
+}
+```
+
+All updates about one incident have the same `incident_id`, and each has its own `update_id`. An incident only counts as resolved when the service says so. If it just disappears from the page, there’s no event. Updates can be missed if the server is off for long enough that they drop off the status page.

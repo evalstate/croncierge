@@ -1,64 +1,52 @@
 ---
 title: "PyPI releases"
-description: "Find out when a new version of a Python package is ready to install."
+description: "New versions of a Python package."
 ---
 
-## Subscribe to a package
+The PyPI monitor reports new stable versions of one Python package. An agent can set it up from a prompt like this one.
 
-<Prompt description="FastMCP on PyPI">
+<Prompt description="Follow FastMCP on PyPI">
 Subscribe to Croncierge’s PyPI monitor for FastMCP. Send me the version number and a link for each new release.
 </Prompt>
 
-Send this to an agent [connected to Croncierge](/quickstart). For another Python package, use the name you’d give to `pip install`.
+It checks PyPI every five minutes unless the prompt asks for another interval. The first check records the versions that are already out, and each new one after that sends a single event, however many files the project uploads.
 
-Croncierge checks PyPI every five minutes by default. The first check records existing versions quietly. After that, each new stable version, including a patch, produces one notification even if the project uploads several files.
+A subscription can be limited to major or minor versions, which leaves out patches. If the third part of the version number is above zero, Croncierge counts it as a patch, and otherwise a second part above zero makes it a minor version.
 
-You can [check the monitor](/monitors/ready-made#status-of-a-monitor) before the next release. Ask your agent when Croncierge last checked FastMCP on PyPI successfully.
+## Tool call
+
+[`create_pypi_monitor`](/reference/tools#create_pypi_monitor) takes the name that `pip install` uses.
+
+```json create_pypi_monitor
+{
+  "name": "fastmcp-releases",
+  "package": "fastmcp",
+  "every": "10m"
+}
+```
+
+The agent then [subscribes](/subscriptions) to the monitor by name. Adding `"kinds": ["major", "minor"]` leaves out patches.
+
+```json web-monitors
+{"monitors": ["fastmcp-releases"]}
+```
 
 ## Release details
 
-For example, [FastMCP 4.2.0](https://pypi.org/project/fastmcp/4.2.0/) appeared on PyPI about two minutes after the [GitHub release](/monitors/github#release-details). A new monitor won’t send that past release.
+This is the event for [FastMCP 4.2.0](https://pypi.org/project/fastmcp/4.2.0/), which came out in November 2026.
 
-You can combine a check interval with a filter. For example, “Have Croncierge check FastMCP on PyPI every ten minutes. Subscribe to major and minor releases only.”
-
-<Accordion title="MCP request and subscription">
-  This [`create_pypi_monitor`](/reference/tools#create_pypi_monitor) example checks FastMCP every ten minutes. Use the public PyPI package name in `package`.
-
-  ```json create_pypi_monitor
-  {
-    "name": "fastmcp-releases",
-    "package": "fastmcp",
-    "every": "10m"
+```json data
+{
+  "name": "fastmcp-releases",
+  "type": "pypi.release",
+  "payload": {
+    "version": "4.2.0",
+    "kind": "minor",
+    "url": "https://pypi.org/project/fastmcp/4.2.0/",
+    "published_at": "2026-11-13T17:08:59.309285Z",
+    "project": "fastmcp"
   }
-  ```
+}
+```
 
-  [Subscribe](/subscriptions) to `web-monitors` with these arguments. If you already have this monitor, use its name and skip creation.
-
-  ```json web-monitors
-  {"monitors": ["fastmcp-releases"]}
-  ```
-
-  For major and minor releases only, add `"kinds": ["major", "minor"]` to the subscription. From a terminal, you can listen for all stable releases with `uvx croncierge listen web-monitors fastmcp-releases`.
-
-  Croncierge reads the [PyPI Simple API](https://docs.pypi.org/api/index-api/). It considers wheels and `.tar.gz` source archives, skips yanked files, and excludes prereleases, development releases, post-releases, and local versions. A patch on an older maintenance branch still qualifies. PyPI caching can delay detection.
-
-  A nonzero number in the third version component or later means `patch`. Otherwise a nonzero second component means `minor`. All other releases count as `major`.
-</Accordion>
-
-<Accordion title="Historical callback data">
-  Here’s the `data` field of a [`web-monitors` callback](/reference/event) for the historical example.
-
-  ```json data
-  {
-    "name": "fastmcp-releases",
-    "type": "pypi.release",
-    "payload": {
-      "version": "4.2.0",
-      "kind": "minor",
-      "url": "https://pypi.org/project/fastmcp/4.2.0/",
-      "published_at": "2026-11-13T17:08:59.309285Z",
-      "project": "fastmcp"
-    }
-  }
-  ```
-</Accordion>
+Prereleases, development releases, post-releases, local versions and yanked files are left out. A patch to an older version still counts. Croncierge reads the [PyPI Simple API](https://docs.pypi.org/api/index-api/), and PyPI’s own caching can delay a release by a few minutes.

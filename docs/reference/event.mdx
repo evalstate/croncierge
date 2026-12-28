@@ -1,6 +1,6 @@
 ---
 title: "Events"
-description: "Identify what sent a callback, read its data, and handle retries and gaps."
+description: "The contents of an event, field by field."
 ---
 
 Each callback has the name of its [subscription](/subscriptions#filters), such as `clocks` or `messages`. `data.name` says which clock or channel sent it, and `data.type` what happened. The corresponding note, message, or release details are in `data.payload`.

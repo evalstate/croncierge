@@ -1,0 +1,157 @@
+---
+title: "Testing"
+description: "Ways to try a server and its plugins."
+---
+
+The quickest way to try a server is to connect an agent to it from a terminal and ask for something. [fast-agent](https://fast-agent.ai) is a small command-line agent that supports MCP Events, and [uv](https://docs.astral.sh/uv/getting-started/installation/) can run it without installing anything. Plugins and monitors can also be tested with pytest.
+
+## With an agent
+
+fast-agent needs an API key for a model, for example in `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. With a server running on the default port, this opens a chat that’s connected to it.
+
+```bash
+uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp --model sonnet
+```
+
+The first run may ask whether to install fast-agent’s own plugins, and Croncierge works with either answer. A request in plain English is enough to test a clock.
+
+<Prompt description="Test a clock">
+Use Croncierge to set a clock for one minute from now, with the note “Check the build.” Tell me when it goes off.
+</Prompt>
+
+The agent subscribes to the clock, creates it and finishes its reply. When the clock goes off, fast-agent starts a new turn and gives the agent the event. This is what the agent receives.
+
+```text
+<mcp-event server="127_0_0_1_8765_mcp" name="clocks"
+subscription="b6452ddc021b"
+id="de604bebc73c4b409d3b568e3d038e85:2026-12-28T02:45:38.089556+00:00"
+timestamp="2026-12-28T02:45:38.090305+00:00">
+{
+  "name": "build-check",
+  "payload": {
+    "clock": "build-check",
+    "context": {},
+    "note": "Check the build.",
+    "scheduled_for": "2026-12-28T02:45:38.089556Z"
+  },
+  "type": "clock.fired"
+}
+</mcp-event>
+```
+
+The same chat works for any plugin, including a new one that’s still being written. `/events list` shows the subscriptions that the server offers, and `/mcp` shows whether it’s connected.
+
+### Without a model
+
+fast-agent has a test model called `passthrough` that needs no API key. It runs the exact tool calls it’s given, which is handy for checking events without paying for a model.
+
+```bash
+uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp --model passthrough
+```
+
+The first line below subscribes to a clock, and the second one creates it. `127_0_0_1_8765_mcp` is fast-agent’s name for the server, taken from its address. The event above came from these two lines.
+
+```text
+/events subscribe 127_0_0_1_8765_mcp clocks '{"clocks":["build-check"]}'
+***CALL_TOOL create_clock {"name":"build-check","when":"in 8s","note":"Check the build."}
+```
+
+## Event delivery
+
+`croncierge listen` prints the events that a server sends, which helps to tell a server problem from an agent problem. This command waits for a clock called `bell-test`.
+
+```bash
+uvx croncierge listen clocks bell-test --once --url http://127.0.0.1:8765/mcp
+```
+
+Once it prints **Listening**, a second terminal can create the clock.
+
+```bash
+uvx fastmcp call http://127.0.0.1:8765/mcp create_clock \
+  --input-json '{"name":"bell-test","when":"in 8s","note":"Delivery check"}' --json
+```
+
+Eight seconds later, the first terminal prints a `clock.fired` event with the note and exits. If nothing arrives, `list_events` shows whether the clock went off.
+
+```bash
+uvx fastmcp call http://127.0.0.1:8765/mcp list_events plugin=clocks name=bell-test
+```
+
+If the clock is in that list, the listener was connected to a different server or name, or it [subscribed too late](/subscriptions#subscribing-before-something-exists). An empty list means that the clock is still waiting, or that the server has restarted since. A second try needs a new clock name.
+
+## A plugin
+
+A FastMCP client can connect to a server inside a test, so a plugin can be tested without opening a port. This one tests the `builds` plugin from the [welcome page](/welcome#custom-plugins). It reports a few build results and counts the events that come out.
+
+```python test_builds.py
+import pytest
+from fastmcp import Client
+from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+from builds import builds
+from croncierge import Croncierge
+
+
+@pytest.fixture
+async def client(tmp_path):
+    server = Croncierge(tmp_path / "test.db")
+    server.add_plugin(builds)
+    async with Client(server, extensions=[EventsClientExtension()]) as client:
+        yield client
+
+
+@pytest.mark.parametrize(
+    ("results", "expected"),
+    [([True, False], 1), ([True, False, False], 1), ([False], 0)],
+)
+async def test_only_new_failures_send_an_event(client, results, expected):
+    main = {"branches": ["main"]}
+    start = await poll_events_mcp(client, "builds", main)
+
+    for passed in results:
+        await client.call_tool("report_build", {"branch": "main", "passed": passed})
+
+    new = await poll_events_mcp(client, "builds", main, cursor=start.cursor)
+    assert len(new.events) == expected
+```
+
+```bash
+uv run --with croncierge --with pytest-asyncio \
+  pytest -q -o asyncio_mode=auto test_builds.py
+```
+
+The first `poll_events_mcp` call returns a cursor for the current position, and the second one returns everything sent since then.
+
+## A code monitor
+
+A [code monitor](/monitors/code) can be tested without a server by calling `read` with a cursor. This test for `wheels.py` replaces the function that lists the files, so there’s no need for real wheels.
+
+```python test_wheels.py
+import wheels
+
+
+async def test_rebuild(monkeypatch):
+    files = {"example.whl": 1}
+    monkeypatch.setattr(wheels, "wheels", lambda: files)
+    monitor = wheels.WheelMonitor("test")
+
+    first = await monitor.read(None)
+    assert first is not None and not first.events
+    assert await monitor.read(first.cursor) is None
+
+    files["example.whl"] = 2
+    change = await monitor.read(first.cursor)
+    assert change is not None
+    assert change.events == {"example.whl:2": wheels.WheelBuilt(file="example.whl")}
+
+    restarted = wheels.WheelMonitor("test")
+    assert await restarted.read(first.cursor) == change
+    assert await restarted.read(change.cursor) is None
+```
+
+```bash
+uv run --with croncierge --with pytest-asyncio \
+  pytest -q -o asyncio_mode=auto test_wheels.py
+```
+
+The last two assertions cover a restart. A check that was interrupted before its result was saved gives the same result again, and one that was saved has nothing more to report.

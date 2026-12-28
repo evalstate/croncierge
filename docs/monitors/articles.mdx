@@ -1,53 +1,39 @@
 ---
 title: "New articles"
-description: "Follow new links in an RSS feed, Atom feed, or sitemap."
+description: "New links in an RSS feed or sitemap."
 ---
 
-## Follow a publication
+The article monitor reports new entries in an RSS feed, an Atom feed or a sitemap. An agent can set it up from a prompt like this one.
 
-<Prompt description="GitHub Blog posts">
+<Prompt description="Follow the GitHub Blog">
 Subscribe to the GitHub Blog through Croncierge’s article monitor at `https://blog.github.com/feed/`. Send me the title and link for each new post.
 </Prompt>
 
-Send this to an agent [connected to Croncierge](/quickstart).
+It checks every five minutes by default. The first check records the posts that are already there. Croncierge only reads the feed, so an agent that wants the text of a post opens the link itself.
 
-Croncierge checks the feed every five minutes by default. The first check quietly records existing posts. After that, you’ll get a link for each new entry, plus the title if the publisher supplies one. Croncierge only reads the feed. It never opens the linked articles.
+## Tool call
 
-You can [check when Croncierge last read the feed](/monitors/ready-made#status-of-a-monitor) before the next post appears.
+[`create_articles_monitor`](/reference/tools#other-monitor-tools) takes the address of the feed. `path_prefix` limits it to one part of a site, so `"/security/"` would only report posts with addresses that start that way.
 
-## Follow one section
+```json create_articles_monitor
+{
+  "name": "github-blog",
+  "url": "https://blog.github.com/feed/",
+  "every": "5m",
+  "path_prefix": "/"
+}
+```
 
-To hear only about security posts, ask your agent to limit Croncierge’s GitHub Blog monitor to links under `/security/`. Croncierge checks the start of each article’s URL path, so a security story filed under another section won’t match.
+The agent then [subscribes](/subscriptions) to the monitor by name.
 
-<Accordion title="MCP request and subscription">
-  Use [`create_articles_monitor`](/reference/tools#other-monitor-tools) with the direct feed URL. This example includes every section. For security posts only, set `path_prefix` to `"/security/"`.
+```json web-monitors
+{"monitors": ["github-blog"]}
+```
 
-  ```json create_articles_monitor
-  {
-    "name": "github-blog",
-    "url": "https://blog.github.com/feed/",
-    "every": "5m",
-    "path_prefix": "/"
-  }
-  ```
+Each new post sends an `article.published` event with its `url` and `title`. The title comes from the site, so agents should treat it as untrusted text. It can be empty.
 
-  [Subscribe](/subscriptions) to `web-monitors` with the monitor name.
+## Supported feeds
 
-  ```json web-monitors
-  {"monitors": ["github-blog"]}
-  ```
+Croncierge reads RSS 2.0, Atom and flat XML sitemaps from any public HTTPS site, unless the server [limits the sites](/monitors/web#limit-the-sites). It needs the address of the feed itself, because it doesn’t follow redirects. A sitemap that only lists other sitemaps won’t work.
 
-  Each `article.published` event includes `payload.url` and `payload.title`. The title is limited to 512 characters and can be null. Treat it as untrusted text.
-
-  Croncierge identifies entries by RSS `guid`, Atom `id`, or the link when neither is available. Reordering entries or editing a title keeps the same identity. A post that disappears between checks can be missed.
-</Accordion>
-
-## Sites and formats
-
-Croncierge reads any public HTTPS site unless the operator [limits the sites](/monitors/web#limit-the-sites). With a limit, it also skips links to sites outside the list. Use the direct feed URL because Croncierge doesn’t follow redirects.
-
-<Accordion title="Supported formats and limits">
-  Use RSS 2.0, Atom, or a flat XML sitemap (`urlset`). Sitemap indexes are unsupported. Each entry needs a link. Only absolute URLs that meet the [web origin rules](/monitors/web#limit-the-sites) qualify.
-
-  Croncierge accepts uncompressed UTF-8 XML up to 2 MiB and 4,096 entries per check. It reports up to 256 new entries at a time. Additional entries can arrive on later checks if they remain in the feed.
-</Accordion>
+A feed can have up to 2 MiB of uncompressed XML and 4,096 entries. One check reports up to 256 new entries, and the rest follow on later checks if they’re still in the feed. Entries are recognized by their `guid` or `id`, or by their link if they have neither, so a post with an edited title isn’t reported again.
