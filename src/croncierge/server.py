@@ -17,6 +17,7 @@ from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 from . import _splash
 from ._builtin import PLUGINS, Clocks
 from ._creation import creation_tools
+from ._embedded import ui_port
 from ._location import DagsterDeployment
 from ._producers import WORKER_REQUIRED
 from ._registrations import Registration
@@ -331,13 +332,19 @@ class Croncierge(FastMCP):
         port = kwargs.get("port") or fastmcp.settings.port
         path = kwargs.get("path") or fastmcp.settings.streamable_http_path
         self._broker.address = f"http://{host}:{port}{path}"
+        embedded = self._broker.embedded
+        ui = ui_port() if embedded and "web-monitors" in self._broker.plugins else None
+        if embedded:
+            embedded.ui = ui
         if show_banner:
-            _splash.show(self._broker.address)
+            _splash.show(self._broker.address, f"http://127.0.0.1:{ui}" if ui else None)
         try:
             # The splash screen takes the place of FastMCP's banner.
             await super().run_http_async(False, *args, **kwargs)
         finally:
             self._broker.address = None
+            if embedded:
+                embedded.ui = None
 
     def add_plugin(self, plugin: Plugin) -> Plugin:
         """Offer a plugin's tools and events to agents, and run its timers."""

@@ -1,8 +1,11 @@
 """Exercise the real control pipe and process group with a tiny guard stand-in."""
 
 import asyncio
+import contextlib
 import os
 import signal
+import socket
+from pathlib import Path
 
 import pytest
 
@@ -102,3 +105,27 @@ async def test_stop_during_startup(broker):
         await wait_until(broker.database.exists)
         assert broker.status == "starting"
     assert "stop" in broker.database.read_text()
+
+
+async def test_dagster_keeps_running_for_its_ui(broker):
+    guard = Path(_embedded.__file__)
+    guard.write_text(guard.read_text() + '\nassert sys.argv[2] == "3000"\n')
+    broker.ui = 3000
+    async with broker:
+        await wait_until(lambda: broker.status == "ready")
+        broker.changed(False)
+        await wait_until(lambda: "reload" in broker.database.read_text())
+        await wait_until(lambda: broker.status == "ready")
+    assert broker.status == "idle"
+
+
+def test_ui_moves_to_a_free_port_when_3000_is_taken(monkeypatch):
+    monkeypatch.setattr(_embedded, "find_spec", lambda name: object())
+    with socket.socket() as other:
+        other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        with contextlib.suppress(OSError):  # Something else may be there already.
+            other.bind(("127.0.0.1", 3000))
+            other.listen()
+        assert _embedded.ui_port() not in {None, 3000}
+    monkeypatch.setattr(_embedded, "find_spec", lambda name: None)
+    assert _embedded.ui_port() is None

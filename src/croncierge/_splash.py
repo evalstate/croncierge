@@ -65,7 +65,9 @@ def _bell() -> Text:
     return art
 
 
-def show(address: str, console: Console | None = None) -> None:
+def show(
+    address: str, dagster: str | None = None, *, console: Console | None = None
+) -> None:
     """Print the splash screen, unless the output goes to a file or another program."""
     console = console or Console(stderr=True)
     if not console.is_terminal:
@@ -74,6 +76,8 @@ def show(address: str, console: Console | None = None) -> None:
     links.add_column(style="dim")
     links.add_column()
     links.add_row("Server", address)
+    if dagster:
+        links.add_row("Dagster", dagster)
     links.add_row("Docs", DOCS)
     name = Text.assemble(
         ("Cron", "bold #5c96f0"),

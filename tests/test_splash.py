@@ -8,29 +8,31 @@ from fastmcp import FastMCP
 from rich.console import Console
 from support import build_server
 
-from croncierge import _splash
+from croncierge import Clocks, Croncierge, _splash
 
 ADDRESS = "http://127.0.0.1:8765/mcp"
 
 
-def printed(*, encoding="utf-8", **options):
+def printed(*, encoding="utf-8", dagster=None, **options):
     raw = io.BytesIO()
     file = io.TextIOWrapper(raw, encoding=encoding)
-    _splash.show(ADDRESS, Console(file=file, legacy_windows=False, **options))
+    console = Console(file=file, legacy_windows=False, **options)
+    _splash.show(ADDRESS, dagster, console=console)
     file.flush()
     return raw.getvalue().decode(encoding)
 
 
 @pytest.fixture
 def shown(monkeypatch):
-    """The addresses that a splash screen was shown for, without serving anything."""
+    """The addresses on each splash screen shown, without serving anything."""
     addresses = []
 
     async def serve(self, show_banner=True, *args, **kwargs):
         assert not show_banner  # FastMCP's own banner stays off
 
     monkeypatch.setattr(FastMCP, "run_http_async", serve)
-    monkeypatch.setattr(_splash, "show", addresses.append)
+    monkeypatch.setattr(_splash, "show", lambda *shown: addresses.append(shown))
+    monkeypatch.setattr("croncierge.server.ui_port", lambda: None)
     return addresses
 
 
@@ -57,7 +59,7 @@ def test_terminal_that_cannot_fit_the_bell_still_shows_the_address(options):
 async def test_server_shows_its_address(tmp_path, shown):
     server = build_server(tmp_path / "agenda.db")
     await server.run_async(transport="http", host="0.0.0.0", port=9000)
-    assert shown == ["http://127.0.0.1:9000/mcp"]
+    assert shown == [("http://127.0.0.1:9000/mcp", None)]
 
 
 async def test_fastmcp_setting_hides_it(tmp_path, monkeypatch, shown):
@@ -66,3 +68,21 @@ async def test_fastmcp_setting_hides_it(tmp_path, monkeypatch, shown):
     await server.run_async(transport="http")
     await server.run_http_async(show_banner=False)
     assert shown == []
+
+
+def test_terminal_shows_where_dagster_is():
+    options = {"force_terminal": True, "color_system": None, "width": 80}
+    assert "http://127.0.0.1:3000" in printed(
+        dagster="http://127.0.0.1:3000", **options
+    )
+    assert "Dagster" not in printed(**options)
+
+
+async def test_server_shows_dagster_only_with_web_monitors(
+    tmp_path, monkeypatch, shown
+):
+    monkeypatch.setattr("croncierge.server.ui_port", lambda: 3000)
+    for name, plugins in (("all", None), ("clocks", [Clocks()])):
+        server = Croncierge(tmp_path / f"{name}.db", plugins=plugins)
+        await server.run_async(transport="http")
+    assert [dagster for _, dagster in shown] == ["http://127.0.0.1:3000", None]
