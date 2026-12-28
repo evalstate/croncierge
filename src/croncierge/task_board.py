@@ -12,6 +12,7 @@ from fastmcp.tools import ToolResult
 from pydantic import AwareDatetime, BaseModel, Field
 
 from .events import Addressed, Event
+from .message_board import Messages
 from .messages import Sender
 from .plugins import Plugin, Transaction
 
@@ -55,6 +56,7 @@ class TaskRecord(BaseModel):
     labels: list[str] = Field(default_factory=list)
     created_by: str
     created_at: AwareDatetime
+    message_id: str | None = None
     assignee: str | None = None
     # Who has it, or had it last. It can finish late if nobody else took over.
     holder: str | None = None
@@ -92,6 +94,9 @@ class Task(BaseModel):
     )
     created_by: str
     created_at: AwareDatetime
+    message_id: str | None = Field(
+        description="The message that led to it. read_thread shows the conversation."
+    )
     assignee: str | None = Field(description="The only agent who may claim it, if set.")
     holder: str | None = Field(description="Who has claimed it. Null while it's ready.")
     lease_minutes: int | None = Field(description="Null if held without a lease.")
@@ -111,12 +116,22 @@ class Created(Task):
     )
 
 
+class Quote(BaseModel):
+    """The message that led to a task."""
+
+    channel: str
+    agent: str | None
+    text: str
+    at: AwareDatetime
+
+
 class Shown(BaseModel):
     """What the app draws. Listed tasks have only their latest update."""
 
     boards: list[str]
     tasks: list[Task]
     open: Task | None
+    message: Quote | None
 
 
 class TaskEvent(Addressed):
@@ -161,7 +176,8 @@ class TaskFinished(TaskEvent):
 INSTRUCTIONS = (
     "Work that exactly one agent should do: create_task offers it on a board, "
     "claim_task takes it for a limited time, and finish_task reports the result "
-    "to whoever asked. Use blocked_by for work that has to wait for other tasks. "
+    "to whoever asked. If a message led to the work, pass its message_id, and the "
+    "result is posted in its thread too. Use blocked_by for work that has to wait for other tasks. "
     'A worker subscribes to tasks once, e.g. {"agent":"fixer","boards":'
     '["reviews"]}, to hear about new tasks on the reviews board, tasks assigned to '
     "it, and warnings before its leases end. list_tasks shows a "
@@ -233,6 +249,15 @@ def _build(tasks: Plugin, default: int | None) -> None:
         ] = None,
         blocked_by: BlockedBy | None = None,
         labels: Labels | None = None,
+        message_id: Annotated[
+            str | None,
+            Field(
+                min_length=1,
+                max_length=512,
+                description="Event ID of the message that led to this. Its thread gets a "
+                "reply now, which wakes nobody, and another one with the result.",
+            ),
+        ] = None,
     ) -> Created:
         """Offer work that exactly one agent should do. Agents are woken once nothing
         blocks it. subscription in the result wakes you with task.finished."""
@@ -244,11 +269,14 @@ def _build(tasks: Plugin, default: int | None) -> None:
                 labels=list(dict.fromkeys(labels or [])),
                 created_by=from_,
                 created_at=tx.now,
+                message_id=message_id,
                 assignee=assignee,
                 lease_minutes=default,
             )
             depend(tx, task, blocked_by or [])
             settle(tx, task, "created", from_=from_)
+            if message_id is not None:
+                answer(task, f"Created a task on {board}: {title}", from_, [])
             subscription = {"name": tasks.name, "arguments": {"agent": from_}}
             return Created(**dict(view(tx, task)), subscription=subscription)
 
@@ -421,6 +449,8 @@ def _build(tasks: Plugin, default: int | None) -> None:
                     **about(task),
                 ),
             )
+            if task.message_id is not None:
+                post_result(task, task.message_id, from_, skip=wake)
             for waiting in dependents(tx, task):
                 if task.cancelled:
                     lose(tx, waiting, task, f"was cancelled: {result}")
@@ -495,6 +525,7 @@ def _build(tasks: Plugin, default: int | None) -> None:
                     and (agent is None or agent == (each.holder or each.assignee))
                 ],
                 open=view(tx, opened, full=True) if opened else None,
+                message=quote(opened.message_id) if opened else None,
             )
             text = as_text(shown, tx.now)
         return ToolResult(
@@ -531,6 +562,63 @@ def _build(tasks: Plugin, default: int | None) -> None:
             if not task.finished:
                 for waiting in dependents(tx, task):
                     lose(tx, waiting, task, "was deleted with its board.")
+
+    def answer(task: TaskRecord, text: str, from_: str, to: list[str]) -> None:
+        """Reply to the message that led to a task."""
+        try:
+            messages = tasks.get_plugin(Messages)
+        except ValueError:
+            raise ValueError(
+                "message_id needs the messages plugin, which is turned off."
+            ) from None
+        messages.publish(
+            None,
+            text,
+            context={"task_id": task.task_id, "board": task.board},
+            from_=from_,
+            to=to,
+            in_reply_to=task.message_id,
+        )
+
+    def post_result(
+        task: TaskRecord, message_id: str, from_: str, skip: set[str]
+    ) -> None:
+        """Tell everyone in the thread, except those who get task.finished."""
+        outcome = "Cancelled" if task.cancelled else "Finished"
+        try:
+            thread = conversation(message_id)
+            people = {
+                name
+                for post in thread.messages
+                for name in (post.from_, *(post.to or ()))
+            }
+            to = sorted(people - {None, from_, *skip})
+            answer(task, f"{outcome} “{task.title}”: {task.result}", from_, to)
+        except ValueError:
+            # The thread is gone or closed. That can't stop the task from finishing.
+            return
+
+    def conversation(message_id: str):
+        return tasks.get_plugin(Messages).read_thread(message_id, limit=10_000)
+
+    def quote(message_id: str | None) -> Quote | None:
+        """None if the message is gone, or messages are turned off."""
+        if message_id is None:
+            return None
+        try:
+            thread = conversation(message_id)
+        except ValueError:
+            return None
+        for post in thread.messages:
+            if post.message_id == message_id:
+                text = post.message
+                return Quote(
+                    channel=thread.channel,
+                    agent=post.from_,
+                    text=text if len(text) <= 1000 else f"{text[:1000]}…",
+                    at=post.posted_at,
+                )
+        return None
 
     def settle(
         tx: Transaction,
@@ -653,6 +741,9 @@ def as_text(shown: Shown, now: datetime) -> str:
     """The tasks on show, for a model to read or for a host without apps."""
     if task := shown.open:
         lines = [line(task, now), task.description or ""]
+        if quoted := shown.message:
+            who = f"{quoted.agent or 'unknown'} in #{quoted.channel}"
+            lines.append(f"  From a message by {who}: {quoted.text}")
         lines += [f"  Waits for {d.title} ({d.status})" for d in task.blocked_by]
         lines += [
             f"  {u.at:%b %d %H:%M} UTC, {u.agent}: {u.text}" for u in task.updates

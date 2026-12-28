@@ -441,6 +441,48 @@ def test_mistakes_have_clear_errors(tmp_path):
         Plugin("notes", retention="forever")
 
 
+def test_one_plugin_can_use_another_in_the_same_transaction(store):
+    class Shelf(Plugin):
+        def keep(self, key, *, fail=False):
+            with self.transaction() as tx:
+                tx.put(key, Note(key=key, book="w", text=""))
+                if fail:
+                    raise ValueError("full")
+
+        def keys(self):
+            with self.transaction(write=False) as tx:
+                return [note.key for note in tx.find(Note)]
+
+    shelf, notes = Shelf("shelf"), Plugin("notes")
+    with pytest.raises(RuntimeError, match="Add 'notes'"):
+        notes.get_plugin(Shelf)
+    server = build_server(store=store(), monitors=False, scheduler="local")
+    server.add_plugin(notes)
+    with pytest.raises(ValueError, match="no Shelf plugin"):
+        notes.get_plugin(Shelf)
+    server.add_plugin(shelf)
+    assert notes.get_plugin(Shelf) is shelf
+
+    with notes.transaction() as tx:
+        shelf.keep("a")
+        # An error in the other plugin undoes its part, and this one can go on.
+        with pytest.raises(ValueError, match="full"):
+            shelf.keep("b", fail=True)
+        tx.put("c", Note(key="c", book="w", text=""))
+        assert shelf.keys() == ["a"]
+    with pytest.raises(LookupError), notes.transaction():
+        shelf.keep("d")
+        raise LookupError
+    assert shelf.keys() == ["a"]
+    with (
+        notes.transaction(write=False) as tx,
+        pytest.raises(RuntimeError, match="only reads"),
+    ):
+        shelf.keep("e")
+    with notes.transaction() as tx:
+        assert tx.get(Note, "c") and not tx.get(Note, "a")
+
+
 def test_naive_timer_is_rejected(tmp_path):
     notes = Plugin("notes")
 

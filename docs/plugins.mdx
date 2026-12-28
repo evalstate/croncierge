@@ -138,6 +138,30 @@ Everything in a transaction is saved together, including events and timers. If t
 
 A new field in a model needs a default, so that older records can still be loaded. Renaming a model, a timer or the plugin leaves the data that was saved under the old name behind.
 
+## Using another plugin
+
+`reservations.get_plugin(Messages)` returns another plugin of the same server, and raises a `ValueError` if that one is turned off. Its methods can be called inside a transaction, and what they save becomes part of it. This is how a [task](/tasks#tasks-from-messages) posts its result in a thread.
+
+```python
+from croncierge import Messages
+
+
+@reservations.tool
+def release(place: str, from_: Sender) -> None:
+    """Give a place back early, and tell the others."""
+    messages = reservations.get_plugin(Messages)
+    with reservations.transaction() as tx:
+        current = tx.get(Reservation, place)
+        if current is None or current.agent != from_:
+            raise ValueError(f"You don't have {place}.")
+        tx.delete(Reservation, place)
+        tx.cancel_timer(expired, place)
+        tx.emit(place, Free(place=place))
+        messages.publish("staging", f"{place} is free again.", from_=from_)
+```
+
+If the other plugin raises an error, only its own changes are undone, so the code can catch the error and go on.
+
 ## Timers
 
 `tx.set_timer(handler, key, at)` calls a function with `@reservations.timer` at a certain time, even if the server has restarted in between. Setting a timer again with the same handler and key moves it, and `tx.cancel_timer(handler, key)` cancels it. If the function raises an error, its changes are undone and it runs again a minute later.

@@ -511,6 +511,98 @@ async def test_listing_and_deleting_a_board(client):
     assert await ids() == [other["task_id"]]
 
 
+async def ask(client, **options):
+    options = {"channel": "builds", "message": "A test fails.", "from_": "ci"} | options
+    return (await call(client, "post", **options))["event_id"]
+
+
+async def replies(client, message_id):
+    thread = await call(client, "read_thread", message_id=message_id)
+    return [(m["from"], m["to"], m["message"]) for m in thread["messages"][1:]]
+
+
+async def test_a_task_from_a_message_replies_when_created_and_finished(client):
+    message_id = await ask(client, to=["lead", "watcher"])
+    lead = Agent(client, "lead")
+    await lead.hears()
+    task = await create(client, message_id=message_id)
+    assert task["message_id"] == message_id
+    created = ("lead", [], "Created a task on reviews: Review")
+    assert await replies(client, message_id) == [created]
+
+    await claim(client, task, "fixer")
+    await update(client, task, "fixer", "Halfway")
+    await finish(client, task, "fixer", "Waits longer now.")
+    # The creator is in the thread too, but task.finished already tells it.
+    finished = ("fixer", ["ci", "watcher"], "Finished “Review”: Waits longer now.")
+    assert await replies(client, message_id) == [created, finished]
+    assert await lead.hears() == ["task.finished"]
+    thread = await call(client, "read_thread", message_id=message_id)
+    assert thread["messages"][-1]["context"] == {
+        "task_id": task["task_id"],
+        "board": "reviews",
+    }
+
+
+async def test_a_message_can_lead_to_several_tasks(client):
+    message_id = await ask(client)
+    await create(client, message_id=message_id)
+    dropped = await create(client, message_id=message_id)
+    released = await claim(client, dropped, "fixer")
+    await finish(client, released, "fixer", "Can't", outcome="released")
+    await finish(client, dropped, "lead", "Not needed", outcome="cancelled")
+    assert [text for *_, text in await replies(client, message_id)] == [
+        "Created a task on reviews: Review",
+        "Created a task on reviews: Review",
+        "Cancelled “Review”: Not needed",
+    ]
+
+
+async def test_a_task_needs_a_message_that_exists(client):
+    with pytest.raises(ToolError, match="Message not found"):
+        await create(client, message_id="nope")
+    assert await listed(client) == []
+
+
+@pytest.mark.parametrize("how", ["paused", "deleted"])
+async def test_a_closed_thread_cannot_stop_a_task_from_finishing(client, how):
+    message_id = await ask(client)
+    task = await create(client, message_id=message_id)
+    if how == "paused":
+        await call(client, "update_channel", name="builds", paused=True)
+    else:
+        await call(client, "delete_channel", name="builds")
+    await claim(client, task, "fixer")
+    assert (await finish(client, task, "fixer"))["status"] == "done"
+
+
+async def test_the_app_shows_the_message(client):
+    message_id = await ask(client)
+    task = await create(client, message_id=message_id)
+
+    async def opened():
+        return await client.call_tool("show_tasks", {"task": task["task_id"]})
+
+    shown = await opened()
+    quoted = shown.structured_content["message"]
+    assert (quoted["channel"], quoted["agent"], quoted["text"]) == (
+        "builds",
+        "ci",
+        "A test fails.",
+    )
+    assert "From a message by ci in #builds: A test fails." in shown.content[0].text
+    await call(client, "delete_message", message_id=message_id, from_="ci")
+    assert (await opened()).structured_content["message"] is None
+
+
+async def test_message_id_needs_the_messages_plugin(tmp_path):
+    server = Croncierge(tmp_path / "broker.db", plugins=[Tasks()], scheduler="local")
+    async with Client(server) as client:
+        with pytest.raises(ToolError, match="messages plugin, which is turned off"):
+            await create(client, message_id="any")
+        await create(client)
+
+
 def test_the_task_board_uses_only_the_public_api():
     tree = ast.parse(Path(task_board.__file__).read_text())
     imported = {
@@ -519,7 +611,14 @@ def test_the_task_board_uses_only_the_public_api():
         if isinstance(node, ast.ImportFrom) and node.level
         for name in node.names
     }
-    assert imported == {"Plugin", "Transaction", "Addressed", "Event", "Sender"}
+    assert imported == {
+        "Addressed",
+        "Event",
+        "Messages",
+        "Plugin",
+        "Sender",
+        "Transaction",
+    }
     assert imported <= set(croncierge.__all__)
     private = {
         node.attr
