@@ -3,7 +3,14 @@ title: "X posts"
 description: "New posts from a public X account."
 ---
 
-The X monitor reports new posts from one account. It’s experimental, and has only been tested with simulated responses from the X API. The server needs [access to that API](#connect-the-x-api), and X can charge for each check, even when there are no new posts.
+The X monitor reports new posts from one account. It’s experimental, and has only been tested with simulated responses from the X API. X can charge the owner of the token for each check, even when there are no new posts.
+
+```bash
+export X_BEARER_TOKEN=...
+uvx croncierge --enable x
+```
+
+An agent can then follow an account from a prompt like this one.
 
 <Prompt description="Follow NASA on X">
 Subscribe to Croncierge’s X monitor for @NASA. Send me the link and publication time for each new post.
@@ -31,31 +38,21 @@ The agent then [subscribes](/subscriptions) to the monitor by name.
 
 The `x.post` event has the post’s `id`, `username`, `url` and `created_at`. It leaves out the text.
 
-## Connect the X API
+## Limits
 
-This file connects the API and limits the monitor to one account. Without `allowed_accounts`, agents can follow any public account.
+Everyone who can use the server can start checks that X charges for, so it should have a [token](/hosting#authentication) of its own. This file also limits the monitor to one account. It replaces `--enable x`, and still reads `X_BEARER_TOKEN`.
 
 ```python x_server.py
-import os
-
 from croncierge.x_posts import x_monitor_type
 
-monitor_types = [
-    x_monitor_type(
-        bearer_token=os.environ["X_BEARER_TOKEN"],
-        allowed_accounts=["nasa"],
-        max_pages=5,
-    )
-]
+monitor_types = [x_monitor_type(allowed_accounts=["nasa"], max_pages=5)]
 ```
-
-With `X_BEARER_TOKEN` set in the environment, this starts a server that uses it.
 
 ```bash
-uvx croncierge --db posts.db --monitor-module ./x_server.py
+uvx croncierge --monitor-module ./x_server.py
 ```
 
-Everyone who can use the server can start checks that X charges for, so it should have a [token](/hosting#authentication). With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), the file and the bearer token belong on its workers.
+With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), the workers need the token, and the file if there is one.
 
 `max_pages` limits how much one check reads, in pages of up to 100 posts. If there are more new posts than that, the monitor stops and reports none of them. A higher limit, up to 32, lets it continue, and a new monitor starts again from the latest posts.
 

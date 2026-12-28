@@ -52,7 +52,7 @@ Custom plugins use the same API as the built-in ones. This one keeps track of bu
 ```python
 from pydantic import BaseModel
 
-from croncierge import Croncierge, Plugin
+from croncierge import Plugin
 
 builds = Plugin("builds", follow="branches")
 
@@ -77,13 +77,9 @@ def report_build(branch: str, passed: bool) -> str:
         if last and last.passed and not passed:
             tx.emit(branch, Broke(branch=branch))
     return "Recorded."
-
-
-if __name__ == "__main__":
-    server = Croncierge("builds.db")
-    server.add_plugin(builds)
-    server.run(transport="http", host="127.0.0.1", port=8765)
 ```
+
+`uvx croncierge --plugin ./builds.py` starts a server with it.
 
 CI calls `report_build` after every build, and agents subscribe to `builds` with `{"branches": ["main"]}`. [`uvx croncierge listen`](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx#from-a-terminal) prints every event on the server in a terminal, including the ones from custom plugins. [Writing a plugin](https://github.com/jlowin/croncierge/blob/main/docs/plugins.mdx) covers the rest of the API, and [Testing](https://github.com/jlowin/croncierge/blob/main/docs/testing.mdx) shows how to try one out.
 

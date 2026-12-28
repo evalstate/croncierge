@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import logging
 import re
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -19,6 +19,7 @@ from fastmcp.server.providers import LocalProvider
 from pydantic import BaseModel, TypeAdapter
 from pydantic_core import to_json
 
+from . import _env
 from ._apps import MIME_TYPE, build_page
 from .definitions import (
     DEFAULT_RETENTION,
@@ -307,6 +308,7 @@ class Plugin(LocalProvider):
         instructions: str = "",
         retention: str | None = DEFAULT_RETENTION,
         follow: str = "names",
+        env: str | Sequence[str] = (),
     ) -> None:
         """
         Args:
@@ -317,6 +319,8 @@ class Plugin(LocalProvider):
                 them. FastMCP then holds each one just long enough to deliver it.
             follow: What a subscription calls the list of names to hear about, such as
                 boards.
+            env: Environment variables it reads, such as an API key. The server names
+                any that is missing when it starts.
         """
         super().__init__()
         self.name = TypeAdapter(Topic).validate_python(name)
@@ -328,6 +332,7 @@ class Plugin(LocalProvider):
         if not follow.isidentifier() or follow in ("agent", "types", "all"):
             raise ValueError("Use a plain word for follow, such as boards.")
         self.follow = follow
+        self.env = _env.names(env)
         self._filter: Filter | None = None
         self._feed_type = getattr(type(self), "_feed_type", self.name)
         self.events: dict[str, type[BaseModel]] = {}

@@ -15,6 +15,7 @@ from fastmcp import FastMCP
 from fastmcp_events import WebhookDelivery, subscribe_events
 from pydantic import BaseModel
 
+from . import _env
 from ._deployment import DeploymentSync
 from ._embedded import EmbeddedDagster
 from ._location import DagsterDeployment
@@ -98,6 +99,9 @@ class Broker:
 
     def offer(self, plugin: Plugin) -> None:
         """Let agents create what is in a plugin."""
+        _env.check(plugin.name, plugin.env)
+        for each in plugin._types.values():
+            _env.check(f"The {each.name} monitor", _env.names(each.env))
         for kind in plugin._models:
             if kind in self.models or kind in self.plugins:
                 raise ValueError(f"Duplicate or reserved type: {kind}")

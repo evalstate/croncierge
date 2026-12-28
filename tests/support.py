@@ -74,13 +74,15 @@ def build_server(
     """A server that starts with these channels, clocks and monitors. It has every
     built-in plugin and type of code monitor except those in off, and any others in
     also, which can replace one. Without monitors, it has none of the plugins for them."""
-    own = {each.name for each in types}
+    # Those that need no key.
+    free = [name for name in CODE_MONITORS if name not in ("stock", "x")]
+    own = {getattr(each, "name", each) for each in types}
     made = {
         "messages": lambda: Messages([i for i in items if isinstance(i, Channel)]),
         "clocks": lambda: Clocks([i for i in items if isinstance(i, Clock)]),
         "code-monitors": lambda: CodeMonitors(
             [i for i in items if not isinstance(i, (Channel, Clock))],
-            types=[*(n for n in CODE_MONITORS if n not in own), *types],
+            types=[*(n for n in free if n not in own), *types],
             module=module,
             sites=sites,
         ),

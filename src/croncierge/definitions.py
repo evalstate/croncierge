@@ -220,8 +220,10 @@ CODE_MONITORS = {
     "npm": "npm",
     "pypi": "pypi",
     "statuspage": "statuspage",
+    "stock": "stock",
     "uptime": "uptime",
     "weather": "rain",
+    "x": "x",
 }
 # The plugin for each saved type. "ai" is a decision monitor from 0.1.0a1.
 _PLUGINS = {
@@ -251,8 +253,8 @@ def _names(fields: str | tuple[str, ...] | None) -> set[str]:
 class MonitorType(Generic[Settings]):
     """An operator-supplied, synchronous factory for a configured producer.
 
-    Keep credentials in the factory's closure. The config is visible to every
-    client of this server. Do I/O in poll() or the upstream client, never here.
+    Read credentials from the environment, and name the variables in env. The config is
+    visible to every client of this server. Do I/O in poll() or the upstream client, never here.
     """
 
     name: str
@@ -260,6 +262,9 @@ class MonitorType(Generic[Settings]):
     build: Callable[[Settings], Producer]
     # Opt in only when changing this setting cannot change upstream identity.
     cadence_field: str | tuple[str, ...] | None = None
+    # Environment variables it reads, such as an API key. The server names any that is
+    # missing when it starts.
+    env: str | tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         TypeAdapter(Topic).validate_python(self.name)

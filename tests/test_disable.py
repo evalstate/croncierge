@@ -13,8 +13,10 @@ from test_postgres import dsn  # noqa: F401
 from croncierge import Clocks, CodeMonitors, Croncierge, Messages, Tasks
 from croncierge._ai import installed
 from croncierge._builtin import default_plugins
+from croncierge._library import ABOUT
 from croncierge.broker import datetime as real_datetime
 from croncierge.cli import main
+from croncierge.definitions import CODE_MONITORS
 
 OWNED = {
     "activity": ({"show_activity"}, set()),
@@ -237,3 +239,60 @@ async def test_a_saved_monitor_says_how_to_turn_it_back_on(tmp_path, caplog):
 def test_an_unknown_code_monitor_lists_the_choices():
     with pytest.raises(ValueError, match="No code monitor is named 'rss'.*articles"):
         CodeMonitors(types=["rss"])
+
+
+def test_a_missing_variable_stops_the_start_and_is_named(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("APCA_API_KEY_ID", "secret-value")
+    monkeypatch.delenv("APCA_API_SECRET_KEY", raising=False)
+    monkeypatch.setattr(Croncierge, "run", lambda *_, **__: None)
+
+    def start(*args):
+        command = ["croncierge", "--db", str(tmp_path / "b.db"), *args]
+        monkeypatch.setattr("sys.argv", command)
+        main()
+
+    with pytest.raises(SystemExit):
+        start("--enable", "stock")
+    error = capsys.readouterr().err
+    assert "stock monitor needs APCA_API_SECRET_KEY." in error
+    assert "secret-value" not in error and "APCA_API_KEY_ID" not in error
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "another")
+    start("--enable", "stock")
+
+
+def test_a_plugin_file_works_from_the_command_line(tmp_path, monkeypatch, capsys):
+    file = tmp_path / "reviews.py"
+    file.write_text(
+        "from croncierge import Plugin\n"
+        "reviews = Plugin('reviews', instructions='Ask for a review.', env='R_KEY')\n"
+        "same = reviews\n"
+        "@reviews.tool\n"
+        "def ask() -> str:\n    return 'asked'\n"
+    )
+    servers = []
+    monkeypatch.setattr(Croncierge, "run", lambda self, **_: servers.append(self))
+
+    def run(*args):
+        monkeypatch.setattr("sys.argv", ["croncierge", *args])
+        main()
+
+    run("plugins", "--plugin", str(file))
+    shown = capsys.readouterr().out
+    assert "Needs R_KEY (not set)" in shown and "Ask for a review." in shown
+    start = ["--db", str(tmp_path / "b.db"), "--plugin", str(file)]
+    with pytest.raises(SystemExit):
+        run(*start)
+    assert "reviews needs R_KEY" in capsys.readouterr().err
+    monkeypatch.setenv("R_KEY", "value")
+    run(*start)
+    assert "reviews" in servers[-1]._broker.plugins
+    with pytest.raises(SystemExit):
+        run("--plugin", str(tmp_path / "missing.py"))
+    assert "FileNotFoundError" in capsys.readouterr().err
+
+
+def test_every_plugin_is_described():
+    assert ABOUT.keys() == {*default_plugins(), *CODE_MONITORS} | {
+        "agent-monitors",
+        "decision-monitors",
+    }

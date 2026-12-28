@@ -13,7 +13,7 @@ from pathlib import Path
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 from fastmcp_events import WebhookDelivery
 
-from . import _listen
+from . import _library, _listen
 from ._builtin import default_plugins
 from ._location import DagsterDeployment
 from .catalog import public_monitor, public_sources, resolve_source
@@ -111,6 +111,19 @@ def main() -> None:
         dest="command", title="commands", metavar="[command]"
     )
     commands.add_parser("sources", help="Browse public sources to watch, offline")
+    library = commands.add_parser(
+        "plugins",
+        help="List the plugins and monitors a server can have, and what each one needs",
+        allow_abbrev=False,
+    )
+    for each in (library, parser):
+        each.add_argument(
+            "--plugin",
+            action="append",
+            default=[],
+            metavar="FILE",
+            help="Python file or module with a plugin of your own. Repeat for more.",
+        )
     listen = commands.add_parser(
         "listen",
         help="Print every event from a running server",
@@ -233,6 +246,12 @@ def main() -> None:
         for info in public_sources():
             print(f"{info.id:<37} {info.every_seconds / 60:>2g}m  {info.description}")
         return
+    if args.command == "plugins":
+        try:
+            _library.show(sorted(plugins), args.plugin)
+        except ValueError as exc:
+            library.error(str(exc))
+        return
     if args.command == "dev":
         _dev(dev, args.target, args.flags)
         return
@@ -320,12 +339,18 @@ def main() -> None:
     if args.site and not {"code-monitors", "decision-monitors"} & plugins.keys():
         parser.error("--site needs decision monitors or code monitors.")
     try:
+        own = [each for source in args.plugin for each in _library.load(source)]
+        if len({each.name for each in own}) < len(own):
+            raise ValueError("Two of your plugins have the same name.")
+        # One with the name of a built-in plugin takes its place.
+        taken = {each.name for each in own}
+        builds = [build for name, build in sorted(plugins.items()) if name not in taken]
         server = Croncierge(
             None if dsn else args.db,
             store=PostgresStore(dsn) if dsn else None,
             auth=auth,
             webhooks=hooks,
-            plugins=[build() for _, build in sorted(plugins.items())],
+            plugins=[*(build() for build in builds), *own],
             scheduler=scheduler,
         )
     except ImportError:

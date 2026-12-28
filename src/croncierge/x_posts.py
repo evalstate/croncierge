@@ -16,11 +16,13 @@ from pydantic import (
     TypeAdapter,
 )
 
+from . import _env
 from ._http import PublicMonitor, client, snapshot
 from .catalog import Interval, interval_seconds
 from .definitions import MonitorType
 from .monitors import Batch
 
+TOKEN = "X_BEARER_TOKEN"
 _API = "https://api.x.com/2/users"
 logger = logging.getLogger(__name__)
 _ID = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,18}$")]
@@ -87,7 +89,7 @@ class _Page(BaseModel):
 @dataclass(frozen=True)
 class _Timeline(PublicMonitor):
     username: str = field(kw_only=True)
-    token: SecretStr = field(kw_only=True, repr=False)
+    token: SecretStr | None = field(kw_only=True, repr=False)
     max_pages: int = field(kw_only=True)
 
     async def poll(self, cursor: str | None) -> Batch | None:
@@ -96,8 +98,9 @@ class _Timeline(PublicMonitor):
             raise ValueError(
                 "X polling stopped. Increase max_pages or create a new baseline."
             )
+        token = self.token or _token(_env.read(TOKEN))
         async with client() as http:
-            http.headers["Authorization"] = f"Bearer {self.token.get_secret_value()}"
+            http.headers["Authorization"] = f"Bearer {token.get_secret_value()}"
             if position is None:
                 lookup = await snapshot(
                     http, f"{_API}/by/username/{self.username}", None
@@ -132,16 +135,16 @@ class _Timeline(PublicMonitor):
                         raise ValueError("X returned an unexpected author.")
                     if int(post.id) > int(position.since_id or 0):
                         posts[post.id] = post
-                token = page.meta.next_token
-                if token is None:
+                following = page.meta.next_token
+                if following is None:
                     break
-                if token in tokens or not page.data:
+                if following in tokens or not page.data:
                     raise ValueError("X returned an invalid pagination sequence.")
                 if cursor is None:
                     # Reverse chronological. Older baseline pages are unnecessary.
                     break
-                tokens.add(token)
-                params["pagination_token"] = token
+                tokens.add(following)
+                params["pagination_token"] = following
             else:
                 # Persist a stop without moving since_id or publishing a partial page.
                 logger.warning(
@@ -171,25 +174,20 @@ class _Timeline(PublicMonitor):
 
 def x_monitor_type(
     *,
-    bearer_token: str,
+    bearer_token: str | None = None,
     allowed_accounts: Iterable[str] | None = None,
     max_pages: int = 5,
 ) -> MonitorType[XConfig]:
-    """Enable X reads on a trusted broker. Omit allowed_accounts to allow all handles.
+    """Follow X accounts. X charges the owner of the token for reads.
 
-    An operator must supply the same factory to an external Dagster sensor.
-    On overflow, paid reads stop until max_pages increases or the monitor is recreated.
+    The token is X_BEARER_TOKEN in the environment unless bearer_token has one. Omit
+    allowed_accounts to allow every account. If a check would read more than max_pages,
+    paid reads stop until max_pages increases or the monitor is recreated.
     """
-    if (
-        not bearer_token
-        or not bearer_token.isascii()
-        or not bearer_token.isprintable()
-        or " " in bearer_token
-    ):
-        raise ValueError("Provide an X API bearer token.")
+    if bearer_token is not None:
+        _token(bearer_token)
     if type(max_pages) is not int or not 1 <= max_pages <= 32:
         raise ValueError("Choose 1 to 32 timeline pages per check.")
-    secret = SecretStr(bearer_token)
     if isinstance(allowed_accounts, str):
         raise TypeError("Supply a collection of X usernames.")
     validate = TypeAdapter(_Username).validate_python
@@ -207,8 +205,15 @@ def x_monitor_type(
             username=config.username,
             every=interval_seconds(config.every),
             model=XPost,
-            token=secret,
+            token=_token(bearer_token) if bearer_token else None,
             max_pages=max_pages,
         )
 
-    return MonitorType("x", XConfig, build, cadence_field="every")
+    env = () if bearer_token else TOKEN
+    return MonitorType("x", XConfig, build, cadence_field="every", env=env)
+
+
+def _token(value: str) -> SecretStr:
+    if not value or not value.isascii() or not value.isprintable() or " " in value:
+        raise ValueError("Provide an X API bearer token.")
+    return SecretStr(value)

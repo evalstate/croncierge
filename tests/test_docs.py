@@ -30,6 +30,7 @@ from support import build_server, next_push, sent, serve, skip_ahead
 
 from croncierge import (
     AllowedWebhooks,
+    Croncierge,
     Monitor,
     catalog,
     npm,
@@ -769,13 +770,9 @@ async def test_configurable_wheels_type_from_guide(tmp_path, monkeypatch):
 
 
 async def test_plugins_guide_announces_a_free_place(tmp_path, monkeypatch):
-    namespace = example(
-        tmp_path,
-        "plugins.mdx",
-        "reservations.py",
-        **{'"broker.db"': repr(str(tmp_path / "broker.db"))},
-    )
-    server = namespace["server"]
+    namespace = example(tmp_path, "plugins.mdx", "reservations.py")
+    server = Croncierge(tmp_path / "broker.db")
+    server.add_plugin(namespace["reservations"])
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         filters = {"places": ["staging"]}
         cursor = (await poll_events_mcp(client, "reservations", filters)).cursor
