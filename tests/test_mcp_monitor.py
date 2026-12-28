@@ -4,7 +4,8 @@ import asyncio
 import json
 import logging
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
-from typing import cast
+from types import MappingProxyType
+from typing import Any, cast
 
 import pytest
 from fastmcp import Client, FastMCP
@@ -15,14 +16,11 @@ from fastmcp_events import (
     poll_events_mcp,
     subscribe_events,
 )
+from pydantic import BaseModel
 from support import build_server, serve
 
-from croncierge import (
-    MESSAGE_EVENT,
-    MCPMonitor,
-    Message,
-    SQLiteStore,
-)
+from croncierge import MCPMonitor, SQLiteStore
+from croncierge.messages import MESSAGE_EVENT
 
 FORWARDED = "io.croncierge/forwarded"
 SOURCE = "review-relay"
@@ -34,7 +32,20 @@ def client(url):
     return Client(url, extensions=[EventsClientExtension()])
 
 
+class Message(BaseModel):
+    """What the upstream server sends."""
+
+    topic: str
+    message: str
+    context: dict[str, Any] = {}
+
+    def for_subscription(self, topic: str) -> "Message | None":
+        return self if self.topic == topic else None
+
+
 class ReviewRelay(MCPMonitor):
+    event_models = MappingProxyType({SOURCE: Message})
+
     def transform(self, event: EventOccurrence) -> Message | None:
         assert event.data["context"]["branch"] != "must-not-forward"
         if event.data["context"].get("ready") is not True:
@@ -326,6 +337,22 @@ def test_mcp_feed_rejects_async_transform_at_construction():
     async def transform(self, event: EventOccurrence) -> Message | None:
         return None
 
-    invalid = type("AsyncRelay", (MCPMonitor,), {"transform": transform})
+    invalid = type("AsyncRelay", (ReviewRelay,), {"transform": transform})
     with pytest.raises(TypeError, match="transform must be synchronous"):
         invalid(SOURCE, client=lambda: client(FastMCP("Unused")), event=MESSAGE_EVENT)
+
+
+async def test_a_relay_can_come_from_a_monitor_module(tmp_path):
+    module = tmp_path / "relays.py"
+    module.write_text("""from fastmcp import Client
+from pydantic import BaseModel
+from croncierge import MCPMonitor
+class Ready(BaseModel): pass
+class Relay(MCPMonitor):
+    event_models = {"review.ready": Ready}
+    def transform(self, event): return None
+monitors = [Relay("relayed", client=lambda: Client("http://127.0.0.1:1"), event="x")]
+""")
+    server = build_server(tmp_path / "server.db", module=module)
+    [found] = await server.list_monitors()
+    assert found.name == "relayed"

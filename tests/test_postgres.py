@@ -188,13 +188,19 @@ async def test_detached_job_delivers_to_an_mcp_subscriber_and_waits_for_a_server
     broker = PostgresStore(dsn)
     worker = PostgresStore(dsn, existing=True)
     script = """
-from croncierge import Batch, Monitor, MonitorType, Message
+from croncierge import Batch, Monitor, MonitorType
 from pydantic import BaseModel
+
+class Message(BaseModel):
+    topic: str
+    message: str
 
 class Options(BaseModel):
     station: str
 
 class Observation(Monitor):
+    event_models = {"observation": Message}
+
     async def poll(self, cursor):
         current = str(int(cursor or "0") + 1)
         return Batch(current, {current: Message(topic=self.name, message=current)})

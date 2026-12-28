@@ -16,7 +16,7 @@ from fastmcp_events import (
 from mcp.shared.exceptions import MCPError
 from support import build_server, serve
 
-from croncierge import AllowedWebhooks, create_server
+from croncierge import AllowedWebhooks, Croncierge
 from croncierge.sqlite import SQLiteStore
 
 
@@ -34,11 +34,11 @@ def test_only_approved_webhook_origins(tmp_path):
         with pytest.raises(MCPError):
             hooks._check_target(url, secret)
     with pytest.raises(ValueError):
-        create_server(tmp_path / "cron.db", webhooks=hooks)
+        Croncierge(tmp_path / "cron.db", webhooks=hooks)
 
 
 async def test_transport_filters_and_live_start(tmp_path):
-    server = create_server(tmp_path / "cron.db")
+    server = Croncierge(tmp_path / "cron.db")
     async with (
         Client(server, extensions=[EventsClientExtension()]) as client,
         asyncio.timeout(10),
@@ -78,7 +78,7 @@ async def test_transport_filters_and_live_start(tmp_path):
 
 
 async def test_successful_creation_matches_saved_clock_at_calendar_limit(tmp_path):
-    async with Client(create_server(tmp_path / "calendar.db")) as client:
+    async with Client(Croncierge(tmp_path / "calendar.db")) as client:
         result = await client.call_tool(
             "create_clock",
             {"name": "archive", "when": "every 366d", "start": "9998-12-31T12:00Z"},
@@ -102,7 +102,7 @@ async def test_clock_events_go_through_fastmcp_and_nothing_keeps_them(
         await emit(self, event, **kwargs)
 
     monkeypatch.setattr(EventsExtension, "emit", watched)
-    server = create_server(tmp_path / "failure.db")
+    server = Croncierge(tmp_path / "failure.db")
     async with (
         Client(server, extensions=[EventsClientExtension()]) as client,
         asyncio.timeout(10),

@@ -5,22 +5,16 @@ import time
 from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
 from threading import Event
+from types import MappingProxyType
 
 import httpx2
 import pytest
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, subscribe_events
 from pydantic import BaseModel
-from support import build_server
+from support import Message, build_server
 
-from croncierge import (
-    Batch,
-    Croncierge,
-    Message,
-    Monitor,
-    MonitorType,
-    SQLiteStore,
-)
+from croncierge import Batch, Croncierge, Monitor, MonitorType, SQLiteStore
 from croncierge._producers import check
 from croncierge.definitions import Definition
 
@@ -56,6 +50,8 @@ async def test_dynamic_source_in_sensor_push_and_restart(tmp_path):
     calls = []
 
     class Posts(Monitor):
+        event_models = MappingProxyType({"found": Message})
+
         async def poll(self, cursor):
             calls.append(cursor)
             return Batch("1", {"one": Message(topic=self.name, message=self.name)})
@@ -160,6 +156,8 @@ async def test_pause_during_read_fences_worker_and_excludes_other_sensor(tmp_pat
     started, release = Event(), Event()
 
     class Source(Monitor):
+        event_models = MappingProxyType({"found": Message})
+
         async def poll(self, cursor):
             started.set()
             await asyncio.to_thread(release.wait, 8)
@@ -189,6 +187,8 @@ async def test_bad_row_and_one_failed_commit_leave_other_checks_running(
     path = tmp_path / "broker.db"
 
     class Source(Monitor):
+        event_models = MappingProxyType({"found": Message})
+
         async def poll(self, cursor):
             await asyncio.sleep(0 if self.name == "broken" else 0.03)
             return Batch("new")
@@ -304,6 +304,8 @@ async def test_sensor_status_and_backoff_survive_pause_and_local_transfer(
 
 
 class Stuck(Monitor):
+    event_models = MappingProxyType({"found": Message})
+
     async def poll(self, cursor):
         await asyncio.sleep(30)
 
@@ -322,6 +324,8 @@ async def test_feed_sets_its_own_check_timeout(tmp_path):
 
 
 class Last(Monitor):
+    event_models = MappingProxyType({"found": Message})
+
     async def poll(self, cursor):
         return Batch("end", {"1": Message(topic="last", message="done")}, done=True)
 

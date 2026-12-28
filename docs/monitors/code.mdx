@@ -166,7 +166,7 @@ A monitor becomes `unavailable` if a new version of the code doesn’t accept it
 
 ## Monitor modules
 
-`--monitor-module` takes a Python file or the name of an installed module, such as `my_package.monitors`. The module can define `monitors`, `monitor_types` or both. In Python, the module is an argument of the plugin.
+`--monitor-module` takes a Python file or the name of an installed module, such as `my_package.monitors`. The module can define `monitors`, `monitor_types` or both. `monitors` can include an [`MCPMonitor`](#events-from-another-mcp-server) too. In Python, the module is an argument of the plugin.
 
 ```python
 from croncierge import Croncierge, WebMonitors

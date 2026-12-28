@@ -17,14 +17,7 @@ from pydantic import BaseModel, Field
 from support import build_server, skip_ahead
 from test_postgres import dsn  # noqa: F401
 
-from croncierge import (
-    Addressed,
-    Clocks,
-    Croncierge,
-    Plugin,
-    Sender,
-    SQLiteStore,
-)
+from croncierge import Addressed, Clocks, Croncierge, Plugin, Sender, SQLiteStore
 from croncierge._builtin import PLUGINS
 from croncierge.plugins import _run_timer
 from croncierge.postgres import PostgresStore

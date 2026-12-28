@@ -160,7 +160,7 @@ def _save(
     # A finished feed frees its source for a new one.
     if not feed.completed_at and (public := feed.public_source):
         source, seconds = public
-        catalog = source.key
+        catalog = source.id
         if seconds != source.default_seconds:
             catalog += f":{float(seconds)}"
     fields = (feed.id, feed.model_dump_json(), state, deadline, ttl, catalog)

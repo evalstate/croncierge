@@ -56,11 +56,6 @@ class ClockConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    @model_validator(mode="before")
-    @classmethod
-    def old_name(cls, data: Any) -> Any:
-        return _renamed(data)
-
     when: str = Field(
         description="A delay (in 20m), an interval (every 5m), an ISO time or five-field cron.",
         examples=["in 20m", "every 1h", "2028-06-12T09:00", "0 9 * * 1-5"],
@@ -89,11 +84,9 @@ class ClockConfig(BaseModel):
 
 
 def _renamed(config: Any) -> Any:
-    """Accept until, the earlier name of a clock's stop_at, including in saved clocks."""
+    """Clocks saved by 0.1.0a1 have until, the earlier name of stop_at."""
     if not isinstance(config, dict) or "until" not in config:
         return config
-    if config.get("stop_at") is not None:
-        raise ValueError("Supply stop_at only. until is its old name.")
     renamed = {k: v for k, v in config.items() if k != "until"}
     return renamed | {"stop_at": config["until"]}
 
@@ -186,7 +179,7 @@ class CatalogConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: str = Field(
         description="Public source ID, such as pypi/<package>, npm/<package> or github/<owner>/<repo>.",
-        examples=["status/github", "earthquakes/4.5", "fastmcp"],
+        examples=["status/github", "earthquakes/4.5", "pypi/fastmcp"],
     )
     every: Interval | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -357,7 +350,7 @@ class Definition(BaseModel):
     def checkpoint_config(self) -> dict[str, JsonValue]:
         """Checkpoints and event IDs survive interval edits and equivalent aliases."""
         if public := self.public_source:
-            return {"source": public[0].key}
+            return {"source": public[0].id}
         if self.cadence_field is not None:
             ignored = _names(self.cadence_field)
             return {k: v for k, v in self.config.items() if k not in ignored}
@@ -448,8 +441,6 @@ class Definition(BaseModel):
             changes["paused"] = paused
         clock = self.clock
         if config is not None:
-            if self.type == "clock":
-                config = _renamed(config)
             settings = _settings(models, self.type, self.config | config)
             values = settings.model_dump(mode="json")
             changes["config"] = values

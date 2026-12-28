@@ -19,7 +19,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 from support import serve
 
-from croncierge import AllowedWebhooks, create_server
+from croncierge import AllowedWebhooks, Croncierge
 from croncierge.webhooks import encrypted_store
 
 
@@ -58,7 +58,7 @@ async def test_signed_lease_survives_renewal_restart_and_retry(tmp_path, overdue
             auth = StaticTokenVerifier(
                 tokens={token: {"client_id": "test", "sub": "owner"}}
             )
-            return create_server(
+            return Croncierge(
                 tmp_path / "cron.db", auth=auth, webhooks=hooks
             ).http_app()
 
@@ -161,7 +161,7 @@ async def test_without_a_list_any_receiver_can_confirm_but_not_redirect(tmp_path
     async with serve(receiver, tmp_path) as (origin, tls), asyncio.timeout(15):
         hooks = WebhookDelivery(allow_private_addresses=True, ssl_context=tls)
         auth = StaticTokenVerifier(tokens={"t": {"client_id": "test", "sub": "owner"}})
-        server = create_server(tmp_path / "cron.db", auth=auth, webhooks=hooks)
+        server = Croncierge(tmp_path / "cron.db", auth=auth, webhooks=hooks)
         async with (
             serve(server.http_app()) as (url, _),
             Client(

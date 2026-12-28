@@ -12,7 +12,7 @@ import pytest
 from fastmcp import Client
 from support import build_server, sent
 
-from croncierge import Monitor, MonitorError, SQLiteStore, create_server
+from croncierge import Croncierge, Monitor, MonitorError, SQLiteStore
 from croncierge._ai import PROVIDER_KEYS
 from croncierge._producers import check
 from croncierge.agent_monitors import AgentMonitorConfig, agent_monitor_type
@@ -426,7 +426,7 @@ async def test_agent_guide_example(tmp_path, local):
 
 async def test_dagster_ai_offers_agent_monitors(tmp_path, local, monkeypatch):
     async def tools(name, **settings):
-        server = create_server(tmp_path / name, scheduler="local", **settings)
+        server = Croncierge(tmp_path / name, scheduler="local", **settings)
         async with Client(server) as client:
             return {tool.name: tool for tool in await client.list_tools()}
 
@@ -441,7 +441,7 @@ async def test_saved_question_explains_the_replacement(tmp_path, local):
     path = tmp_path / "old.db"
     config = {"url": "https://example.com/", "question": "Is it open?", "every": "5m"}
     SQLiteStore(path).create(Definition(name="old", type="ai", config=config))
-    async with Client(create_server(path, scheduler="local")) as client:
+    async with Client(Croncierge(path, scheduler="local")) as client:
         result = await client.call_tool("get_monitor", {"name": "old"})
         assert result.structured_content["status"] == "unavailable"
         assert "create_decision_monitor" in result.structured_content["error"]
@@ -459,7 +459,7 @@ def test_embedded_workers_get_provider_keys_only_with_dagster_ai(
     monkeypatch.setenv("OPENAI_API_KEY", "ambient")
 
     def workers(name, **settings):
-        server = create_server(tmp_path / name, **settings)
+        server = Croncierge(tmp_path / name, **settings)
         assert server._broker.embedded
         env = server._broker.embedded._environment()
         return {key: env[key] for key in PROVIDER_KEYS if key in env}

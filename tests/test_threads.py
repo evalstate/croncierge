@@ -11,14 +11,7 @@ from mcp.shared.exceptions import MCPError
 from support import build_server
 from test_postgres import dsn  # noqa: F401
 
-from croncierge import (
-    Channel,
-    Clocks,
-    Croncierge,
-    PostgresStore,
-    SQLiteStore,
-    Tasks,
-)
+from croncierge import Channel, Clocks, Croncierge, PostgresStore, SQLiteStore, Tasks
 from croncierge.definitions import Definition
 from croncierge.plugins import run_timers
 

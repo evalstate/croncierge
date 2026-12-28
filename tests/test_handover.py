@@ -5,9 +5,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastmcp import Client
-from support import build_server
+from support import Message, build_server
 
-from croncierge import Batch, Channel, Message, monitor
+from croncierge import Batch, Channel, monitor
 from croncierge.definitions import Definition
 from croncierge.events import Event
 from croncierge.sqlite import SQLiteStore
@@ -69,7 +69,7 @@ async def test_recent_events_have_pages_and_belong_to_one_clock(tmp_path):
 
 
 async def test_activity_pages_through_saved_and_passing_events(tmp_path):
-    @monitor("numbers", every=0.02)
+    @monitor("numbers", every=0.02, model=Message)
     async def numbers(cursor):
         number = int(cursor or 0) + 1
         if number > 4:

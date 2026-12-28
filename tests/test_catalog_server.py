@@ -20,9 +20,9 @@ from support import EVENT_NAMES, build_server, serve
 
 from croncierge import (
     Batch,
+    Croncierge,
     SourceUpdate,
     WebMonitors,
-    create_server,
     public_monitor,
     public_sources,
 )
@@ -30,7 +30,7 @@ from croncierge.cli import main
 
 UV = "github/astral-sh/uv"
 STATUS = "status/github"
-CATALOG_SAMPLE = {"fastmcp", UV, STATUS, "pypi/pydantic", "earthquakes/4.5"}
+CATALOG_SAMPLE = {"pypi/fastmcp", UV, STATUS, "earthquakes/4.5"}
 
 
 @pytest.fixture(autouse=True)
@@ -53,14 +53,14 @@ def test_catalog_lists_available_sources_and_stable_subscription_arguments():
     assert catalog[UV].event == "web-monitors"
     assert catalog[UV].arguments == {"monitors": [UV]}
     assert "release" in catalog[UV].kinds
-    assert catalog["fastmcp"].event == "web-monitors"
-    assert catalog["fastmcp"].arguments == {"monitors": ["fastmcp"]}
+    assert catalog["pypi/fastmcp"].event == "web-monitors"
+    assert catalog["pypi/fastmcp"].arguments == {"monitors": ["pypi/fastmcp"]}
 
 
 async def test_default_server_advertises_broker_without_installed_catalog_feeds(
     tmp_path,
 ):
-    server = create_server(tmp_path / "agenda.db")
+    server = Croncierge(tmp_path / "agenda.db")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
         feeds = await client.call_tool("list_monitors", {})
@@ -81,16 +81,15 @@ async def test_public_sources_are_listed_offline(tmp_path, monkeypatch):
         pytest.fail("Catalog discovery must not contact upstream")
 
     monkeypatch.setattr("croncierge.catalog._client", unexpected_read)
-    monkeypatch.setattr("croncierge.releases._client", unexpected_read)
-    server = create_server(tmp_path / "agenda.db")
+    server = Croncierge(tmp_path / "agenda.db")
     sources = {source.id: source for source in public_sources()}
     assert CATALOG_SAMPLE <= sources.keys()
-    assert sources["fastmcp"].model_dump() == {
-        "id": "fastmcp",
-        "description": "Stable FastMCP releases on PyPI",
-        "every_seconds": public_monitor("fastmcp").every,
+    assert sources["pypi/fastmcp"].model_dump() == {
+        "id": "pypi/fastmcp",
+        "description": "Stable fastmcp releases on PyPI",
+        "every_seconds": public_monitor("pypi/fastmcp").every,
         "event": "web-monitors",
-        "arguments": {"monitors": ["fastmcp"]},
+        "arguments": {"monitors": ["pypi/fastmcp"]},
         "kinds": ("major", "minor", "patch"),
     }
     with pytest.raises(ValueError, match="Unknown source"):
@@ -114,7 +113,7 @@ async def test_disable_catalog_hides_public_create_tools(tmp_path):
 
 
 async def test_installed_fastmcp_feed_exposes_typed_schema(tmp_path, monkeypatch):
-    source = public_monitor("fastmcp")
+    source = public_monitor("pypi/fastmcp")
 
     async def read(self, cursor):
         return None
@@ -123,13 +122,13 @@ async def test_installed_fastmcp_feed_exposes_typed_schema(tmp_path, monkeypatch
     server = build_server(tmp_path / "agenda.db", items=[source], scheduler="local")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
-        result = await client.call_tool("get_monitor", {"name": "fastmcp"})
+        result = await client.call_tool("get_monitor", {"name": "pypi/fastmcp"})
         details = result.structured_content
         assert details is not None
         assert details["type"] == "installed"
         assert details["subscription"] == {
             "name": "web-monitors",
-            "arguments": {"monitors": ["fastmcp"]},
+            "arguments": {"monitors": ["pypi/fastmcp"]},
         }
         assert (
             details["events"]["pypi.release"]["properties"]["version"]["type"]
@@ -141,11 +140,11 @@ async def test_dynamic_catalog_feed_can_be_paused_and_resumed(tmp_path, monkeypa
     async def read(self, cursor):
         return None
 
-    monkeypatch.setattr(type(public_monitor("fastmcp")), "poll", read)
-    server = create_server(tmp_path / "agenda.db", scheduler="local")
+    monkeypatch.setattr(type(public_monitor("pypi/fastmcp")), "poll", read)
+    server = Croncierge(tmp_path / "agenda.db", scheduler="local")
     async with Client(server) as client:
         await server.create_monitor(
-            "release-watch", type="catalog", config={"source": "fastmcp"}
+            "release-watch", type="catalog", config={"source": "pypi/fastmcp"}
         )
         for paused, expected in [(True, "paused"), (False, "active")]:
             await client.call_tool(
@@ -155,14 +154,14 @@ async def test_dynamic_catalog_feed_can_be_paused_and_resumed(tmp_path, monkeypa
             details = result.structured_content
             assert details is not None
             assert details["status"] == expected
-            assert details["config"] == {"source": "fastmcp"}
+            assert details["config"] == {"source": "pypi/fastmcp"}
             assert set(details["events"]) == {"pypi.release"}
         with pytest.raises(ValueError, match="release-watch"):
             await server.create_monitor(
-                "duplicate", type="catalog", config={"source": "fastmcp"}
+                "duplicate", type="catalog", config={"source": "pypi/fastmcp"}
             )
         with pytest.raises(ToolError, match="release-watch"):
-            await client.call_tool("get_monitor", {"name": "fastmcp"})
+            await client.call_tool("get_monitor", {"name": "pypi/fastmcp"})
 
 
 async def test_catalog_feed_cannot_emit_for_another_source(monkeypatch):
@@ -184,7 +183,7 @@ async def test_catalog_feed_cannot_emit_for_another_source(monkeypatch):
 
 
 async def test_subscription_can_target_a_feed_not_yet_installed(tmp_path):
-    server = create_server(tmp_path / "agenda.db")
+    server = Croncierge(tmp_path / "agenda.db")
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         for identifier in (UV, STATUS, "future/topic"):
             result = await poll_events_mcp(
@@ -209,13 +208,9 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
             return await seed
         return None
 
-    async def read_fastmcp(self, cursor):
-        return None
-
-    fastmcp = public_monitor("fastmcp")
+    fastmcp = public_monitor("pypi/fastmcp")
     monkeypatch.setattr(type(source), "poll", read_uv)
     monkeypatch.setattr(type(status), "poll", read_uv)
-    monkeypatch.setattr(type(fastmcp), "poll", read_fastmcp)
     update = SourceUpdate(
         source=UV,
         kind="release",
@@ -238,7 +233,7 @@ async def test_enabled_catalog_sources_share_a_filtered_mcp_event(
         catalog = await client.call_tool("list_monitors", {})
         assert catalog.structured_content is not None
         receipts = {info["name"]: info for info in catalog.structured_content["result"]}
-        assert receipts.keys() == {UV, STATUS, "fastmcp"}
+        assert receipts.keys() == {UV, STATUS, "pypi/fastmcp"}
         assert all(info["type"] == "installed" for info in receipts.values())
 
         event_types = {event.name: event for event in await list_events(client)}
@@ -305,7 +300,7 @@ def test_cli_catalog_lists_sources_without_starting_the_server(
     main()
     output = capsys.readouterr().out
     assert all(item in output for item in CATALOG_SAMPLE)
-    assert "Stable FastMCP releases on PyPI" in output
+    assert "Stable fastmcp releases on PyPI" in output
     assert not list(tmp_path.iterdir())
 
 

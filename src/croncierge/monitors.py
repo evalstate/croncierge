@@ -24,7 +24,6 @@ from pydantic import (
     ValidationError,
 )
 
-from .messages import Message
 from .models import Context, Topic
 from .runtime import commit
 
@@ -263,7 +262,9 @@ class _Source(Handle, ABC):
         # Validate the effective declaration, including subclass event_models.
         models = self.event_models
         if not models:
-            raise ValueError("Declare at least one event.")
+            raise ValueError(
+                "Declare the events that this monitor sends, in events or event_models."
+            )
         for name, model in models.items():
             TypeAdapter(Topic).validate_python(name)
             if not inspect.isclass(model) or not issubclass(model, BaseModel):
@@ -273,7 +274,7 @@ class _Source(Handle, ABC):
 
     @property
     def event_models(self) -> Mapping[str, type[BaseModel]]:
-        return self.events if self.events is not None else {self.name: Message}
+        return self.events or {}
 
     @property
     def source_id(self) -> str:
@@ -314,7 +315,8 @@ class Monitor(_Source):
     """Check something on a schedule. Implement poll to say what's new."""
 
     every: float = 60
-    model: type[BaseModel] = Message
+    # The only event, named after the monitor, in place of events.
+    model: type[BaseModel] | None = None
     # The most seconds one check can take in a Dagster worker.
     timeout: float = field(default=40, kw_only=True)
 
@@ -328,14 +330,16 @@ class Monitor(_Source):
             raise ValueError("A monitor's interval must be positive and finite.")
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             raise ValueError("A monitor's timeout must be positive and finite.")
-        if self.events is not None and self.model is not Message:
+        if self.events is not None and self.model is not None:
             raise ValueError("Declare events or a single model, not both.")
         if not inspect.iscoroutinefunction(self.poll):
             raise TypeError("A monitor needs an async poll function.")
 
     @property
     def event_models(self) -> Mapping[str, type[BaseModel]]:
-        return self.events if self.events is not None else {self.name: self.model}
+        if self.events is None and self.model is not None:
+            return {self.name: self.model}
+        return super().event_models
 
     @abstractmethod
     async def poll(self, cursor: str | None) -> Batch | None:
@@ -374,7 +378,7 @@ def monitor(
     name: str,
     *,
     every: float,
-    model: type[BaseModel] = Message,
+    model: type[BaseModel] | None = None,
     events: Mapping[str, type[BaseModel]] | None = None,
 ) -> Callable[[Poll], Monitor]:
     """Check an upstream source every N seconds. Return None if unchanged."""
@@ -394,24 +398,19 @@ def monitor(
 
 
 @dataclass(frozen=True)
-class Clock(_Source):
+class Clock(Handle):
     """A one-shot or recurring clock."""
 
+    name: str
     when: str
     timezone: str | None = None
     start: str | None = None
     stop_at: str | None = None
     note: str = ""
     context: Context = field(default_factory=dict)
-    # The earlier name of stop_at.
-    until: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
-        super().__post_init__()
-        if self.until is not None:
-            if self.stop_at is not None:
-                raise ValueError("Supply stop_at only. until is its old name.")
-            object.__setattr__(self, "stop_at", self.until)
+        TypeAdapter(Topic).validate_python(self.name)
 
 
 _FORWARDED = "io.croncierge/forwarded"

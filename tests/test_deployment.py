@@ -4,11 +4,12 @@ import asyncio
 import json
 import sys
 from contextlib import suppress
+from types import MappingProxyType
 
 import pytest
 from fastmcp import Client
 from pydantic import BaseModel
-from support import build_server
+from support import Message, build_server
 
 from croncierge import Croncierge, DagsterDeployment, Monitor, MonitorType, SQLiteStore
 from croncierge._deployment import DeploymentSync
@@ -290,8 +291,11 @@ def test_cli_loads_trusted_module_and_only_passes_declared_variables(
     tmp_path, monkeypatch
 ):
     script = tmp_path / "sources.py"
-    script.write_text("""from croncierge import Monitor
+    script.write_text("""from pydantic import BaseModel
+from croncierge import Monitor
+class Found(BaseModel): pass
 class Source(Monitor):
+    event_models = {"found": Found}
     async def poll(self, cursor): return None
 monitors = [Source("test", every=600)]
 """)
@@ -331,6 +335,8 @@ monitors = [Source("test", every=600)]
 
 async def test_embedded_rejects_in_process_only_feeds_before_saving(tmp_path):
     class Source(Monitor):
+        event_models = MappingProxyType({"found": Message})
+
         async def poll(self, cursor):
             return None
 

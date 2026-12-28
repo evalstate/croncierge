@@ -317,7 +317,7 @@ class UpdatedRolloutConfig(BaseModel):
 
 
 def build_rollouts(config: RolloutConfig | UpdatedRolloutConfig) -> Monitor:
-    return Rollouts("rollouts")
+    return Rollouts("rollouts", events={"rollout.completed": Rollout})
 
 
 def build_rollouts_for_new_repository(config: RolloutConfig) -> Monitor:
@@ -336,7 +336,9 @@ async def test_a_reopened_feed_says_when_its_code_no_longer_fits(tmp_path, chang
         return build_server(path, scheduler="local", **options)
 
     if change == "attached-removed":
-        initial = server(items=[Rollouts("rollouts")])
+        initial = server(
+            items=[Rollouts("rollouts", events={"rollout.completed": Rollout})]
+        )
     else:
         initial = server(types=[MonitorType("pipeline", RolloutConfig, build_rollouts)])
         await initial.create_monitor("rollouts", "pipeline", {"repository": "org/repo"})

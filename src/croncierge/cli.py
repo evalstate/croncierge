@@ -321,7 +321,7 @@ def main() -> None:
         )
     try:
         monitors = [public_monitor(name) for name in args.monitor]
-        if len({resolve_source(each.name).key for each in monitors}) != len(monitors):
+        if len({resolve_source(each.name).id for each in monitors}) != len(monitors):
             parser.error("Pass each --monitor ID only once.")
     except ValueError as exc:
         parser.error(f"argument --monitor: invalid choice. {exc}")
