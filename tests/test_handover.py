@@ -15,10 +15,10 @@ from croncierge.sqlite import SQLiteStore
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
-async def events(server, amenity, name, count, **page):
+async def events(server, plugin, name, count, **page):
     async with asyncio.timeout(5):
         while True:
-            history = await server.list_events(amenity, name, **page)
+            history = await server.list_events(plugin, name, **page)
             if len(history.events) >= count:
                 return history
             await asyncio.sleep(0.01)
@@ -114,7 +114,7 @@ async def test_activity_pages_through_saved_and_passing_events(tmp_path):
 
         one = await show(event_id=whole[0]["event_id"])
         assert [e["event_id"] for e in one["events"]] == [whole[0]["event_id"]]
-        only = await show(amenity="web-monitors", name="numbers")
+        only = await show(plugin="web-monitors", name="numbers")
         assert [e["summary"] for e in only["events"]] == ["n4", "n3", "n2", "n1"]
         assert {e["group"] for e in only["events"]} == {"web-monitors"}
 

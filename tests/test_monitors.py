@@ -127,11 +127,11 @@ async def test_one_poller_fans_out_to_two_clients_with_direct_messages(tmp_path)
             assert "item-1" not in produced.event_id
             assert upstream.requests.empty()
             for host, start in ((first, first_cursor), (second, second_cursor)):
-                for amenity, filters, expected in (
+                for plugin, filters, expected in (
                     ("messages", MESSAGES, await direct),
                     ("web-monitors", REVIEWS, produced),
                 ):
-                    batch = await poll_events_mcp(host, amenity, filters, cursor=start)
+                    batch = await poll_events_mcp(host, plugin, filters, cursor=start)
                     assert batch.events == [expected]
                 assert batch.events[-1].data == {
                     "name": "reviews",

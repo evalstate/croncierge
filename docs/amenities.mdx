@@ -38,10 +38,10 @@ from croncierge import (
 )
 
 everything = Croncierge("everything.db")
-alarm_clock = Croncierge("clocks.db", amenities=[Clocks()])
+alarm_clock = Croncierge("clocks.db", plugins=[Clocks()])
 team = Croncierge(
     "team.db",
-    amenities=[
+    plugins=[
         Messages(),
         Pings(),
         Tasks(lease_minutes=60),
@@ -69,7 +69,7 @@ from croncierge import Channel, Clock, public_monitor
 
 server = Croncierge(
     "team.db",
-    amenities=[
+    plugins=[
         Messages([Channel("builds", retention="7d")]),
         Clocks([Clock("standup", when="0 9 * * 1-5", timezone="America/New_York")]),
         WebMonitors([public_monitor("pypi/fastmcp")]),
@@ -88,9 +88,9 @@ from datetime import timedelta
 
 from pydantic import AwareDatetime, BaseModel
 
-from croncierge import Amenity, Croncierge, Sender
+from croncierge import Croncierge, Plugin, Sender
 
-reservations = Amenity("reservations", follow="places")
+reservations = Plugin("reservations", follow="places")
 
 
 class Reservation(BaseModel):
@@ -127,7 +127,7 @@ def expired(tx, place):
 
 
 server = Croncierge("broker.db")
-server.add_amenity(reservations)
+server.add_plugin(reservations)
 
 if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8765)
@@ -141,7 +141,7 @@ The [task board](https://github.com/jlowin/croncierge/blob/main/src/croncierge/t
 
 An amenity is a [FastMCP provider](https://gofastmcp.com/docs/servers/providers/overview), so `@reservations.tool` accepts everything it does on a FastMCP server. You can also add resources and prompts. Annotate an argument with `Sender` to ask for the agent’s own name. Agents see it as `from`.
 
-To tell agents when to use your tools, pass `instructions` to `Amenity`. Croncierge adds them to the server’s instructions.
+To tell agents when to use your tools, pass `instructions` to `Plugin`. Croncierge adds them to the server’s instructions.
 
 ### Apps
 
@@ -185,7 +185,7 @@ Croncierge joins the files into one page and adds its own styles, which follow t
 
 An amenity has one subscription, with the same name. It covers every event type the amenity declares. Declare each type with a Pydantic model. Agents see its docstring and its fields.
 
-`tx.emit(name, event)` sends an event under a name, such as the place that’s free. Pass `follow` to `Amenity` to say what these names are, in the plural. It becomes the argument that lists them, as in `{"places":["staging"]}`. A subscription also takes `types` to choose event types, and `all: true` for every name. Your model arrives in `data.payload`.
+`tx.emit(name, event)` sends an event under a name, such as the place that’s free. Pass `follow` to `Plugin` to say what these names are, in the plural. It becomes the argument that lists them, as in `{"places":["staging"]}`. A subscription also takes `types` to choose event types, and `all: true` for every name. Your model arrives in `data.payload`.
 
 If an event is for particular agents, subclass `Addressed` in place of `BaseModel` and set `to`. The subscription then requires `agent`, the subscriber’s own name. An agent receives whatever is addressed to it, and never what it sent itself.
 
@@ -201,7 +201,7 @@ To find out how many clients want an event right now, call `await reservations.l
 
 Every event has an ID. To put it in a record or in the event itself, choose it yourself with `event_id`.
 
-Croncierge keeps the events you emit for 24 hours. Pass `retention` to `Amenity` to choose another period for new ones. With `retention=None` it saves none of them. Send those with `await reservations.send(name, event)` instead of `tx.emit`. Like [pings](/pings), they reach whoever is connected to this server process.
+Croncierge keeps the events you emit for 24 hours. Pass `retention` to `Plugin` to choose another period for new ones. With `retention=None` it saves none of them. Send those with `await reservations.send(name, event)` instead of `tx.emit`. Like [pings](/pings), they reach whoever is connected to this server process.
 
 ### Saved data
 

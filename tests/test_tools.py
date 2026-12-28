@@ -166,8 +166,8 @@ async def test_standalone_tool_surface(client):
         "edit_message": {"message_id", "message", "from"},
         "label_message": {"message_id", "add", "remove", "from"},
         "mark_read": {"message_ids", "from"},
-        "list_events": {"amenity", "name", "limit", "after"},
-        "delete_event": {"amenity", "name", "event_id"},
+        "list_events": {"plugin", "name", "limit", "after"},
+        "delete_event": {"plugin", "name", "event_id"},
     }.items():
         assert set(tools[name].input_schema["properties"]) == fields
 

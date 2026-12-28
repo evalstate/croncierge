@@ -244,7 +244,7 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
             ("second", [observed["second"]], "1"),
         ):
             result = await client.call_tool(
-                "list_events", {"amenity": "web-monitors", "name": name}
+                "list_events", {"plugin": "web-monitors", "name": name}
             )
             history = History.model_validate(result.structured_content)
             assert [e.event_id for e in history.events] == [e.event_id for e in pushed]
@@ -296,7 +296,7 @@ async def test_native_minute_schedule_pushes_a_scheduled_event(
             assert scheduled_at.second == scheduled_at.microsecond == 0
 
         result = await client.call_tool(
-            "list_events", {"amenity": "web-monitors", "name": "first"}
+            "list_events", {"plugin": "web-monitors", "name": "first"}
         )
         history = History.model_validate(result.structured_content)
         assert [item.event_id for item in history.events] == [

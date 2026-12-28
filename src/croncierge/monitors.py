@@ -142,10 +142,10 @@ class Handle:
         old = await asyncio.to_thread(
             broker.store.get, self._feed_name, expected_id=self._feed_id
         )
-        if old.type in broker.amenities and (config or stop_n or stop_at):
+        if old.type in broker.plugins and (config or stop_n or stop_at):
             raise ValueError("Only paused and retention can change here.")
-        if retention and broker.amenity_name(old) in broker.log.unsaved:
-            raise ValueError("Only a channel or an amenity of yours has a retention.")
+        if retention and broker.plugin_name(old) in broker.log.unsaved:
+            raise ValueError("Only a channel or a plugin of yours has a retention.")
         now = datetime.now(UTC)
         updated = old.update(
             models=broker.models,
@@ -199,10 +199,10 @@ class Handle:
         saved = await asyncio.to_thread(
             broker.store.get, self._feed_name, expected_id=self._feed_id
         )
-        amenity = broker.amenity_name(saved)
-        if amenity in broker.log.unsaved:
+        plugin = broker.plugin_name(saved)
+        if plugin in broker.log.unsaved:
             await broker.deliver()
-            return await broker.log.history(amenity, saved.id, limit=limit, after=after)
+            return await broker.log.history(plugin, saved.id, limit=limit, after=after)
         return await asyncio.to_thread(
             broker.store.history,
             self._feed_name,

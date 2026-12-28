@@ -13,9 +13,9 @@ from fastmcp.tools import ToolResult
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
 from ._connections import Receipt, SeenClient, Subscription
-from .amenities import Amenity, _position
 from .definitions import Definition
 from .models import Topic
+from .plugins import Plugin, _position
 from .storage import StoredEvent
 
 PAGE = [
@@ -39,7 +39,7 @@ class Seen(BaseModel):
 
     event_id: str
     name: str = Field(description="The channel, board, clock or monitor.")
-    group: str = Field(description="The amenity it belongs to.")
+    group: str = Field(description="The plugin it belongs to.")
     type: str
     timestamp: AwareDatetime
     agent: str | None = Field(description="Who sent it, if an agent did.")
@@ -54,7 +54,7 @@ class Seen(BaseModel):
 class Watched(BaseModel):
     name: str
     kind: str = Field(description="What it follows, such as pypi, agent or decision.")
-    group: str = Field(description="The amenity it belongs to.")
+    group: str = Field(description="The plugin it belongs to.")
     type: str
     status: str
     next_at: AwareDatetime | None
@@ -70,7 +70,7 @@ class Shown(BaseModel):
     clients: list[SeenClient]
 
 
-class Activity(Amenity):
+class Activity(Plugin):
     """A view of the whole server. It only reads, so watching wakes nobody."""
 
     def __init__(self) -> None:
@@ -86,10 +86,10 @@ class Activity(Amenity):
                 description="Only events under this name, such as a channel or clock."
             ),
         ] = None,
-        amenity: Annotated[
+        plugin: Annotated[
             str | None,
             Field(
-                description="Only events from this amenity: messages, tasks, "
+                description="Only events from this plugin: messages, tasks, "
                 "clocks, web-monitors, or the name of one someone added."
             ),
         ] = None,
@@ -110,14 +110,14 @@ class Activity(Amenity):
         broker = self._broker
         assert broker is not None
         feeds = await asyncio.to_thread(broker.store.list_feeds)
-        # Different amenities can each use the same name.
-        groups = {each.id: broker.amenity_name(each) for each in feeds}
+        # Different plugins can each use the same name.
+        groups = {each.id: broker.plugin_name(each) for each in feeds}
         chosen = None
-        if name is not None or amenity is not None:
+        if name is not None or plugin is not None:
             chosen = [
                 each.id
                 for each in feeds
-                if name in (None, each.name) and amenity in (None, groups[each.id])
+                if name in (None, each.name) and plugin in (None, groups[each.id])
             ]
         positions = before.split("|") if before else [""] * len(SOURCES)
         if len(positions) != len(SOURCES):
@@ -139,7 +139,7 @@ class Activity(Amenity):
         ]
         await broker.deliver()
         for group in SOURCES[1:]:
-            if group not in broker.amenities or amenity not in (None, group):
+            if group not in broker.plugins or plugin not in (None, group):
                 continue
             held = await broker.log.held(group)
             if mark := marks[group]:

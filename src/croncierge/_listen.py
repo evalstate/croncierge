@@ -13,7 +13,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp_events import EventsClientExtension, subscribe_events
 from mcp.shared.exceptions import MCPError
 
-from ._builtin import AMENITIES
+from ._builtin import PLUGINS
 
 
 def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -32,7 +32,7 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         parser.error(
             "Use an HTTPS or loopback HTTP server URL without credentials or query parameters."
         )
-    known = AMENITIES.get(args.amenity)
+    known = PLUGINS.get(args.plugin)
     filters: dict[str, object] = {
         key: value
         for key, value in (
@@ -47,24 +47,24 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         if value
     }
     try:
-        asyncio.run(_listen(args.url, args.amenity, filters, args.once))
+        asyncio.run(_listen(args.url, args.plugin, filters, args.once))
     except KeyboardInterrupt:
         pass
     except MCPError as exc:
-        # The server says which arguments this amenity takes.
-        parser.exit(1, f"Cannot listen for {args.amenity}. {exc.error.message}\n")
+        # The server says which arguments this plugin takes.
+        parser.exit(1, f"Cannot listen for {args.plugin}. {exc.error.message}\n")
     except Exception as exc:  # noqa: BLE001 - never print raw server errors or credentials
         parser.exit(
             1,
-            f"Cannot listen for {args.amenity} ({type(exc).__name__}). "
+            f"Cannot listen for {args.plugin} ({type(exc).__name__}). "
             "Check the running server, its MCP URL, and CRONCIERGE_TOKEN if required.\n",
         )
 
 
-async def _listen(url: str, amenity: str, filters: dict, once: bool) -> None:
+async def _listen(url: str, plugin: str, filters: dict, once: bool) -> None:
     transport = StreamableHttpTransport(url, auth=os.getenv("CRONCIERGE_TOKEN"))
     async with Client(transport, extensions=[EventsClientExtension()]) as client:
-        subscription = subscribe_events(client, amenity, filters, delivery="push")
+        subscription = subscribe_events(client, plugin, filters, delivery="push")
 
         async def receive() -> None:
             async with aclosing(aiter(subscription)) as stream:
@@ -88,7 +88,7 @@ async def _listen(url: str, amenity: str, filters: dict, once: bool) -> None:
                     await asyncio.sleep(0.01)
             if subscription.cursor is not None:
                 print(
-                    f"Listening for {amenity} over MCP push {json.dumps(filters)}",
+                    f"Listening for {plugin} over MCP push {json.dumps(filters)}",
                     file=sys.stderr,
                     flush=True,
                 )

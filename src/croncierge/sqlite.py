@@ -66,7 +66,7 @@ def _wrong_type(feed: Definition) -> str:
 
 
 def _group(kind: str) -> str:
-    """Names are unique within a group, which is what one amenity offers. The last group
+    """Names are unique within a group, which is what one plugin offers. The last group
     is everything that watches a source. Agents subscribe to one group at a time, so
     nothing sent in another reaches them under a name they trust."""
     return kind if kind in ("channel", "clock") else "feed"
@@ -93,7 +93,7 @@ def _choose(name: str, feeds: list[Definition]) -> Definition:
     if len(feeds) > 1:
         kinds = ", ".join(sorted(f.type for f in feeds))
         raise ValueError(
-            f"Several things are named {name!r}: {kinds}. Name the amenity too."
+            f"Several things are named {name!r}: {kinds}. Name the plugin too."
         )
     return feeds[0]
 
@@ -143,7 +143,7 @@ def _key(db: Transaction, feed: Definition) -> str:
 def _save(
     db: Transaction, feed: Definition, *, new: bool = False, group: str | None = None
 ) -> None:
-    """Pass a group when an amenity creates a feed of its own type."""
+    """Pass a group when a plugin creates a feed of its own type."""
     deadline = (
         feed.clock.next_at.timestamp() if feed.clock and not feed.paused else None
     )
@@ -215,13 +215,13 @@ def _append(
 
 
 def _pass_on(
-    db: Transaction, item: StoredEvent, amenity: str, *, forwarded: bool = False
+    db: Transaction, item: StoredEvent, plugin: str, *, forwarded: bool = False
 ) -> None:
     """Leave an event for the server to give to FastMCP. It's saved with whatever caused
     it, which can happen in another process, and only until the server takes it."""
     db.execute(
         "INSERT INTO outgoing(amenity,body,forwarded) VALUES(?,?,?)",
-        (amenity, item.model_dump_json(), int(forwarded)),
+        (plugin, item.model_dump_json(), int(forwarded)),
     )
 
 
@@ -328,6 +328,8 @@ def _legacy_schedule(db: Transaction, schedule: Schedule) -> Definition:
     )
 
 
+# Tables keep the names they were created with. A feed is a channel, clock, board or
+# monitor, and an amenity is a plugin.
 _SCHEMA = """
         CREATE TABLE IF NOT EXISTS feeds (
             name TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, body TEXT NOT NULL,
@@ -471,7 +473,7 @@ class SQLStore(ABC):
             return [_lookup(db, f.name, group=_group(f.type)) for f in definitions]
 
     def group_feeds(self, kind: str) -> None:
-        """Give an amenity's feeds their own group, for databases from before groups."""
+        """Give a plugin's feeds their own group, for databases from before groups."""
         old = f"grouping='feed' AND {self._field_equals}"
         params = ("type", json.dumps(kind))
         with self._transaction() as db:
@@ -899,8 +901,8 @@ class SQLStore(ABC):
             ).fetchall()
             db.execute("DELETE FROM outgoing")
         return [
-            Outgoing(amenity, StoredEvent.model_validate_json(body), bool(forwarded))
-            for amenity, body, forwarded in rows
+            Outgoing(plugin, StoredEvent.model_validate_json(body), bool(forwarded))
+            for plugin, body, forwarded in rows
         ]
 
     def delete_event(

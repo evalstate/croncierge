@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from croncierge import NamedEvent, WebMonitors, public_monitor
 from croncierge.definitions import Definition
-from croncierge.events import AmenityEvents, event_schema, producer_event
+from croncierge.events import PluginEvents, event_schema, producer_event
 from croncierge.monitors import Batch, SourceUpdate, monitor
 from croncierge.releases import Release
 
@@ -27,7 +27,7 @@ NOW = datetime(2026, 12, 22, tzinfo=UTC)
 @pytest.fixture
 async def connection():
     server = FastMCP("Feed event tests")
-    events = AmenityEvents()
+    events = PluginEvents()
     model = events.offer(WebMonitors())
     assert model is not None
     server.add_extension(events)

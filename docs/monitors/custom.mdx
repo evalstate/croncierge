@@ -21,7 +21,7 @@ engineering = Channel("engineering", retention="1h")
 handoff = Clock("handoff", when="0 9 * * 1-5", timezone="America/New_York")
 
 server = Croncierge(
-    "broker.db", amenities=[Messages([engineering]), Clocks([handoff])]
+    "broker.db", plugins=[Messages([engineering]), Clocks([handoff])]
 )
 
 if __name__ == "__main__":
@@ -219,12 +219,12 @@ If you embed Croncierge in Python, pass the same file to the server.
 ```python
 from croncierge import Croncierge, WebMonitors
 
-server = Croncierge("checks.db", amenities=[WebMonitors(module="./wheels.py")])
+server = Croncierge("checks.db", plugins=[WebMonitors(module="./wheels.py")])
 ```
 
 Embedded workers start with a limited environment. Use `--monitor-env PRODUCT_PRICES` to pass an existing variable by name, as in the [price monitor](/monitors/prices#connect-a-price-source). In Python, import `os` and pass `dagster_env={"PRODUCT_PRICES": os.environ["PRODUCT_PRICES"]}` to `Croncierge`. For [external workers](/dagster#connect-data-sources), install the module and set the variables there too.
 
-For tests that need an in-memory fixture, use `Croncierge("test.db", amenities=[WebMonitors([monitor])], scheduler="local")`. This runs polling code in the broker process without starting Dagster.
+For tests that need an in-memory fixture, use `Croncierge("test.db", plugins=[WebMonitors([monitor])], scheduler="local")`. This runs polling code in the broker process without starting Dagster.
 
 ## Run a single check
 
@@ -277,7 +277,7 @@ reviews = ReviewMonitor(
     event="messages",
     arguments={"agent": "review-relay", "channels": ["builds"]},
 )
-server = Croncierge("reviews.db", amenities=[WebMonitors([reviews])])
+server = Croncierge("reviews.db", plugins=[WebMonitors([reviews])])
 
 if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8767)

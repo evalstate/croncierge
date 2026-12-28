@@ -12,10 +12,10 @@ from pydantic import Field
 from ._ai import installed
 from ._producers import declarations
 from .agent_monitors import agent_monitor_type
-from .amenities import Amenity
 from .decision_monitors import decision_monitor_type
 from .definitions import PUBLIC_TYPES, MonitorType, Producer
 from .events import Event, Names
+from .plugins import Plugin
 from .site_checks import site_check_types
 from .weather import rain
 
@@ -23,7 +23,7 @@ from .weather import rain
 LIMITS = "CRONCIERGE_WEB_MONITORS"
 
 
-class WebMonitors(Amenity):
+class WebMonitors(Plugin):
     """Let agents watch the web. Ready-made monitors check releases, incidents, weather,
     articles and pages with code alone. A decision monitor reads one page and asks a model
     a yes/no question about it. An agent monitor gives an agent a task to browse for."""

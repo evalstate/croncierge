@@ -20,12 +20,12 @@ from ._location import DagsterDeployment
 from ._polls import watch_polls
 from ._producers import WORKER_REQUIRED
 from ._registrations import Registration
-from .amenities import Amenity, run_timers
 from .definitions import BUILTINS, PUBLIC_TYPES, Definition, MonitorType, Producer
-from .events import AmenityEvents, Event, event_schema, producer_event
+from .events import Event, PluginEvents, event_schema, producer_event
 from .log import GROUPS, BrokerLog
 from .message_board import Messages
 from .monitors import Check, MCPMonitor, Monitor, ProjectionError, failure
+from .plugins import Plugin, run_timers
 from .postgres import PostgresStore
 from .runtime import Timer, commit
 from .sqlite import SQLiteStore, SQLStore, _group, _wrong_type
@@ -106,11 +106,11 @@ class Broker:
             self.models[item.name] = item.config_model
             self.custom[item.name] = item
         self.installed: dict[str, Producer] = {}
-        self.amenities: dict[str, Amenity] = {}
+        self.plugins: dict[str, Plugin] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
         self.log = BrokerLog(store)
         self.webhooks = webhooks
-        self.events = AmenityEvents(log=self.log, webhooks=webhooks)
+        self.events = PluginEvents(log=self.log, webhooks=webhooks)
         self.timer = Timer(self._tick)
         self.sources_changed = asyncio.Event()
         self.outgoing = asyncio.Event()
@@ -153,7 +153,7 @@ class Broker:
             assert public is not None
             source, seconds = public
             return source.producer(name=definition.name, seconds=seconds)
-        if definition.type in ("channel", "clock", *self.amenities):
+        if definition.type in ("channel", "clock", *self.plugins):
             return None
         factory = self.custom.get(definition.type)
         if factory is None:
@@ -175,20 +175,20 @@ class Broker:
     def available(self, feed: Definition) -> bool:
         if feed.type == "installed":
             return feed.name in self.installed
-        if feed.type in self.amenities:
+        if feed.type in self.plugins:
             return True
         return feed.type in self.models and self.load_error(feed) is None
 
-    def amenity_name(self, feed: Definition) -> str:
-        """The amenity a feed belongs to, even if this server doesn't offer it."""
+    def plugin_name(self, feed: Definition) -> str:
+        """The plugin a feed belongs to, even if this server doesn't offer it."""
         group = _group(feed.type)
-        if group == "feed" and feed.type in (*self.amenities, "tasks"):
+        if group == "feed" and feed.type in (*self.plugins, "tasks"):
             return feed.type
         return GROUPS[group]
 
     @property
     def board(self) -> Messages | None:
-        board = self.amenities.get("messages")
+        board = self.plugins.get("messages")
         return board if isinstance(board, Messages) else None
 
     def publish(
@@ -207,7 +207,7 @@ class Broker:
                 raise ValueError(_wrong_type(feed))
         if self.board is None:
             if in_reply_to is not None:
-                raise ValueError("Replies need the messages amenity. Turn it on.")
+                raise ValueError("Replies need the messages plugin. Turn it on.")
             return self.store.publish(
                 name,
                 message,
@@ -217,13 +217,13 @@ class Broker:
             )
         return self.board.publish(name, message, in_reply_to=in_reply_to, **options)
 
-    def owner(self, name: str, expected_id: str | None = None) -> Amenity | None:
-        """The amenity that keeps data for a feed."""
+    def owner(self, name: str, expected_id: str | None = None) -> Plugin | None:
+        """The plugin that keeps data for a feed."""
         named = [f for f in self.store.list_feeds() if f.name == name]
         if not any(expected_id in (None, f.id) for f in named):
             return None
         feed = self.store.get(name, expected_id=expected_id)
-        owner = self.amenities.get(self.amenity_name(feed))
+        owner = self.plugins.get(self.plugin_name(feed))
         return owner if owner and owner._keeps_records else None
 
     def delete(self, name: str, *, expected_id: str | None = None) -> bool:
@@ -250,7 +250,7 @@ class Broker:
         self.timer.changed.set()
 
     def committed(self) -> None:
-        """An amenity saved something, from any thread."""
+        """A plugin saved something, from any thread."""
         if self.loop is not None:
             self.loop.call_soon_threadsafe(self.published)
 
@@ -279,9 +279,9 @@ class Broker:
             return
         async with self._delivering:
             for item in await asyncio.to_thread(self.store.take):
-                if amenity := self.amenities.get(item.amenity):
+                if plugin := self.plugins.get(item.plugin):
                     try:
-                        await amenity._give(item.event, forwarded=item.forwarded)
+                        await plugin._give(item.event, forwarded=item.forwarded)
                     except Exception:
                         logger.exception("Cannot send event %s", item.event.event_id)
 
@@ -303,7 +303,7 @@ class Broker:
             # A feed can have reached its end time.
             self.sources_changed.set()
         if isinstance(self.store, SQLStore):
-            timer = await asyncio.to_thread(run_timers, self.store, self.amenities)
+            timer = await asyncio.to_thread(run_timers, self.store, self.plugins)
             deadline = min((d for d in (deadline, timer) if d), default=None)
         return deadline
 
@@ -382,7 +382,7 @@ class Broker:
                     if not f.paused
                     and not f.completed_at
                     and f.type not in {"clock", "channel"}
-                    and f.type not in self.amenities
+                    and f.type not in self.plugins
                     and self.available(f)
                 }
                 for key, (old, task) in list(running.items()):

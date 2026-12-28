@@ -97,7 +97,7 @@ async def test_restart_materializes_overdue_clock(
             {"name": "review", "when": "in 2s"},
         )
         history = await client.call_tool(
-            "list_events", {"amenity": "clocks", "name": "review"}
+            "list_events", {"plugin": "clocks", "name": "review"}
         )
         assert history.structured_content["events"] == []
     await asyncio.sleep(2.1)
@@ -120,7 +120,7 @@ async def test_restart_materializes_overdue_clock(
         replay = await poll_events_mcp(restarted, "clocks", filters, cursor=cursor)
         assert replay.truncated and not replay.events
         history = await restarted.call_tool(
-            "list_events", {"amenity": "clocks", "name": "review"}
+            "list_events", {"plugin": "clocks", "name": "review"}
         )
         assert history.structured_content["events"] == []
 

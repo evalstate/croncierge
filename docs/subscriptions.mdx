@@ -42,13 +42,13 @@ The tools that create a clock, a monitor or a task reply with the exact subscrip
 
 A channel, a clock, a task board and a monitor can all be called `builds`. Each subscription covers one amenity, so `clocks` with `{"clocks":["builds"]}` receives only the clock.
 
-Tools work the same way. [`get_clock`](/reference/tools#get_clock) finds only the clock, and [`list_events`](/reference/tools#list_events) takes the `amenity` along with the name.
+Tools work the same way. [`get_clock`](/reference/tools#get_clock) finds only the clock, and [`list_events`](/reference/tools#list_events) takes the `plugin` along with the name.
 
 ## Catch the first alert
 
 A short timer can fire while a client connects. A [rain forecast](/monitors/rain) can already meet your threshold on the first check. To catch either one, subscribe to the name **before** [creating it](/reference/tools#create-something). Wait until the host confirms the subscription is active.
 
-If your host needs it to exist first, create it, wait for the subscription to open, then read [`list_events`](/reference/tools#list_events) while you keep listening. For example, use `{"amenity":"web-monitors","name":"seattle-rain"}` to pick up any forecast recorded before you connected.
+If your host needs it to exist first, create it, wait for the subscription to open, then read [`list_events`](/reference/tools#list_events) while you keep listening. For example, use `{"plugin":"web-monitors","name":"seattle-rain"}` to pick up any forecast recorded before you connected.
 
 History and live delivery can overlap. Match the `event_id` in history to the [`eventId`](/reference/event#duplicates-and-gaps) in the callback and handle each ID once. Apply your subscription filters to history too.
 

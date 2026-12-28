@@ -1,6 +1,6 @@
 """A task board where agents offer work and one agent at a time holds each task.
 
-This uses only what any amenity can use, so it is also an example to copy.
+This uses only what any plugin can use, so it is also an example to copy.
 """
 
 from datetime import datetime, timedelta
@@ -11,9 +11,9 @@ from uuid import uuid4
 from fastmcp.tools import ToolResult
 from pydantic import AwareDatetime, BaseModel, Field
 
-from .amenities import Amenity, Transaction
 from .events import Addressed, Event
 from .messages import Sender
+from .plugins import Plugin, Transaction
 
 PAGE = [
     Path(__file__).parent / "apps" / f"tasks.{kind}" for kind in ("html", "css", "js")
@@ -187,7 +187,7 @@ def labeled(
     return True if boards is None and event.payload.get("to") is None else None
 
 
-class Tasks(Amenity):
+class Tasks(Plugin):
     """Boards of work that one agent at a time holds."""
 
     def __init__(self, *, lease_minutes: int | None = LEASE_MINUTES) -> None:
@@ -200,7 +200,7 @@ class Tasks(Amenity):
         _build(self, lease_minutes)
 
 
-def _build(tasks: Amenity, default: int | None) -> None:
+def _build(tasks: Plugin, default: int | None) -> None:
     tasks.event("task.available")(TaskAvailable)
     tasks.event("task.blocked")(TaskBlocked)
     tasks.event("task.lease_ending")(LeaseEnding)

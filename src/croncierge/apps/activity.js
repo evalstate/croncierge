@@ -31,7 +31,7 @@ const label = (name, group) => (group === "messages" ? `#${name}` : name);
 
 function grouped() {
   const names = [...new Set(shown.names.map(({ group }) => group))];
-  // Amenities someone else built come after these, and outside sources come last.
+  // Plugins someone else built come after these, and outside sources come last.
   const place = (name) => (name === "web-monitors" ? 9 : ORDER.indexOf(name) + 1 || 8);
   names.sort((a, b) => place(a) - place(b) || a.localeCompare(b));
   return names.map((name) => ({
@@ -45,7 +45,7 @@ function grouped() {
 const key = (group, stream = "") => (group || stream ? `${group}/${stream}` : "");
 const where = () => key(view.group, view.stream);
 
-// One amenity in the sidebar. Its name shows all of its events.
+// One plugin in the sidebar. Its name shows all of its events.
 function section({ name, title }) {
   const choose = button("", "", () => show({ group: view.group === name && !view.stream ? "" : name, stream: "" }));
   choose.append(el("span", "name", title));
@@ -282,7 +282,7 @@ async function read(more = {}) {
   const from = where();
   const before = JSON.stringify(shown);
   try {
-    const result = await callTool("show_activity", { limit: PAGE, ...(stream && { name: stream }), ...(group && { amenity: group }), ...more });
+    const result = await callTool("show_activity", { limit: PAGE, ...(stream && { name: stream }), ...(group && { plugin: group }), ...more });
     if (mine !== reads) return true; // Someone chose something else in the meantime.
     accept(result, from, "before" in more);
     fail(null);
@@ -311,7 +311,7 @@ $("list").onscroll = ({ target }) => {
 
 let readNow = () => {};
 await connect("croncierge-activity", {
-  onInput: ({ amenity = "", name: stream = "", event_id = "" }) => Object.assign(view, { group: amenity, stream, event: event_id }),
+  onInput: ({ plugin = "", name: stream = "", event_id = "" }) => Object.assign(view, { group: plugin, stream, event: event_id }),
   onResult(result) {
     if (result.isError) return fail(new Error(result.content?.[0]?.text));
     accept(result.structuredContent, where());

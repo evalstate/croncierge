@@ -14,24 +14,24 @@ from .events import CLOCK_FIRED
 from .messages import MESSAGE_EVENT
 from .storage import History, Store, StoredEvent
 
-# Saved groups whose name differs from their amenity's.
+# Saved groups whose name differs from their plugin's.
 GROUPS = {"channel": "messages", "clock": "clocks", "feed": "web-monitors"}
 _TYPES = {MESSAGE_EVENT: "messages", CLOCK_FIRED: "clocks"}
 
 
 def _belongs(data: dict[str, Any]) -> str:
-    """The amenity that an event is from. A custom store may leave out its group."""
+    """The plugin that an event is from. A custom store may leave out its group."""
     group = data.get("group") or _TYPES.get(data["type"], "feed")
     return GROUPS.get(group, group)
 
 
 class BrokerLog(EventLog):
-    """One shared log for every amenity's events. A write wakes all connected streams."""
+    """One shared log for every plugin's events. A write wakes all connected streams."""
 
     def __init__(self, store: Store):
         self.store = store
         self._changed = asyncio.Event()
-        # Amenities that save no events. FastMCP decides how long to hold theirs.
+        # Plugins that save no events. FastMCP decides how long to hold theirs.
         self.unsaved: set[str] = set()
         self._memory = InMemoryEventLog()
 
@@ -74,7 +74,7 @@ class BrokerLog(EventLog):
         return True
 
     async def held(self, name: str, after: str = "") -> list[tuple[str, StoredEvent]]:
-        """What FastMCP still holds for an amenity that saves nothing, oldest first, each
+        """What FastMCP still holds for a plugin that saves nothing, oldest first, each
         with the cursor that follows it."""
         found, more = [], True
         while more:
@@ -118,7 +118,7 @@ class BrokerLog(EventLog):
 
     async def append(self, name: str, event: Event) -> None:
         if name not in self.unsaved:
-            raise ValueError("Send events from an amenity's transaction.")
+            raise ValueError("Send events from a plugin's transaction.")
         await self._memory.append(name, event)
 
 

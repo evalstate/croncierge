@@ -19,8 +19,8 @@ from croncierge import (
     SQLiteStore,
     Tasks,
 )
-from croncierge.amenities import run_timers
 from croncierge.definitions import Definition
+from croncierge.plugins import run_timers
 
 NOW = datetime(2026, 12, 22, 16, 2, tzinfo=UTC)
 
@@ -245,7 +245,7 @@ async def test_replies_stay_readable_after_their_message_is_deleted(client):
     thread = first["event_id"]
     await call(client, "reply", message_id=thread, message="One", from_="b")
     await call(
-        client, "delete_event", amenity="messages", name="builds", event_id=thread
+        client, "delete_event", plugin="messages", name="builds", event_id=thread
     )
     [left] = (await call(client, "read_channel", channel="builds"))["threads"]
     assert (left["thread"], left["message"], left["reply_count"]) == (thread, None, 1)
@@ -371,7 +371,7 @@ class Now(datetime):
 @pytest.fixture(params=["sqlite", "postgres"])
 def store(request, tmp_path, monkeypatch):
     monkeypatch.setattr(Now, "current", NOW)
-    monkeypatch.setattr("croncierge.amenities.datetime", Now)
+    monkeypatch.setattr("croncierge.plugins.datetime", Now)
     if request.param == "sqlite":
         return SQLiteStore(tmp_path / "broker.db")
     if not os.getenv("CRONCIERGE_TEST_POSTGRES"):
@@ -492,7 +492,7 @@ async def test_turning_messages_off_removes_its_subscription(tmp_path):
     channel = Channel("builds")
     path = tmp_path / "broker.db"
     build_server(path, items=[channel])
-    server = Croncierge(path, scheduler="local", amenities=[Clocks(), Tasks()])
+    server = Croncierge(path, scheduler="local", plugins=[Clocks(), Tasks()])
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         tools = {tool.name for tool in await client.list_tools()}
         assert not tools & {"post", "reply", "read_board"}
@@ -501,7 +501,7 @@ async def test_turning_messages_off_removes_its_subscription(tmp_path):
         channel = await server.get_channel("builds")
         event = await channel.publish("Green")
         assert (await channel.list_events()).events == [event]
-        with pytest.raises(ValueError, match="messages amenity"):
+        with pytest.raises(ValueError, match="messages plugin"):
             await channel.publish("Again", in_reply_to=event.event_id)
         with pytest.raises(RuntimeError, match="turned off"):
             await server.post("builds", "Hi", from_="ci")
@@ -567,7 +567,7 @@ async def test_the_sender_can_edit_a_message(client):
     assert "edited_at" not in page["threads"][0]["message"]
     assert await heard(opened) == {}
     await call(
-        client, "delete_event", amenity="messages", name="a", event_id=sent["event_id"]
+        client, "delete_event", plugin="messages", name="a", event_id=sent["event_id"]
     )
     with pytest.raises(ToolError, match="not found"):
         await call(client, "edit_message", **edit, from_="ann")
