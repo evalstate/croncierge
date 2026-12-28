@@ -76,6 +76,6 @@ uvx croncierge --db prices.db \
   --monitor-module ./price_server.py --monitor-env PRODUCT_PRICES
 ```
 
-Subscribe to `item-price`, then create the example monitor. The starting price of `50` produces no alert. After the [first successful check](/catalog#check-a-monitor), change the file’s price to `49`. The next check sends `price.below`.
+Subscribe to `item-price`, then create the example monitor. The starting price of `50` produces no alert. After the [first successful check](/monitors/ready-made#check-a-monitor), change the file’s price to `49`. The next check sends `price.below`.
 
 A missing product or currency mismatch fails the check and preserves the previous price comparison. If you [run Dagster separately](/dagster#connect-data-sources), give workers access to the file and set `PRODUCT_PRICES` there instead of using `--monitor-env`.

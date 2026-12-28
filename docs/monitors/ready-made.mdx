@@ -1,12 +1,12 @@
 ---
-title: "Sources without a model"
-sidebarTitle: "Other sources"
-description: "Follow package releases, service incidents, and other sources that Croncierge reads directly."
+title: "Ready-made monitors"
+sidebarTitle: "Ready-made monitors"
+description: "Follow package releases, service incidents, articles, prices, and other known sources with plain code and no API key."
 ---
 
 import Services from '/snippets/catalog/incidents.mdx'
 
-Croncierge can read some sources directly, with no model involved. For anything else on the web, use a [web monitor](/web-monitors).
+A ready-made monitor reads a known source with plain code. It needs no model and no API key, and it reports each new item exactly once. For anything else on the web, use a [decision monitor](/monitors/decision) or an [agent monitor](/monitors/agent).
 
 <Prompt description="FastMCP on PyPI">
 Subscribe to Croncierge’s PyPI monitor for FastMCP. Send me the version number and a link for each new release.
@@ -16,21 +16,21 @@ Croncierge checks PyPI every five minutes by default. The first check records ex
 
 ## Choose a source
 
-These sources need no model. The first eight work on a default server. If yours isn’t here, an agent monitor or a decision monitor can probably cover it, or you can [write a monitor](/feeds#write-a-monitor) in Python.
+These sources need no model. The first eight work on a default server. If yours isn’t here, an agent monitor or a decision monitor can probably cover it, or you can [write a monitor](/monitors/custom#write-a-monitor) in Python.
 
 | Source | What you need |
 | --- | --- |
-| [PyPI releases](/catalog/pypi) | The Python package name |
-| [npm releases](/catalog/npm) | The package name, including its scope if it has one |
-| [GitHub releases](/catalog/github) | The repository owner and name |
-| [Service incidents](/catalog/incidents) | A supported service, such as GitHub or Cloudflare |
-| [USGS earthquakes](/catalog/earthquakes) | A minimum magnitude, such as 4.5 |
-| [Weather](/catalog/rain) | A US location and a minimum chance of rain or drizzle today or tomorrow |
-| [New articles](/catalog/articles) | An RSS, Atom, or sitemap URL |
-| [Web checks](/catalog/web) | A site and an HTTP status, JSON field, or Statuspage incident to follow |
-| [Stock alerts](/catalog/stocks) | A ticker and target price or percentage move. The server needs US market data. |
-| [Product prices](/catalog/prices) | A product ID from a connected catalog and a price threshold |
-| [X posts](/catalog/x) | A public username and a server with X API access |
+| [PyPI releases](/monitors/pypi) | The Python package name |
+| [npm releases](/monitors/npm) | The package name, including its scope if it has one |
+| [GitHub releases](/monitors/github) | The repository owner and name |
+| [Service incidents](/monitors/incidents) | A supported service, such as GitHub or Cloudflare |
+| [USGS earthquakes](/monitors/earthquakes) | A minimum magnitude, such as 4.5 |
+| [Weather](/monitors/rain) | A US location and a minimum chance of rain or drizzle today or tomorrow |
+| [New articles](/monitors/articles) | An RSS, Atom, or sitemap URL |
+| [Web checks](/monitors/web) | A site and an HTTP status, JSON field, or Statuspage incident to follow |
+| [Stock alerts](/monitors/stocks) | A ticker and target price or percentage move. The server needs US market data. |
+| [Product prices](/monitors/prices) | A product ID from a connected catalog and a price threshold |
+| [X posts](/monitors/x) | A public username and a server with X API access |
 
 To see what your own server offers, ask your agent [what Croncierge supports](/reference/tools#discover-tools).
 
@@ -179,5 +179,5 @@ If you’re building an MCP client, [subscribe before creating a monitor](/subsc
     --monitor earthquakes/2.5
   ```
 
-  The server uses the source ID as the monitor name. For scoped npm packages, use [`create_npm_monitor`](/reference/tools#create_npm_monitor) to choose a monitor name without `@`. For source IDs longer than 96 characters, use the source’s MCP tool to choose a shorter name. Keep the flags when restarting so installed monitors stay available. Create [rain monitors](/catalog/rain) through MCP or the viewer because they take coordinates. To turn monitors off, use [`--disable web-monitors`](/amenities#turn-one-off).
+  The server uses the source ID as the monitor name. For scoped npm packages, use [`create_npm_monitor`](/reference/tools#create_npm_monitor) to choose a monitor name without `@`. For source IDs longer than 96 characters, use the source’s MCP tool to choose a shorter name. Keep the flags when restarting so installed monitors stay available. Create [rain monitors](/monitors/rain) through MCP or the viewer because they take coordinates. To turn monitors off, use [`--disable web-monitors`](/amenities#turn-one-off).
 </Accordion>

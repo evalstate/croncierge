@@ -57,7 +57,7 @@ Reloading or closing the page leaves the worker running. Press Ctrl+C in the ter
 
 ## Add a monitor
 
-Choose **Add monitor** to follow [FastMCP on PyPI](/catalog/pypi) in your browser. If you prefer to [ask your agent](/quickstart#connect-your-own-agent), you can skip the form.
+Choose **Add monitor** to follow [FastMCP on PyPI](/monitors/pypi) in your browser. If you prefer to [ask your agent](/quickstart#connect-your-own-agent), you can skip the form.
 
 1. Choose **PyPI releases** and name the monitor `fastmcp-releases`.
 2. Enter `fastmcp` for **Package** and `10m` for **Check every**.
@@ -78,9 +78,9 @@ Choose **Add monitor** to follow [FastMCP on PyPI](/catalog/pypi) in your browse
 
 The first successful check records existing versions silently. In **Activity**, expand **fastmcp-releases created** to inspect the request and receipt. When FastMCP publishes a new stable version on PyPI, expand its entry in **Activity** to see `event.data.payload.version` and the PyPI link in `event.data.payload.url`. The viewer shows these events directly. Only the demo clocks send receipts to the separate review inbox.
 
-To follow FastMCP’s release notes too, add a **GitHub releases** monitor named `fastmcp-github`. Enter `PrefectHQ/fastmcp` for **Repository** and `30m` for **Check every**. GitHub releases and PyPI uploads produce [separate callbacks](/catalog#configure-a-monitor), even for the same version.
+To follow FastMCP’s release notes too, add a **GitHub releases** monitor named `fastmcp-github`. Enter `PrefectHQ/fastmcp` for **Repository** and `30m` for **Check every**. GitHub releases and PyPI uploads produce [separate callbacks](/monitors/ready-made#configure-a-monitor), even for the same version.
 
-You can also follow an npm package, choose a service for [incident updates](/catalog/incidents), set a minimum magnitude for [earthquakes](/catalog/earthquakes), or use [Weather](/catalog/rain) to follow US rain forecasts. If the forecast already meets your threshold, the alert can appear in **Activity** on the first check.
+You can also follow an npm package, choose a service for [incident updates](/monitors/incidents), set a minimum magnitude for [earthquakes](/monitors/earthquakes), or use [Weather](/monitors/rain) to follow US rain forecasts. If the forecast already meets your threshold, the alert can appear in **Activity** on the first check.
 
 The viewer can watch up to eight monitors at once. To hide **Add monitor**, start the viewer with `--no-monitors`.
 

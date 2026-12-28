@@ -220,12 +220,12 @@ def test_docs_list_the_fixed_incident_services():
     expected = {info.id for info in public_sources() if info.id.startswith("status/")}
     assert Counter(documented) == Counter(expected)
     assert Counter(github_inventory) == Counter(expected)
-    assert snippet in (DOCS / "catalog.mdx").read_text()
-    assert snippet in (DOCS / "catalog/incidents.mdx").read_text()
+    assert snippet in (DOCS / "monitors/ready-made.mdx").read_text()
+    assert snippet in (DOCS / "monitors/incidents.mdx").read_text()
 
 
 async def test_earthquake_example_matches_the_public_threshold_schema(tmp_path):
-    examples = dict(arguments("catalog/earthquakes.mdx"))
+    examples = dict(arguments("monitors/earthquakes.mdx"))
     request = examples["create_earthquake_monitor"]
     minimum = request["min_magnitude"]
     assert minimum <= examples["data"]["payload"]["details"]["magnitude"]
@@ -250,7 +250,7 @@ def catalog_snapshots():
 async def test_docs_catalog_family_examples_work_through_mcp(
     tmp_path, monkeypatch, catalog_snapshots, page
 ):
-    examples = dict(arguments(f"catalog/{page}.mdx"))
+    examples = dict(arguments(f"monitors/{page}.mdx"))
     [tool] = [name for name in examples if name.startswith("create_")]
     request = examples[tool]
     filters = examples["web-monitors"]
@@ -306,7 +306,7 @@ async def test_docs_catalog_family_examples_work_through_mcp(
 async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
     tmp_path, monkeypatch
 ):
-    examples = dict(arguments("catalog/rain.mdx"))
+    examples = dict(arguments("monitors/rain.mdx"))
     request = examples["create_weather_monitor"]
     filters = examples["web-monitors"]
     zone = ZoneInfo("America/Los_Angeles")
@@ -642,7 +642,7 @@ async def test_wheels_guide_emits_a_new_build_after_its_baseline(tmp_path, monke
     dist = tmp_path / "dist"
     dist.mkdir()
     (dist / "existing-1.0-py3-none-any.whl").write_bytes(b"existing")
-    [feed] = example(tmp_path, "feeds.mdx", "wheels.py")["monitors"]
+    [feed] = example(tmp_path, "monitors/custom.mdx", "wheels.py")["monitors"]
     server = build_server(
         tmp_path / "wheels.db", items=[replace(feed, every=0.05)], scheduler="local"
     )
@@ -682,7 +682,9 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
 ):
     monkeypatch.chdir(tmp_path)
     command = next(
-        body for _, body in blocks(DOCS / "feeds.mdx", "bash") if "--input-json" in body
+        body
+        for _, body in blocks(DOCS / "monitors/custom.mdx", "bash")
+        if "--input-json" in body
     )
     args = shlex.split(command)
     report = json.loads(args[args.index("--input-json") + 1])
@@ -691,7 +693,10 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
     async with serve(upstream.http_app()) as (base, _), asyncio.timeout(10):
         url = f"{base}/mcp"
         relay = example(
-            tmp_path, "feeds.mdx", "reviews.py", **{"http://127.0.0.1:8765/mcp": url}
+            tmp_path,
+            "monitors/custom.mdx",
+            "reviews.py",
+            **{"http://127.0.0.1:8765/mcp": url},
         )["server"]
         async with (
             Client(url) as publisher,
@@ -733,10 +738,10 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
 
 async def test_configurable_wheels_type_from_guide(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    scope = example(tmp_path, "feeds.mdx", "wheels.py")
+    scope = example(tmp_path, "monitors/custom.mdx", "wheels.py")
     [source] = [
         body
-        for _, body in blocks(DOCS / "feeds.mdx", "python")
+        for _, body in blocks(DOCS / "monitors/custom.mdx", "python")
         if 'MonitorType("wheels"' in body
     ]
     script = tmp_path / "configurable_wheels.py"
@@ -749,7 +754,7 @@ async def test_configurable_wheels_type_from_guide(tmp_path, monkeypatch):
         tools = {t.name: t for t in await client.list_tools()}
         schema = tools["create_wheels_monitor"].input_schema
         assert "seconds" in schema["properties"]
-        request = dict(arguments("feeds.mdx"))["create_wheels_monitor"]
+        request = dict(arguments("monitors/custom.mdx"))["create_wheels_monitor"]
         result = await client.call_tool("create_wheels_monitor", request)
         details = result.structured_content
         assert details["config"] == {"seconds": 30}

@@ -31,7 +31,7 @@ def rss(*articles):
 
 
 async def test_articles_guide_push_and_restart(tmp_path, monkeypatch):
-    guide = dict(arguments("catalog/articles.mdx"))
+    guide = dict(arguments("monitors/articles.mdx"))
     request, filters = guide["create_articles_monitor"], guide["web-monitors"]
     name = request["name"]
     current = rss(FIRST, SECOND)

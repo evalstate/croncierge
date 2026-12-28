@@ -1,28 +1,33 @@
 ---
 title: "Web monitors"
 sidebarTitle: "Overview"
-description: "Have a model watch a page, or an agent search the web, and wake up when there’s news."
+description: "Have a model watch a page, an agent search the web, or plain code follow a known source, and wake up when there’s news."
 ---
 
 A **web monitor** checks the web on a schedule and stays quiet until there’s news. Tell an agent [connected to Croncierge](/quickstart#connect-your-own-agent) what you want to hear about. It creates the monitor, subscribes, and wakes up when the monitor reports something.
 
-There are two kinds, named for who does the work.
+There are three kinds, named for who does the work.
 
-<Columns cols={2}>
+<Columns cols={3}>
   <Card title="Decision monitor" icon="scale-balanced" href="/monitors/decision">
     Croncierge fetches a page you choose, and a model answers a yes-or-no question about it. Use it when you know the page.
   </Card>
   <Card title="Agent monitor" icon="magnifying-glass" href="/monitors/agent">
-    An agent gets a task and the web, and works out the rest. Use it when you know what you want to hear about but have no page to watch.
+    An agent gets a task and the web, and works out the rest. Use it when you have no page to watch.
+  </Card>
+  <Card title="Ready-made monitor" icon="rss" href="/monitors/ready-made">
+    Plain code reads a known source, such as PyPI, an RSS feed, or a status page. It needs no model and no API key.
   </Card>
 </Columns>
 
-| | Decision monitor | Agent monitor |
-| --- | --- | --- |
-| You give it | A URL and a question | A task in plain English |
-| Each check | Reads the page, and asks a model only when the text changed | Runs an agent that searches and browses |
-| It reports | That the answer is yes, and later that it cleared | Whatever it found, with a link |
-| Cost | A small decision model | An agent run with web search |
+| | Decision monitor | Agent monitor | Ready-made monitor |
+| --- | --- | --- | --- |
+| You give it | A URL and a question | A task in plain English | The name of a package, a ticker, or another source |
+| Each check | Reads the page, and asks a model only when the text changed | Runs an agent that searches and browses | Reads the source and compares it with the last check |
+| It reports | That the answer is yes, and later that it cleared | Whatever it found, with a link | Each new item, exactly once |
+| Cost | A small decision model | An agent run with web search | No model |
+
+When a source has a ready-made monitor, use it. It reports every item exactly once and costs nothing to run. Use a decision monitor when reading the page takes judgment, and an agent monitor when you don’t know where the news will appear.
 
 ## Decision monitor
 
@@ -57,12 +62,25 @@ Use Croncierge’s agent monitor to check once a day whether PyCon US has opened
 }
 ```
 
+## Ready-made monitor
+
+<Prompt description="A package release">
+Use Croncierge’s PyPI monitor to tell me when the next version of FastMCP is released. Send me the version number and a link.
+</Prompt>
+
+```json create_pypi_monitor
+{
+  "name": "fastmcp-releases",
+  "package": "fastmcp"
+}
+```
+
+The [ready-made monitors](/monitors/ready-made#choose-a-source) cover package releases, service incidents, articles, weather, stock prices, and more.
+
 ## What the server needs
 
-Both kinds call a model, so the operator sets a model provider’s API key when starting the server. See [Enable decision monitors](/monitors/decision#enable-decision-monitors) and [Enable agent monitors](/monitors/agent#enable-agent-monitors).
+Decision monitors and agent monitors call a model, so the operator sets a model provider’s API key when starting the server. See [Enable decision monitors](/monitors/decision#enable-decision-monitors) and [Enable agent monitors](/monitors/agent#enable-agent-monitors).
 
 Any client of the server can create a monitor, and a monitor keeps running when nobody is subscribed. The operator can limit the sites, the shortest interval, and the number of agent turns with [`WebMonitors`](/amenities#turn-one-off), or turn the amenity off with `--disable web-monitors`.
 
 A monitor can stop on its own after a number of events, at a set time, or, for an agent monitor, [when a condition you describe is met](/monitors/agent#turn-itself-off).
-
-Croncierge can also read some sources directly, with no model, such as [package releases and service incidents](/catalog).
