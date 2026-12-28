@@ -20,16 +20,11 @@ There are three kinds, named for who does the work.
   </Card>
 </Columns>
 
-| | Decision monitor | Agent monitor | Ready-made monitor |
-| --- | --- | --- | --- |
-| You give it | A URL and a question | A task in plain English | The name of a package, a ticker, or another source |
-| Each check | Reads the page, and asks a model only when the text changed | Runs an agent that searches and browses | Reads the source and compares it with the last check |
-| It reports | That the answer is yes, and later that it cleared | Whatever it found, with a link | Each new item, exactly once |
-| Cost | A small decision model | An agent run with web search | No model |
-
-When a source has a ready-made monitor, use it. It reports every item exactly once and costs nothing to run. Use a decision monitor when reading the page takes judgment, and an agent monitor when you don’t know where the news will appear.
+When a source has a ready-made monitor, use it. Use a decision monitor when reading the page takes judgment, and an agent monitor when you don’t know where the news will appear.
 
 ## Decision monitor
+
+You give it a URL and a question. Each check reads the page and asks a small decision model only when the text has changed. It reports when the answer becomes yes, and again when it clears.
 
 <Prompt description="A page says yes">
 Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.
@@ -47,6 +42,8 @@ Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every t
 
 ## Agent monitor
 
+You give it a task in plain English. Each check runs an agent that searches and browses, so a check costs an agent run with web search. It reports whatever it found, with a link.
+
 <Prompt description="A conference opens for speakers">
 Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
 </Prompt>
@@ -63,6 +60,8 @@ Use Croncierge’s agent monitor to check once a day whether PyCon US has opened
 ```
 
 ## Ready-made monitor
+
+You give it the name of a package, a ticker, or another source. Each check reads the source and compares it with the last check. It reports each new item exactly once and uses no model.
 
 <Prompt description="A package release">
 Use Croncierge’s PyPI monitor to tell me when the next version of FastMCP is released. Send me the version number and a link.
