@@ -37,6 +37,12 @@ In a run with two Claude Code sessions, the second worker woke one second after 
 
 ![worker-1 claims a task and its session is closed. When the lease ends, Croncierge wakes worker-2, which claims and finishes the task.](/images/task-handoff.svg)
 
+The task board app during a handoff, recorded with a one-minute lease. worker-1 claims the task, the lease runs out and the task returns to Ready, then worker-2 claims it and finishes with the result:
+
+<Frame>
+  <img src="/images/task-board.gif" alt="The task board app: a task moves from Ready to In progress under worker-1, back to Ready when the lease ends, to In progress under worker-2, and to Done with the result 408" />
+</Frame>
+
 ## The task board app
 
 Ask any connected agent for it.
