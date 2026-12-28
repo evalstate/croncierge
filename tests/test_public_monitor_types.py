@@ -34,8 +34,8 @@ async def test_public_forms_and_preview_are_offline(tmp_path, monkeypatch):
                 tool, {"name": "preview", field: value, "preview": True}
             )
             if family == "github":
-                assert result.data.config[field] == "prefecthq/fastmcp"
-            assert result.data.config["every"] == default
+                assert result.data["config"][field] == "prefecthq/fastmcp"
+            assert result.data["config"]["every"] == default
         assert not (await host.call_tool("list_monitors", {})).data
 
 

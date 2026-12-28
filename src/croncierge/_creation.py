@@ -140,7 +140,6 @@ def creation_tools(
     create: Callable[..., Awaitable[Any]], models: ConfigModels
 ) -> list[CreationTool]:
     """Build one creation tool for each type."""
-    receipt = Tool.from_function(create)
     tools = []
     for kind, model in models.items():
         if kind == "catalog":
@@ -168,8 +167,6 @@ def creation_tools(
                 annotations=ToolAnnotations(
                     destructive_hint=False, idempotent_hint=False
                 ),
-                output_schema=receipt.output_schema,
-                return_type=receipt.return_type,
                 kind=kind,
                 options=options,
                 create=create,

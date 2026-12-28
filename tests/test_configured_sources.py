@@ -39,7 +39,7 @@ async def test_public_forms_are_offline_and_operator_controlled(tmp_path, monkey
             result = await client.call_tool(
                 tool, {"name": "example", **config, "preview": True}
             )
-            assert result.data.config["every"] == "2m"
+            assert result.data["config"]["every"] == "2m"
         assert not await server.list_monitors()
     disabled = build_server(tmp_path / "disabled.db", off=["web-monitors"])
     for kind, config in [("earthquake", {}), ("incidents", {"service": "github"})]:

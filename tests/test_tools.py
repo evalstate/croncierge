@@ -398,3 +398,15 @@ async def test_instructions_name_only_tools_the_server_offers(tmp_path, catalog)
     named = set(re.findall(r"create_[a-z]+(?:_monitor)?\b", server.instructions or ""))
     assert {"create_clock"} <= named <= offered
     assert ("create_pypi_monitor" in named) == catalog
+
+
+async def test_results_are_structured_without_repeating_their_schema(tmp_path):
+    async with Client(Croncierge(tmp_path / "cron.sqlite3")) as client:
+        tools = await client.list_tools()
+        arguments = {"name": "standup", "when": "every 1h"}
+        clock = await client.call_tool("create_clock", arguments)
+        shown = await client.call_tool("get_clock", {"name": "standup"})
+    assert clock.structured_content["name"] == "standup"
+    assert shown.structured_content["config"] == clock.structured_content["config"]
+    described = {tool.name for tool in tools if tool.output_schema}
+    assert not {name for name in described if name.startswith(("create_", "get_"))}

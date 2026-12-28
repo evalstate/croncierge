@@ -210,7 +210,10 @@ def _build(tasks: Plugin, default: int | None) -> None:
     tasks.filter(labeled)
     page = tasks.page("Task board", *PAGE)
 
-    @tasks.tool(annotations={"destructiveHint": False, "idempotentHint": False})
+    @tasks.tool(
+        annotations={"destructiveHint": False, "idempotentHint": False},
+        output_schema=None,
+    )
     def create_task(
         board: Annotated[
             str,
@@ -249,7 +252,10 @@ def _build(tasks: Plugin, default: int | None) -> None:
             subscription = {"name": tasks.name, "arguments": {"agent": from_}}
             return Created(**dict(view(tx, task)), subscription=subscription)
 
-    @tasks.tool(annotations={"destructiveHint": False, "idempotentHint": True})
+    @tasks.tool(
+        annotations={"destructiveHint": False, "idempotentHint": True},
+        output_schema=None,
+    )
     def claim_task(
         task_id: str,
         from_: Sender,
@@ -283,7 +289,10 @@ def _build(tasks: Plugin, default: int | None) -> None:
             renew(tx, task)
             return view(tx, task)
 
-    @tasks.tool(annotations={"destructiveHint": False, "idempotentHint": False})
+    @tasks.tool(
+        annotations={"destructiveHint": False, "idempotentHint": False},
+        output_schema=None,
+    )
     def update_task(
         task_id: str,
         from_: Sender,
@@ -358,7 +367,10 @@ def _build(tasks: Plugin, default: int | None) -> None:
                 tx.put(task.task_id, task)
             return view(tx, task)
 
-    @tasks.tool(annotations={"destructiveHint": False, "idempotentHint": False})
+    @tasks.tool(
+        annotations={"destructiveHint": False, "idempotentHint": False},
+        output_schema=None,
+    )
     def finish_task(
         task_id: str,
         result: Annotated[

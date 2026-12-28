@@ -42,7 +42,7 @@ class Pings(Plugin):
             "pings", instructions=INSTRUCTIONS, retention=None, follow="pings"
         )
         self.event("ping.sent")(Ping)
-        self.tool(self.send_ping)
+        self.tool(self.send_ping, output_schema=None)
 
     async def send_ping(
         self,
