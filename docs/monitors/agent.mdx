@@ -11,6 +11,18 @@ Use Croncierge’s agent monitor to check once a day whether PyCon US has opened
 
 If you already know the page, use a [decision monitor](/monitors/decision). It uses a model to evaluate that page, which costs less. For package releases or service incidents, use a [monitor that needs no model](/monitors/ready-made).
 
+## The first check
+
+What the first check sends depends on how you word the task.
+
+| Task | On the first check |
+| --- | --- |
+| Tell me about new stable releases of FastMCP. | Remembers the releases already out and stays quiet |
+| Tell me when PyCon US opens its call for proposals. | Tells you if it’s already open |
+| What is the latest stable release of FastMCP? | Tells you the current one |
+
+Say “new” when you only want what appears from now on. The agent is told when the monitor started, and it decides which kind of task yours is. It can still get that wrong, so use a [ready-made monitor](/monitors/ready-made) when one fits. Those compare the source with the last check in code.
+
 ## Tasks that work well
 
 | Task | Stop |
@@ -22,7 +34,7 @@ If you already know the page, use a [decision monitor](/monitors/decision). It u
 Say what counts as worth reporting. The agent sees only the task and its `context`, so include any place, date, or name it needs.
 
 <Accordion title="MCP request and subscription">
-  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor. An agent can report something on its first check.
+  [Subscribe to `web-monitors`](/subscriptions#catch-the-first-alert) before creating the monitor. The call for proposals may already be open, and then this monitor reports on its first check.
 
   ```json web-monitors
   {"monitors": ["pycon-cfp"]}
@@ -60,7 +72,7 @@ You can change the ending of a running monitor with [`update_monitor`](/referenc
 
 ## What it remembers
 
-Croncierge saves the time of the last successful check and the 30 most recent findings, and shows them to the agent on the next check. It saves them together with the events, so a crash can’t lose a finding or send it twice.
+Croncierge saves the time of the last successful check and the 30 most recent findings, including the older ones it stayed quiet about, and shows them to the agent on the next check. It saves them together with the events, so a crash can’t lose a finding or send it twice.
 
 The agent decides whether a finding is new. It can still repeat itself in different words or miss something. If you need every item exactly once, use a monitor that reads the source directly.
 
