@@ -182,6 +182,12 @@ class Broker:
         return plugin_of(feed.type)
 
     @property
+    def runs_checks(self) -> bool:
+        """Whether checks run in this process, with its environment variables. With a
+        team's own Dagster, they run on its workers."""
+        return self.embedded is not None or self.polls is None
+
+    @property
     def board(self) -> Messages | None:
         board = self.plugins.get("messages")
         return board if isinstance(board, Messages) else None

@@ -74,7 +74,9 @@ def example(tmp_path, page, filename, **replacements):
     return runpy.run_path(str(script))
 
 
-async def test_tool_reference_examples_work_through_mcp(tmp_path):
+async def test_tool_reference_examples_work_through_mcp(tmp_path, monkeypatch):
+    for provider in ("ANTHROPIC", "OPENAI", "TYPESAFE"):
+        monkeypatch.setenv(f"{provider}_API_KEY", "unused")
     tools = dict(arguments("reference/tools.mdx"))
     # The page says that the other plugins for monitors have these too.
     shared = [name for name in tools if "code_monitor" in name]

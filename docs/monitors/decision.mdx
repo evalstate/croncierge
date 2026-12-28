@@ -91,7 +91,7 @@ uvx --python 3.12 croncierge
 
 Decision monitors are on by default, and `--disable decision-monitors` turns them off.
 
-If the key is missing, `check.error` in [`get_decision_monitor`](/web-monitors#status) says which one. Everyone who can use the server can start checks that are billed to this key. The question and the text of the page are sent to the provider.
+If the key is missing, `create_decision_monitor` says which one and doesn’t save the monitor. With [another Dagster deployment](/dagster-deployment), the keys belong on its workers, and `check.error` in [`get_decision_monitor`](/web-monitors#status) names a missing one. Everyone who can use the server can start checks that are billed to this key. The question and the text of the page are sent to the provider.
 
 Decision monitors can read any public HTTPS page, unless the server [limits the sites](/monitors/web#limit-the-sites). Links to other sites are left out. The page has to be readable without JavaScript.
 

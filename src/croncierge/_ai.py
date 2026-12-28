@@ -56,6 +56,14 @@ def missing_key(model: str) -> str | None:
     return None
 
 
+def reads_keys(ai: Any) -> bool:
+    """Whether a client only gets its keys from the environment. A subclass can bring
+    its own, and a fallback can stand in for a model without one."""
+    if ai is None:
+        return True
+    return type(ai) is import_module("dagster_ai").AI and not ai.fallbacks
+
+
 def with_defaults(config: type[Config], doc: str = "", **values: Any) -> type[Config]:
     """Show the operator's defaults. A field without one stays as it is."""
     fields: dict[str, Any] = {}

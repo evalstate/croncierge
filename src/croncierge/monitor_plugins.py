@@ -1,5 +1,6 @@
 """Watch the web in three ways: ask a model about a page, send an agent, or run code."""
 
+import asyncio
 import json
 import os
 from collections.abc import Iterable, Sequence
@@ -9,7 +10,7 @@ from typing import Annotated, Any, ClassVar, TypeVar
 
 from pydantic import Field
 
-from ._ai import installed
+from ._ai import installed, missing_key, reads_keys
 from ._details import Details, Limit, Offset, Status, Summary
 from ._named import DELETES, READS, NamedPlugin
 from ._producers import declarations
@@ -127,7 +128,42 @@ class MonitorPlugin(NamedPlugin):
         self._offers({k: each.config_model for k, each in found.items()}, found)
 
 
-class DecisionMonitors(MonitorPlugin):
+class _ModelMonitors(MonitorPlugin):
+    """Monitors whose checks need an API key for a model."""
+
+    def __init__(self, instructions: str, ai: Any) -> None:
+        super().__init__(instructions)
+        self._ai = ai
+
+    async def _create(self, **settings: Any) -> Details:
+        await self._has_key(settings["config"] or {}, new=True)
+        return await super()._create(**settings)
+
+    async def _update(self, name: str, **changes: Any) -> Details:
+        await self._has_key(changes["config"] or {})
+        return await super()._update(name, **changes)
+
+    async def _has_key(self, config: dict[str, Any], *, new: bool = False) -> None:
+        """Refuse a model that this server has no key for. Each check would fail, and
+        the agent that is waiting for an event wouldn't know."""
+        model = config.get("model")
+        fields = self._models[self._kind].model_fields
+        if new and "question" in fields and not config.get("question"):
+            return  # Following every new link needs no model.
+        if new and model is None:
+            model = fields["model"].get_default()
+        if not isinstance(model, str) or not self._server._broker.runs_checks:
+            return
+        if reads_keys(self._ai) and (
+            key := await asyncio.to_thread(missing_key, model)
+        ):
+            raise ValueError(
+                f"{key} Then start the server again. Nothing was saved, and this "
+                "monitor can't work without it."
+            )
+
+
+class DecisionMonitors(_ModelMonitors):
     """Let agents ask a yes/no question about a page. Each check reads the page and asks
     a model."""
 
@@ -160,7 +196,7 @@ class DecisionMonitors(MonitorPlugin):
         """
         _needs_dagster_ai(ai)
         super().__init__(
-            "A yes or no about a page you can name: create_decision_monitor."
+            "A yes or no about a page you can name: create_decision_monitor.", ai
         )
         kind = decision_monitor_type(
             ai,
@@ -193,7 +229,7 @@ class DecisionMonitors(MonitorPlugin):
         )
 
 
-class AgentMonitors(MonitorPlugin):
+class AgentMonitors(_ModelMonitors):
     """Let agents hand a search to another agent, which browses the web on a schedule."""
 
     _kind = "agent"
@@ -220,7 +256,8 @@ class AgentMonitors(MonitorPlugin):
         _needs_dagster_ai(ai)
         super().__init__(
             "News you would have to search for: create_agent_monitor sends an agent to "
-            "find it. Prefer another tool when one fits, since each check runs a model."
+            "find it. Prefer another tool when one fits, since each check runs a model.",
+            ai,
         )
         kind = agent_monitor_type(
             ai, min_every=min_every, max_turns=max_turns, agent_retries=agent_retries
