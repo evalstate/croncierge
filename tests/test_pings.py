@@ -127,7 +127,7 @@ async def test_a_plugin_saves_a_change_and_only_passes_its_event_on(store):  # n
             sent = tx.emit("a", Note(text="hi"))
         where = {"plugin": "live", "name": "a"}
         found = (await client.call_tool("list_events", where)).data
-        assert [event.event_id for event in found.events] == [sent.event_id]
+        assert [event["event_id"] for event in found["events"]] == [sent.event_id]
         assert opened.recent(now=datetime.now(UTC), limit=10) == []
         with live.transaction(write=False) as tx:
             assert tx.names() == ["a"]

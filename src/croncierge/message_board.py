@@ -239,11 +239,12 @@ class Messages(Plugin):
         self.on_delete_event(_forget_message)
         self.timer(expire)
         for method in (self.post, self.reply):
-            self.tool(method, annotations=SENDS)
-        for method in (self.edit_message, self.label_message, self.mark_read):
-            self.tool(method, annotations=CHANGES)
+            self.tool(method, annotations=SENDS, output_schema=None)
+        for method in (self.edit_message, self.label_message):
+            self.tool(method, annotations=CHANGES, output_schema=None)
+        self.tool(self.mark_read, annotations=CHANGES)
         for method in (self.read_board, self.read_channel, self.read_thread):
-            self.tool(method, annotations=READS)
+            self.tool(method, annotations=READS, output_schema=None)
         page = self.page("Message board", *PAGE)
         self.tool(self.show_board, annotations=READS, meta=page)
 

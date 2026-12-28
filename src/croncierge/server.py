@@ -309,7 +309,7 @@ class Croncierge(FastMCP):
         for plugin in plugins:
             self._offer(plugin)
         self._attach([item for plugin in plugins for item in plugin._declared])
-        self.tool(self.list_events, annotations=READS)
+        self.tool(self.list_events, annotations=READS, output_schema=None)
         self.tool(self.delete_event, annotations=DELETES)
 
     async def run_http_async(
@@ -351,22 +351,23 @@ class Croncierge(FastMCP):
         ):
             plugin.add_tool(tool)
         manage: dict[str, tuple[tuple[Callable[..., Any], Any], ...]] = {
-            "messages": ((self.update_channel, None), (self.delete_channel, DELETES)),
-            "clocks": (
-                (self.list_clocks, READS),
-                (self.get_clock, READS),
-                (self.update_clock, None),
-                (self.delete_clock, DELETES),
-            ),
+            "messages": ((self.delete_channel, DELETES),),
+            "clocks": ((self.list_clocks, READS), (self.delete_clock, DELETES)),
             "web-monitors": (
                 (self.list_monitors, READS),
-                (self.get_monitor, READS),
-                (self.update_monitor, None),
                 (self.delete_monitor, DELETES),
             ),
         }
+        details: dict[str, tuple[tuple[Callable[..., Any], Any], ...]] = {
+            "messages": ((self.update_channel, None),),
+            "clocks": ((self.get_clock, READS), (self.update_clock, None)),
+            "web-monitors": ((self.get_monitor, READS), (self.update_monitor, None)),
+        }
         for method, hints in manage.get(plugin.name, ()):
             plugin.tool(method, annotations=hints)
+        # Details has a schema of 2,000 characters. Agents read the result without it.
+        for method, hints in details.get(plugin.name, ()):
+            plugin.tool(method, annotations=hints, output_schema=None)
         self.add_provider(plugin)
         if isinstance(plugin, Activity):
             self.add_middleware(self._broker.events.connections)

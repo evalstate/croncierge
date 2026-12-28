@@ -198,7 +198,7 @@ async def test_explicit_operator_binding_and_mcp_preview_update(tmp_path, api):
     async with Client(server) as host:
         params = {"name": "updates", "username": "Demo"}
         preview = await host.call_tool("create_x_monitor", {**params, "preview": True})
-        assert preview.data.config == {"username": "demo", "every": "15m"}
+        assert preview.data["config"] == {"username": "demo", "every": "15m"}
         assert not await server.list_monitors()
         assert TOKEN not in repr(preview)
         await host.call_tool("create_x_monitor", params)

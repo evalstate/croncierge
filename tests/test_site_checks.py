@@ -106,7 +106,7 @@ async def test_mcp_discovery_preview_and_policy(tmp_path, monkeypatch):
             "create_articles_monitor",
             {"name": "articles", "preview": True, "url": URL},
         )
-        assert set(preview.data.events) == {"article.published"}
+        assert set(preview.data["events"]) == {"article.published"}
         assert tools["create_uptime_monitor"]["properties"]["every"]["default"] == "5m"
         args = {"name": "availability", "preview": True}
         result = await client.call_tool(

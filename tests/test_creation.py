@@ -83,8 +83,11 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
                     "preview": preview,
                 },
             )
-            assert result.data.type == "observations" and result.data.preview == preview
-            assert result.data.config == {"station": "ABC", "every": 60}
+            assert (
+                result.data["type"] == "observations"
+                and result.data["preview"] == preview
+            )
+            assert result.data["config"] == {"station": "ABC", "every": 60}
             assert bool(await left.list_monitors()) is not preview
         assert not await right.list_monitors()
 
@@ -111,8 +114,8 @@ async def test_nested_settings_do_not_shadow_shared_controls(tmp_path):
             "preview": True,
         }
         result = await client.call_tool(tool.name, args)
-        assert result.data.name == "local" and result.data.preview
-        assert result.data.config == {"name": "upstream", "preview": False}
+        assert result.data["name"] == "local" and result.data["preview"]
+        assert result.data["config"] == {"name": "upstream", "preview": False}
         for invalid in [
             {"config": {"name": "x"}},
             {"config": {"name": "ok", "unknown": True}},
@@ -158,7 +161,7 @@ async def test_name_mapping_is_portable_unambiguous_and_order_independent(tmp_pa
                     creation_tool_name(kind),
                     {"name": "dry", "station": "XYZ", "preview": True},
                 )
-                assert result.data.type == kind
+                assert result.data["type"] == kind
 
 
 class Detailed(BaseModel):
@@ -201,7 +204,7 @@ async def test_custom_schema_references_resolve_at_the_tool_root(tmp_path):
             validator = Draft202012Validator(schema)
             validator.validate(args)
             response = await client.call_tool(tool.name, args)
-            assert response.data.config["sensor"]["station"] == "ABC"
+            assert response.data["config"]["sensor"]["station"] == "ABC"
             sensor["station"] = "bad"
             assert not validator.is_valid(args)
             with pytest.raises(ToolError):
