@@ -88,6 +88,6 @@ uvx --python 3.12 croncierge
 
 If the key is missing, `check.error` in [`get_monitor`](/web-monitors#status) says which one. Everyone who can use the server can start checks that are billed to this key. The question and the text of the page are sent to the provider.
 
-A page can have up to 2 MiB of HTML and 40,000 characters of text, and it has to be readable without JavaScript. Decision monitors can read any public HTTPS page, unless the server [limits the sites](/monitors/web#limit-the-sites). They don’t follow redirects or links to other sites.
+A page can have up to 2 MiB of HTML and 40,000 characters of text, and it has to be readable without JavaScript. Decision monitors can read any public HTTPS page, unless the server [limits the sites](/monitors/web#limit-the-sites). Links to other sites are left out.
 
-To choose a default model or limit the choice, a [monitor module](/monitors/code#monitor-modules) can pass a Dagster AI client to `croncierge.decision_monitors.decision_monitor_type`, with `decision_model` and `allowed_models`.
+In Python, `WebMonitors(ai=AI(...))` sets a default model, a list of allowed models, a timeout or a fallback model. The [agent monitor page](/monitors/agent#model-settings) has an example. `decision_model` is the default for decision monitors.

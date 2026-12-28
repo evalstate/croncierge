@@ -81,8 +81,6 @@ The agent decides whether something is new, so it sometimes repeats a finding in
 | `context` | Background for the task, as text or JSON |
 | `model` | The model for every check, as `provider:model` |
 | `web` | Whether the agent can search the web and open pages. It’s on by default, and the model has to support web search. |
-| `max_turns` | The most model turns in one check, up to 20. The default is 8. |
-| `agent_retries` | How often the agent can correct an invalid answer. The default is 1. |
 
 ## Server setup
 
@@ -93,24 +91,30 @@ export ANTHROPIC_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
-`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `TYPESAFE_API_KEY` are passed to the checks when they’re set. Another provider needs its Pydantic AI package installed and its key named with `--monitor-env`. With [another Dagster deployment](/dagster-deployment), the keys belong on its workers. If a check fails, `check.error` in [`get_monitor`](/web-monitors#status) gives the reason, and the monitor tries again at the next interval.
+`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `TYPESAFE_API_KEY` are passed to the checks when they’re set. Another provider needs its Pydantic AI package installed and its key named with `--monitor-env`, or with `dagster_env={"NAME": ...}` in Python. With [another Dagster deployment](/dagster-deployment), the keys belong on its workers. If a check fails, `check.error` in [`get_monitor`](/web-monitors#status) gives the reason, and the monitor tries again at the next interval.
 
-Everyone who can use the server can create agent monitors that are billed to these keys, and a monitor keeps running when nobody is subscribed. A spending limit with the provider is a good idea. The shortest interval is 15 minutes, and a check stops after three minutes. In Python, [`WebMonitors(min_every="1h")`](/plugins#built-in-plugins) sets a longer minimum.
+Everyone who can use the server can create agent monitors that are billed to these keys, and a monitor keeps running when nobody is subscribed. The best way to limit the cost is a spending limit with the provider. The settings below also help, because they can limit the models and how often monitors run.
 
-<Accordion title="Limiting the models">
-  A [monitor module](/monitors/code#monitor-modules) can choose which models are allowed and which one is the default. This one replaces the built-in agent monitor, and `--monitor-module ./ai_policy.py` loads it.
+## Model settings
 
-  ```python ai_policy.py
-  from dagster_ai import AI
+A server started from Python can set the defaults for every decision and agent monitor. `ai` takes a client from Dagster AI, with its own settings for models, timeouts, retries and fallbacks.
 
-  from croncierge.agent_monitors import agent_monitor_type
+```python
+from dagster_ai import AI
 
-  ai = AI(
-      generator="anthropic:claude-sonnet-5-6",
-      allowed_models=["anthropic:claude-sonnet-5-6", "anthropic:claude-haiku-5-5"],
-      allow_external=True,
-      timeout=180,
-  )
-  monitor_types = [agent_monitor_type(ai, min_every="1h", max_turns=8)]
-  ```
-</Accordion>
+from croncierge import Croncierge, WebMonitors
+
+ai = AI(
+    generator="anthropic:claude-sonnet-5-6",
+    allowed_models=["anthropic:claude-sonnet-5-6", "anthropic:claude-haiku-5-5"],
+    allow_external=True,
+    timeout=180,
+)
+server = Croncierge("checks.db", plugins=[WebMonitors(ai=ai, min_every="1h")])
+```
+
+With this server, an agent monitor uses Claude Sonnet unless it names another model, and Claude Haiku is the only other one it can name. `min_every` is the shortest interval that an agent monitor can have. Without it, that’s one minute.
+
+`max_turns` and `agent_retries` are settings of `WebMonitors` too. They limit how long the agent can work on one check and how often it can correct an invalid answer, and the defaults are 8 and 1. A check stops after three minutes unless `ai` sets another `timeout`.
+
+These settings apply to checks that run on the server itself. For [another Dagster deployment](/dagster-deployment), they go in a [monitor module](/monitors/code#monitor-modules) that its workers load, with `agent_monitor_type(ai, min_every="1h")` from `croncierge.agent_monitors`.

@@ -86,9 +86,9 @@ The address is the front of the site, without a slash at the end. Croncierge add
 
 ## Limits
 
-All three check every five minutes by default. JSON and Statuspage checks need an uncompressed response with status 200, up to 256 KiB for JSON and 4 MiB for Statuspage. If a check fails, the monitor keeps its last result and tries again at the next interval.
+All three check every five minutes by default. JSON and Statuspage checks need a response with status 200, up to 256 KiB for JSON and 4 MiB for Statuspage. If a check fails, the monitor keeps its last result and tries again at the next interval.
 
-Croncierge doesn’t send credentials or follow redirects. It only connects to public addresses, and the URL can’t have a port, a query string or a fragment.
+Croncierge only connects to public HTTPS addresses, and it sends no credentials. The URL can’t have a port, a query string or a fragment. JSON and Statuspage checks follow up to ten redirects, as long as each one leads to a site that’s allowed. The uptime monitor reports the status of the address itself, so a redirect counts as a 301 or 302.
 
 ## Limit the sites
 

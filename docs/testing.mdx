@@ -7,39 +7,47 @@ The quickest way to try a server is to connect an agent to it from a terminal an
 
 ## With an agent
 
-fast-agent needs an API key for a model, for example in `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. With a server running on the default port, this opens a chat that’s connected to it.
+fast-agent needs an API key for a model, for example in `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. This command opens a chat that’s connected to a server on the default port.
 
 ```bash
-uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp --model sonnet
+uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp --model gpt-6-luna
 ```
 
-The first run may ask whether to install fast-agent’s own plugins, and Croncierge works with either answer. A request in plain English is enough to test a clock.
+The first run asks `Install the recommended fast-agent plugins? [Y/n]` before the chat opens. Croncierge works with either answer. A request in plain English is then enough to test a clock.
 
 <Prompt description="Test a clock">
-Use Croncierge to set a clock for one minute from now, with the note “Check the build.” Tell me when it goes off.
+Use Croncierge to set a clock for one minute from now, with the note: check the build. When it goes off, tell me what the note says and what time it is.
 </Prompt>
 
-The agent subscribes to the clock, creates it and finishes its reply. When the clock goes off, fast-agent starts a new turn and gives the agent the event. This is what the agent receives.
+This is what fast-agent printed for that prompt in a real run. Lines marked `[...]` were cut to make it shorter. Everything after the event happened a minute later, with nothing typed in between.
 
 ```text
-<mcp-event server="127_0_0_1_8765_mcp" name="clocks"
-subscription="b6452ddc021b"
-id="de604bebc73c4b409d3b568e3d038e85:2026-12-28T02:45:38.089556+00:00"
-timestamp="2026-12-28T02:45:38.090305+00:00">
-{
-  "name": "build-check",
-  "payload": {
-    "clock": "build-check",
-    "context": {},
-    "note": "Check the build.",
-    "scheduled_for": "2026-12-28T02:45:38.089556Z"
-  },
-  "type": "clock.fired"
-}
-</mcp-event>
+I’ll subscribe to the clock event first, then create the one-minute clock
+and wait for it to fire.
+
+[...]
+  ✓ events events clocks
+  ✓ 127_0_0_1_8765_mcp.create_clock
+
+The clock is set for 02:48:01 UTC with the note “check the build.” I’ll
+report the note and firing time when it goes off.
+  ● events · 127_0_0_1_8765_mcp/clocks
+    {
+      "name": "build-check",
+      "payload": {
+        "clock": "build-check",
+        "context": {},
+        "note": "check the build",
+        "scheduled_for": "2026-12-28T02:48:01.062526Z"
+      },
+      "type": "clock.fired"
+    }
+    subscription b6452ddc021b
+
+The clock went off at 02:48:01 UTC. The note says: “check the build.”
 ```
 
-The same chat works for any plugin, including a new one that’s still being written. `/events list` shows the subscriptions that the server offers, and `/mcp` shows whether it’s connected.
+The same chat works for any plugin, including a new one that’s still being written. `/events list` shows the subscriptions that the server offers.
 
 ### Without a model
 
@@ -49,7 +57,7 @@ fast-agent has a test model called `passthrough` that needs no API key. It runs 
 uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp --model passthrough
 ```
 
-The first line below subscribes to a clock, and the second one creates it. `127_0_0_1_8765_mcp` is fast-agent’s name for the server, taken from its address. The event above came from these two lines.
+The first line below subscribes to a clock, and the second one creates it. `127_0_0_1_8765_mcp` is fast-agent’s name for the server, taken from its address. Eight seconds later, the chat shows the event.
 
 ```text
 /events subscribe 127_0_0_1_8765_mcp clocks '{"clocks":["build-check"]}'

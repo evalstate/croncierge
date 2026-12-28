@@ -213,7 +213,7 @@ Agents no longer see its tools, and a new subscription to it fails. Croncierge k
 
 With `messages` off, agents can’t subscribe to channels.
 
-`WebMonitors` also sets limits. `sites` lists the only sites that monitors with an address may read, and `min_every` and `max_turns` limit agent monitors.
+`WebMonitors` also sets limits. `sites` lists the only sites that monitors with an address may read, and [`min_every` and `ai`](/monitors/agent#model-settings) control how often agent monitors run and which models they use.
 
 [Monitors that need no model](/monitors/code#included-monitors), such as package releases, are part of `WebMonitors` and need no API key.
 
