@@ -16,7 +16,7 @@ from urllib.parse import urljoin
 import httpx2
 from pydantic import BaseModel, Field, model_validator
 
-from ._ai import bind, with_default
+from ._ai import bind, missing_key, with_default
 from ._http import PublicMonitor
 from .catalog import interval_seconds
 from .definitions import MonitorType
@@ -67,8 +67,8 @@ class DecisionMonitorConfig(_WebConfig):
         default=None,
         pattern=r"\S",
         max_length=200,
-        description="The decision model that answers, as provider:model. Required with a question. The server needs that provider's API key.",
-        examples=["typesafe:jev-latest"],
+        description="The model that answers, as provider:model. Required with a question. A decision model such as typesafe:jev-latest is built for this, and an ordinary language model works too. The server needs that provider's API key.",
+        examples=["typesafe:jev-latest", "openai:gpt-6-luna"],
     )
     instructions: str = Field(
         default="",
@@ -94,7 +94,7 @@ class DecisionMonitorConfig(_WebConfig):
         if self.question is None and self.links is None:
             raise ValueError("Supply a question, links or both.")
         if self.question is not None and self.model is None:
-            raise ValueError("Name the decision model that answers the question.")
+            raise ValueError("Name the model that answers the question.")
         return self
 
 
@@ -203,38 +203,43 @@ def _text(mime: str, body: bytes, *, limit: int = 8192, truncate: bool = False) 
 
 
 async def _answer(ai: Any, config: DecisionMonitorConfig, evidence: str) -> bool | None:
-    return await asyncio.to_thread(
-        ai.decide,
-        evidence,
-        config.question,
-        model=config.model,
-        instructions="\n".join(filter(None, [config.instructions, _UNTRUSTED])),
-        threshold=config.threshold,
-        nullable=True,
-        retry_uncertain=False,
-    )
+    errors = import_module("dagster_ai.types")
+    try:
+        return await asyncio.to_thread(
+            ai.decide,
+            evidence,
+            config.question,
+            model=config.model,
+            instructions="\n".join(filter(None, [config.instructions, _UNTRUSTED])),
+            threshold=config.threshold,
+            nullable=True,
+            retry_uncertain=False,
+        )
+    # Never forward provider messages, which can contain request details.
+    except errors.ConfigurationError:
+        reason = missing_key(config.model or "") or (
+            "Check the model name and its API key."
+        )
+    except errors.TransientError:
+        reason = "The model was unavailable or ran out of time."
+    except errors.InvalidResponse:
+        reason = "The model rejected the request or returned an unusable answer."
+    except Exception:  # noqa: BLE001 - protect provider errors
+        reason = "The model failed. Check the model name and API key."
+    raise MonitorError(reason)
 
 
 def _decider(ai: Any, model: str, threshold: float | None = None) -> Any:
-    # The private preview also accepts chat models with tool-based structured
-    # output. Only use a dedicated decision model or a trusted custom adapter.
     if ai is None:
         ai = import_module("dagster_ai").AI(allow_external=True)
         if threshold is not None:
             ai = type(ai)(**(ai.model_dump() | {"threshold": threshold}))
-    client, adapter = bind(ai, "decision_model", model)
+    # Dagster AI decides which models can answer.
+    client, _ = bind(ai, "decision_model", model)
     if threshold is not None and threshold < client.threshold:
         raise ValueError(
             f"This server needs a threshold of {client.threshold} or more."
         )
-    if isinstance(adapter, import_module("dagster_ai.adapters").PydanticDecision):
-        profile = import_module("pydantic_ai.models").infer_model_profile(
-            adapter.revision
-        )
-        if profile.get("supports_text_output", True) or not any(
-            key.startswith("decision_") for key in profile
-        ):
-            raise ValueError("Use a native decision model or a custom DecisionAdapter.")
     return client
 
 
@@ -261,10 +266,7 @@ class _Decision(PublicMonitor):
         evidence = sha256(json.dumps(asked).encode()).hexdigest()
         if pos.evidence == evidence:
             return None
-        try:
-            answer = await _answer(self.ai, config, text)
-        except Exception:  # noqa: BLE001 - redact provider errors and retry the check
-            raise MonitorError("The decision model failed.") from None
+        answer = await _answer(self.ai, config, text)
         pos.evidence = evidence
         if answer is None or answer == pos.confirmed:
             return Batch(pos.model_dump_json())
@@ -333,17 +335,13 @@ class _DecisionLinks(PublicMonitor):
         evidence = f"{title}\n{text}".strip()[:_MAX_TEXT]
         if not evidence:
             return False
-        try:
-            answer = await _answer(self.ai, self.config, evidence)
-        except Exception:  # noqa: BLE001 - redact provider errors and retry the check
-            raise MonitorError("The decision model failed.") from None
-        return bool(answer)
+        return bool(await _answer(self.ai, self.config, evidence))
 
 
 def decision_monitor_type(
     ai: Any = None, *, sites: Iterable[str] | None = None
 ) -> MonitorType[DecisionMonitorConfig]:
-    """Let clients ask a decision model about a page. Each monitor names its own model.
+    """Let clients ask a model about a page. Each monitor names its own model.
 
     Any public HTTPS page works unless sites lists the origins to allow. Pass a Dagster
     AI client to set a default in decision_model or limit the choice with

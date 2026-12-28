@@ -18,7 +18,7 @@ from pydantic import (
     field_validator,
 )
 
-from ._ai import bind, with_default
+from ._ai import bind, missing_key, with_default
 from ._http import PublicMonitor
 from .catalog import Interval, interval_seconds
 from .definitions import MonitorType
@@ -266,7 +266,9 @@ class _Agent(PublicMonitor):
             )
         # Never forward provider messages, which can contain request details.
         except errors.ConfigurationError:
-            reason = "Check the model name, its API key and its support for web search."
+            reason = missing_key(self.config.model) or (
+                "Check the model name, its API key and its support for web search."
+            )
         except errors.TransientError:
             reason = "The model was unavailable or ran out of time."
         except errors.BudgetExceeded:
