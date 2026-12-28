@@ -25,7 +25,6 @@ from .plugins import Page, Plugin, Transaction
 from .postgres import PostgresStore
 from .server import Croncierge
 from .sqlite import SQLiteStore
-from .storage import Store
 from .task_board import Tasks
 from .web_monitors import WebMonitors
 from .webhooks import AllowedWebhooks
@@ -56,7 +55,6 @@ __all__ = [
     "Sender",
     "SourceInfo",
     "SourceUpdate",
-    "Store",
     "Tasks",
     "Transaction",
     "WebMonitors",

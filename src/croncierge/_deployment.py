@@ -29,8 +29,6 @@ class DeploymentSync:
         sensors = {reg.trigger for reg in desired if not reg.cron}
         if schedules:
             sensors.add("croncierge_initialize")
-        if self.deployment.plus:
-            jobs.add("croncierge_refresh")
 
         async def loaded() -> bool:
             return await self.deployment.verify(
@@ -39,8 +37,6 @@ class DeploymentSync:
 
         if await loaded():
             return
-        if self.deployment.plus:
-            await self.deployment.materialize_state()
         await self.deployment.refresh()
         async with asyncio.timeout(60):
             while not self._change.is_set() and not await loaded():

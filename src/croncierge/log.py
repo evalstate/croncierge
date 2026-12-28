@@ -13,7 +13,8 @@ from fastmcp_events.log import EventLog, InMemoryEventLog, LogRead
 
 from .events import CLOCK_FIRED
 from .messages import MESSAGE_EVENT
-from .storage import History, Store, StoredEvent
+from .sqlite import SQLStore
+from .storage import History, StoredEvent
 
 # Saved groups whose name differs from their plugin's.
 GROUPS = {"channel": "messages", "clock": "clocks", "feed": "web-monitors"}
@@ -21,7 +22,7 @@ _TYPES = {MESSAGE_EVENT: "messages", CLOCK_FIRED: "clocks"}
 
 
 def _belongs(data: dict[str, Any]) -> str:
-    """The plugin that an event is from. A custom store may leave out its group."""
+    """The plugin that an event is from."""
     group = data.get("group") or _TYPES.get(data["type"], "feed")
     return GROUPS.get(group, group)
 
@@ -30,7 +31,7 @@ class BrokerLog(EventLog):
     """One shared log for every plugin's events. A write wakes all connected streams."""
 
     def __init__(
-        self, store: Store, deliver: Callable[[], Awaitable[None]] | None = None
+        self, store: SQLStore, deliver: Callable[[], Awaitable[None]] | None = None
     ):
         self.store = store
         # Brings in what is saved but not yet handed over, so that a client that polls

@@ -8,7 +8,7 @@ from importlib import import_module
 from uuid import uuid4
 
 import pytest
-from support import build_server, sent
+from support import build_server, due_polls, sent
 
 from croncierge.definitions import Definition
 from croncierge.events import Event
@@ -60,7 +60,7 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
     broker.install([feed])
     broker.schedule_polls([(feed, 60)])
     worker = PostgresStore(dsn, existing=True)
-    assert worker.due_polls(NOW.timestamp(), 1) == [(feed, None)]
+    assert due_polls(worker, NOW.timestamp()) == [(feed, None)]
     event = Event(name="news", type="released", payload={"version": "1"})
     wrong = event.model_copy(update={"name": "wrong"})
     with pytest.raises(ValueError):
@@ -81,7 +81,7 @@ def test_worker_commit_reopen_and_stale_poll(dsn):
     reopened = PostgresStore(dsn)
     assert reopened.position(feed) == "first"
     assert reopened.inherited_deadline(feed, 60) == NOW.timestamp() + 60
-    assert not reopened.due_polls(NOW.timestamp(), 1)
+    assert not due_polls(reopened, NOW.timestamp())
     assert reopened.waiting()
     assert [event.data.name for event in sent(reopened)] == ["news"]
     assert not worker.waiting()

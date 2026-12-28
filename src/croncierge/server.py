@@ -44,7 +44,7 @@ from .monitors import Channel, Check, Clock, Handle, MCPMonitor, Monitor
 from .plugins import Plugin
 from .runtime import commit
 from .sqlite import SQLiteStore, SQLStore
-from .storage import History, Store, StoredEvent
+from .storage import History, StoredEvent
 from .web_monitors import WebMonitors
 
 _CHOOSE = """Croncierge wakes agents up when something needs their attention, so they can
@@ -246,7 +246,7 @@ def _declare(item: Declared, previous: Definition | None, now: datetime) -> Defi
 class Croncierge(FastMCP):
     """An MCP Events broker. All connected clients share what is in it.
 
-    Pass a database path for the default SQLite backend, or inject a Store.
+    Pass the path of its SQLite database, or a PostgresStore as store.
     Python callers and MCP clients use the same methods. Run the server to
     fire clocks, check monitors and deliver events.
 
@@ -258,7 +258,7 @@ class Croncierge(FastMCP):
         self,
         database: str | Path | None = None,
         *,
-        store: Store | None = None,
+        store: SQLStore | None = None,
         auth: AuthProvider | None = None,
         webhooks: WebhookDelivery | None = None,
         plugins: Sequence[Plugin] | None = None,
@@ -275,9 +275,6 @@ class Croncierge(FastMCP):
             )
         if plugins is None:
             plugins = [build() for build in PLUGINS.values()]
-            if not isinstance(store, SQLStore):
-                # A custom store keeps events, but not a plugin's own records.
-                plugins = [item for item in plugins if not item._keeps_records]
         web = next((item for item in plugins if isinstance(item, WebMonitors)), None)
         self._broker = Broker(
             self,

@@ -457,7 +457,6 @@ class Plugin(LocalProvider):
     def _store(self) -> SQLStore:
         if self._broker is None:
             raise RuntimeError(f"Add {self.name!r} to a Croncierge server first.")
-        assert isinstance(self._broker.store, SQLStore)
         return self._broker.store
 
     @contextmanager
@@ -484,8 +483,6 @@ class Plugin(LocalProvider):
         return name
 
     def _attach(self, broker: Broker) -> None:
-        if self._keeps_records and not isinstance(broker.store, SQLStore):
-            raise TypeError("Plugins require SQLiteStore or PostgresStore.")
         if self._broker is not None and not self._broker.stopped:
             raise ValueError(f"{self.name!r} is attached to another server.")
         if (
@@ -498,7 +495,7 @@ class Plugin(LocalProvider):
         self._model = broker.events.offer(self)
         if self.retention is None:
             broker.log.unsaved.add(self.name)
-        if self._keeps_records and isinstance(broker.store, SQLStore):
+        if self._keeps_records:
             broker.store.group_feeds(self._feed_type)
         self._broker = broker
         broker.plugins[self.name] = self

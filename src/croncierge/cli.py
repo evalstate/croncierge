@@ -198,7 +198,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--scheduler",
-        choices=("embedded", "dagster", "dagster-plus"),
+        choices=("embedded", "dagster"),
         default="embedded",
         help="Run periodic checks in embedded Dagster (default) or a dedicated code location.",
     )
@@ -228,22 +228,17 @@ def main() -> None:
     scheduler = args.scheduler
     if scheduler == "embedded":
         if args.dagster_url or args.dagster_location or args.postgres:
-            parser.error(
-                "For an external deployment, set --scheduler dagster or dagster-plus."
-            )
+            parser.error("For an external deployment, set --scheduler dagster.")
     else:
         if not (args.dagster_url and args.dagster_location):
             parser.error(
                 "Set --dagster-url and --dagster-location for an external deployment."
             )
-        if scheduler == "dagster-plus" and not args.postgres:
-            parser.error("Dagster+ requires --postgres for shared storage.")
         try:
             scheduler = DagsterDeployment(
                 args.dagster_url,
                 args.dagster_location,
                 token=os.getenv("CRONCIERGE_DAGSTER_TOKEN"),
-                plus=scheduler == "dagster-plus",
             )
         except ValueError as exc:
             parser.error(str(exc))

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from fastmcp import Client
-from support import build_server, sent
+from support import build_server, due_polls, sent
 
 from croncierge import Croncierge, Monitor, MonitorError, SQLiteStore
 from croncierge._producers import check, resolve
@@ -265,7 +265,7 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
         )
         assert store.registered_polls() == []
     feed = store.get("cfp")
-    assert feed.completed_at and not store.due_polls(9e9, limit=5)
+    assert feed.completed_at and not due_polls(store, 9e9)
     [event] = sent(store) if worker else found
     assert event.data.type == "monitor.finished"
     # It leaves after a day, like a completed clock.

@@ -15,17 +15,6 @@ mutation Reload($location: String!) {
 }
 """
 
-# Dagster+ pins state versions. See dagster-io/skills, dagster-expert,
-# references/components/state-backed/using.md, "Code Location Reloads".
-_REFRESH = """
-mutation Refresh($location: String!) {
-  result: refreshDefsState(locationName: $location) {
-    __typename
-    ... on WorkspaceEntry { locationName }
-  }
-}
-"""
-
 _LOCATION = """
 query Location($location: String!) {
   result: workspaceLocationEntryOrError(name: $location) {
@@ -43,24 +32,6 @@ query Location($location: String!) {
 }
 """
 
-_LAUNCH = """
-mutation Publish($params: ExecutionParams!) {
-  result: launchRun(executionParams: $params) {
-    __typename
-    ... on LaunchRunSuccess { run { runId } }
-  }
-}
-"""
-
-_STATUS = """
-query Status($id: ID!) {
-  result: runOrError(runId: $id) {
-    __typename
-    ... on Run { runId status }
-  }
-}
-"""
-
 
 def _names(items: Any) -> set[str]:
     if isinstance(items, list) and all(
@@ -73,13 +44,12 @@ def _names(items: Any) -> set[str]:
 
 @dataclass(frozen=True, slots=True)
 class DagsterDeployment:
-    """Full GraphQL endpoint and dedicated location. An OSS token uses Bearer auth."""
+    """Full GraphQL endpoint and dedicated location. A token is sent as Bearer auth."""
 
     url: str = field(repr=False)
     location: str
     _: KW_ONLY
     token: str | None = field(default=None, repr=False)
-    plus: bool = False
 
     def __post_init__(self) -> None:
         try:
@@ -99,8 +69,6 @@ class DagsterDeployment:
             )
         if not self.location.strip():
             raise ValueError("A Dagster code location is required.")
-        if self.plus and not self.token:
-            raise ValueError("Dagster+ requires an API token.")
         if self.token is not None and (
             not self.token.isascii()
             or not self.token.isprintable()
@@ -112,10 +80,7 @@ class DagsterDeployment:
     async def _request(self, query: str, **variables: Any) -> dict[str, Any]:
         headers = {}
         if self.token:
-            if self.plus:
-                headers["Dagster-Cloud-Api-Token"] = self.token
-            else:
-                headers["Authorization"] = f"Bearer {self.token}"
+            headers["Authorization"] = f"Bearer {self.token}"
         try:
             async with (
                 asyncio.timeout(45),
@@ -140,23 +105,13 @@ class DagsterDeployment:
 
     async def refresh(self) -> None:
         """Request a reload of already published definitions. Verify separately."""
-        result = await self._request(
-            _REFRESH if self.plus else _RELOAD, location=self.location
-        )
-        if self.plus:
-            if (
-                result.get("__typename") == "WorkspaceEntry"
-                and result.get("locationName") == self.location
-            ):
+        match await self._request(_RELOAD, location=self.location):
+            case {
+                "__typename": "WorkspaceLocationEntry",
+                "name": self.location,
+                "locationOrLoadError": {"__typename": "RepositoryLocation"},
+            }:
                 return
-        else:
-            match result:
-                case {
-                    "__typename": "WorkspaceLocationEntry",
-                    "name": self.location,
-                    "locationOrLoadError": {"__typename": "RepositoryLocation"},
-                }:
-                    return
         raise RuntimeError("Dagster did not accept the code location refresh.")
 
     async def _repository(self) -> dict[str, Any]:
@@ -187,43 +142,3 @@ class DagsterDeployment:
             and (schedules is None or _names(repository.get("schedules")) == schedules)
             and (sensors is None or _names(repository.get("sensors")) == sensors)
         )
-
-    async def materialize_state(self) -> None:
-        """Publish component state via the fixed operator job before refreshing."""
-        try:
-            async with asyncio.timeout(120):
-                repository = await self._repository()
-                if "croncierge_refresh" not in _names(repository.get("jobs")):
-                    raise RuntimeError("Dagster state publication job is missing.")
-                selector = {
-                    "repositoryLocationName": self.location,
-                    "repositoryName": repository["name"],
-                    "pipelineName": "croncierge_refresh",
-                }
-                match await self._request(_LAUNCH, params={"selector": selector}):
-                    case {
-                        "__typename": "LaunchRunSuccess",
-                        "run": {"runId": str(run_id)},
-                    } if run_id:
-                        await self._wait(run_id)
-                    case _:
-                        raise RuntimeError(
-                            "Dagster state publication was not launched."
-                        )
-        except TimeoutError:
-            raise RuntimeError(
-                "Timed out waiting for Dagster state publication."
-            ) from None
-
-    async def _wait(self, run_id: str) -> None:
-        while True:
-            run = await self._request(_STATUS, id=run_id)
-            if run.get("__typename") != "Run" or run.get("runId") != run_id:
-                raise RuntimeError("Could not read Dagster state publication run.")
-            match run.get("status"):
-                case "SUCCESS":
-                    return
-                case "QUEUED" | "NOT_STARTED" | "STARTING" | "STARTED" | "MANAGED":
-                    await asyncio.sleep(2)
-                case _:
-                    raise RuntimeError("Dagster state publication did not succeed.")

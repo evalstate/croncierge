@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import httpx2
 import pytest
 from fastmcp import Client
-from support import build_server
+from support import build_server, run_due
 
 from croncierge import Croncierge, SQLiteStore, weather
 
@@ -70,10 +70,9 @@ def test_today_ignores_prior_hours_and_checks_threshold():
 
 
 async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
-    dagster = pytest.importorskip("croncierge.dagster")
     import asyncio
 
-    from test_dagster import tick, wait_due
+    from test_dagster import wait_due
 
     path = tmp_path / "rain.db"
     store = SQLiteStore(path)
@@ -111,7 +110,6 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
         "client",
         lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(reply)),
     )
-    sensor = dagster.monitor_sensor(path)
 
     def make_due():
         with store._transaction(write=True) as db:
@@ -120,7 +118,7 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
     async with Client(server), asyncio.timeout(8):
         await server.create_monitor("umbrella", type="rain", config=SEATTLE)
         await wait_due(store, "umbrella")
-        assert await tick(sensor) == "1 due, 1 successful."
+        assert await run_due(store) == (1, 1)
         feed = store.get("umbrella")
         baseline = store.position(feed)
         assert (
@@ -128,12 +126,12 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
             and not (await server.list_events("web-monitors", "umbrella")).events
         )
         make_due()
-        assert await tick(sensor) == "1 due, 0 successful."
+        assert await run_due(store) == (1, 0)
         assert store.position(feed) == baseline
         for period in forecast.periods:
             period.shortForecast = "Rain Showers"
         make_due()
-        assert await tick(sensor) == "1 due, 1 successful."
+        assert await run_due(store) == (1, 1)
         while not (
             events := (await server.list_events("web-monitors", "umbrella")).events
         ):
@@ -147,7 +145,7 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
     async with Client(restarted):
         make_due()
         await wait_due(store, "umbrella")
-        assert await tick(sensor) == "1 due, 1 successful."
+        assert await run_due(store) == (1, 1)
         assert not (await restarted.list_events("web-monitors", "umbrella")).events
 
 

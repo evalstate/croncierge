@@ -1,5 +1,0 @@
-directory_type = "project"
-
-[project]
-root_module = "croncierge_location"
-code_location_name = "croncierge"
