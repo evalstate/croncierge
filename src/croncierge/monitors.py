@@ -144,6 +144,8 @@ class Handle:
         )
         if old.type in broker.amenities and (config or stop_n or stop_at):
             raise ValueError("Only paused and retention can change here.")
+        if retention and broker.amenity_name(old) in broker.log.unsaved:
+            raise ValueError("Only a channel or an amenity of yours has a retention.")
         now = datetime.now(UTC)
         updated = old.update(
             models=broker.models,
@@ -193,8 +195,16 @@ class Handle:
         )
 
     async def list_events(self, limit: int = 50, after: str | None = None) -> History:
+        broker = self._server._broker
+        saved = await asyncio.to_thread(
+            broker.store.get, self._feed_name, expected_id=self._feed_id
+        )
+        amenity = broker.amenity_name(saved)
+        if amenity in broker.log.unsaved:
+            await broker.deliver()
+            return await broker.log.history(amenity, saved.id, limit=limit, after=after)
         return await asyncio.to_thread(
-            self._server._broker.store.history,
+            broker.store.history,
             self._feed_name,
             now=datetime.now(UTC),
             limit=limit,
@@ -238,7 +248,6 @@ class _Source(Handle, ABC):
     """A producer controls its logical event names and payload schemas."""
 
     name: str
-    retention: str | None = field(default=None, kw_only=True)
     events: Mapping[str, type[BaseModel]] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:

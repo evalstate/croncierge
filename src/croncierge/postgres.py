@@ -32,8 +32,14 @@ _SCHEMA_POSTGRES = """
         SELECT pg_notify('croncierge_events', '');
         UPDATE broker SET seq=seq+1 WHERE id=1 RETURNING seq;
     $$;
+    CREATE SEQUENCE IF NOT EXISTS croncierge_outgoing;
+    CREATE OR REPLACE FUNCTION croncierge_next_outgoing() RETURNS BIGINT LANGUAGE SQL AS $$
+        SELECT pg_notify('croncierge_events', '');
+        SELECT nextval('croncierge_outgoing');
+    $$;
 """ + _SCHEMA.format(
     sequence="BIGINT PRIMARY KEY DEFAULT croncierge_next_seq()",
+    outgoing_sequence="BIGINT PRIMARY KEY DEFAULT croncierge_next_outgoing()",
     record_sequence="BIGSERIAL PRIMARY KEY",
 )
 
@@ -89,6 +95,7 @@ class PostgresStore(SQLStore):
                     )
                 db.execute("SELECT revision FROM feed_polls LIMIT 0")
                 db.execute("SELECT title FROM feeds LIMIT 0")
+                db.execute("SELECT seq FROM outgoing LIMIT 0")
                 row = db.execute("SELECT epoch,seq FROM broker WHERE id=1").fetchone()
                 if not row:
                     raise ValueError("Missing broker identity.")
@@ -156,9 +163,12 @@ class PostgresStore(SQLStore):
                     await conn.execute("LISTEN croncierge_events")
                     while True:
                         async with asyncio.timeout(10):
-                            result = await conn.execute(self._head_query)
+                            result = await conn.execute(
+                                "SELECT seq,EXISTS(SELECT 1 FROM outgoing) "
+                                "FROM broker WHERE id=1"
+                            )
                             row = await result.fetchone()
-                        if row and row[0] != head:
+                        if row and (row[0] != head or row[1]):
                             head = row[0]
                             notify()
                         async for _ in conn.notifies(timeout=30, stop_after=1):

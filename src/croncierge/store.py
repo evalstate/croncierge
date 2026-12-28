@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import time
 from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
@@ -35,6 +36,21 @@ class AlreadyRunning(RuntimeError):
     """Another process holds this broker or feed lock."""
 
 
+def _use_wal(db: sqlite3.Connection) -> None:
+    """SQLite's own timeout doesn't cover this switch, so two servers that create the
+    same file at once can collide here."""
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as error:
+            busy = error.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY
+            if not busy or time.monotonic() > deadline:
+                raise
+        time.sleep(0.02)
+
+
 class SQLiteFile:
     """Connection and single-process ownership shared by both database formats."""
 
@@ -47,7 +63,7 @@ class SQLiteFile:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path.touch(mode=0o600, exist_ok=True)
         with closing(sqlite3.connect(self.path)) as db:
-            db.execute("PRAGMA journal_mode=WAL")
+            _use_wal(db)
             db.executescript(self._schema)
 
     @contextmanager

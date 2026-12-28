@@ -109,3 +109,11 @@ def test_server_starts_again_after_a_crash(command, port):
         server.wait()
         with running(command(port), port):
             assert f"127.0.0.1:{port}/mcp" in refusal(command(port))
+
+
+def test_many_processes_can_create_one_database(tmp_path):
+    code = "import sys; from croncierge.sqlite import SQLiteStore; SQLiteStore(sys.argv[1])"
+    for number in range(3):
+        path = str(tmp_path / f"{number}.db")
+        opened = [subprocess.Popen([sys.executable, "-c", code, path]) for _ in "abcd"]
+        assert [process.wait(30) for process in opened] == [0] * 4

@@ -139,11 +139,10 @@ async def test_a_clock_with_a_shared_name_fires_as_itself(store):
     async with connect(store) as client:
         await use_everywhere(client)
         saved.tick(datetime.now(UTC) + timedelta(hours=2))
-        [fired] = (await call(client, "list_events", amenity="clocks", name="builds"))[
-            "events"
-        ]
-        assert fired["data"]["name"] == "builds"
-        assert fired["data"]["payload"]["clock"] == "builds"
+        [item] = saved.take()
+        assert item.amenity == "clocks"
+        assert item.event.data.name == "builds"
+        assert item.event.data.payload["clock"] == "builds"
 
 
 async def test_a_source_can_share_its_name_too(store):
@@ -212,10 +211,6 @@ async def test_databases_from_before_shared_names_are_converted(store):
         await call(client, "post", channel="tests", message="Hi", from_="ci")
         await call(client, "post", channel="builds", message="Green", from_="ci")
         assert len(await call(client, "list_tasks", board="tests")) == 2
-        [copy] = (
-            await call(client, "list_events", amenity="web-monitors", name="all")
-        )["events"]
-        assert copy["data"]["payload"] == {"message": "Red"}
         left = await call(client, "get_monitor", name="all")
         assert left["status"] == "unavailable"
         assert "no longer combines" in left["error"]

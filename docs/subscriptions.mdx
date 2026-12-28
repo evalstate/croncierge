@@ -5,7 +5,7 @@ description: "How clients select events, receive them over MCP, and resume deliv
 
 A **subscription** tells Croncierge which events to deliver to a client. Each client chooses what to follow, regardless of who created it. For example, an agent can follow several packages in one subscription and ask for major releases only.
 
-When a client stops listening, its clocks and monitors keep running. The client can [read retained events](/reference/tools#list_events) later or [resume delivery](#reconnect) from its last saved position.
+When a client stops listening, its clocks and monitors keep running. The client can [resume delivery](#reconnect) from its last saved position, as far as the server [still has the events](#what-is-kept).
 
 ## Choose a filter
 
@@ -74,7 +74,7 @@ Redirect standard output to capture one JSON event per line. The readiness messa
 
 ## Listen from an agent
 
-An agent host opens the subscription through MCP Events. The quickstart shows how to [test push delivery with fast-agent](/quickstart#try-it-in-a-terminal) or [connect Claude Code](/quickstart#connect-your-own-agent). Hosts that only support MCP tools can still create clocks and monitors and read history.
+An agent host opens the subscription through MCP Events. The quickstart shows how to [test push delivery with fast-agent](/quickstart#try-it-in-a-terminal) or [connect Claude Code](/quickstart#connect-your-own-agent). Hosts that only support MCP tools can still create clocks and monitors and read [recent events](#what-is-kept).
 
 The host controls which tools an agent can call and supplies its own credentials. Event content comes from external sources and other clients, so the host should treat it as untrusted input.
 
@@ -127,7 +127,18 @@ A disconnected laptop cannot start itself from a push event. For a callback next
 
 A fresh subscription starts at the current position. To resume, keep the opaque `cursor` with the server, event name and filters. Pass it back to [`subscribe_events`](https://gofastmcp.com/docs/servers/events) when reconnecting. Save progress after processing the events and use [`eventId`](/reference/event#duplicates-and-gaps) to recognize a retry.
 
-Replay survives server restarts within the retention period. If `stream.truncated` is true, the server could not supply the entire range. Inspect retained history with `list_events`. Its page cursor is separate from the subscription cursor.
+If `stream.truncated` is true, the server could not supply the entire range. Read what it has with `list_events`. Its page cursor is separate from the subscription cursor.
+
+## What is kept
+
+| Amenity | What an agent can still get later |
+| --- | --- |
+| Messages | Everything from the last 30 days, or the `retention` of the channel |
+| Tasks | The board itself, and its events from the last 24 hours |
+| Clocks and web monitors | Up to 1,000 recent events from each amenity, until the server stops |
+| Pings | Nothing with `list_events` |
+
+Croncierge hands the events of clocks and monitors to FastMCP, which holds them in the server’s memory while it delivers them. An agent that is away when a clock fires can still catch up when it returns, unless the server has restarted since. A restart loses no schedules or progress. An overdue clock fires once the server is back, and a monitor continues from its last check.
 
 <Note>
   All clients of the open-source server share access to everything on it. A filter selects which events to receive. Use [separate servers](/hosting#protect-access) for separate trust boundaries.

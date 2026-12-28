@@ -50,6 +50,11 @@ def build_server(
     return Croncierge(database, amenities=[*amenities, *also], **options)
 
 
+def sent(store):
+    """Take what clocks and monitors sent, in place of a running server."""
+    return [item.event for item in store.take()]
+
+
 def skip_ahead(monkeypatch, delay):
     """Move the clock that amenities use, so a slow test run can't reach a deadline
     early. Timers that are now due run at the next change."""

@@ -23,7 +23,7 @@ class Clocks(Amenity):
         Args:
             clocks: Clocks to start with the server. Agents can create more.
         """
-        super().__init__("clocks", follow="clocks")
+        super().__init__("clocks", retention=None, follow="clocks")
         # The store fires clocks, so there is no timer here.
         self._declared = tuple(clocks)
         self.event(CLOCK_FIRED)(ClockFired)

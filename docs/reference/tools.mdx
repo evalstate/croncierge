@@ -1,7 +1,7 @@
 ---
 title: "MCP tools"
 sidebarTitle: "Tools"
-description: "Create clocks and monitors, message other agents, and read retained events."
+description: "Create clocks and monitors, message other agents, and read recent events."
 ---
 
 Choose a tool by [what the agent should respond to](/use-cases).
@@ -39,7 +39,7 @@ The examples below show the arguments for each tool. With FastMCP, use `await cl
 Pass the settings alongside a `name`. For example, `when` goes directly in the arguments to `create_clock`. To change them later, use [`update_clock`](#update_clock) or [`update_monitor`](#update_monitor) with a `config` patch.
 
 - `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A channel, a clock, a monitor and a [task board](/tasks) [can share a name](/subscriptions#shared-names).
-- `retention` defaults to `24h`, or `30d` for a channel. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
+- `retention` is for channels, and defaults to `30d`. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
 - `stop_n` and `stop_at` [give a monitor an ending](/monitors/ready-made#stop-a-monitor-automatically). Monitors accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/schedules#fixed-intervals), once called `until`.
 - Set `preview` to `true` to validate the request without saving or starting anything.
 
@@ -49,7 +49,7 @@ A short timer or a condition that already matches can produce an event right awa
 
 The tools that create, get or update something return its `type`, `config`, and status. `now` is the server’s time. A clock includes its next UTC deadline in `next_at` and up to three local timestamps in `upcoming`. A paused clock has no upcoming times.
 
-`events` maps event types to JSON schemas for `data.payload`. `subscription` gives the event name and arguments to pass to your MCP host. If your host uses these arguments to subscribe after creation, check [retained events](#list_events) once the subscription opens.
+`events` maps event types to JSON schemas for `data.payload`. `subscription` gives the event name and arguments to pass to your MCP host. If your host uses these arguments to subscribe after creation, check [recent events](#list_events) once the subscription opens.
 
 ## create_clock
 
@@ -92,11 +92,10 @@ Pause a clock. Send `paused: false` to resume it.
 
 - To change its settings, put only the fields you want to change in `config`. For example, `{"name":"review","config":{"when":"in 5m"}}` moves the reminder to five minutes from now. Changing the timing rule recalculates the deadlines.
 - `snooze_until` delays the next firing to a future time or delay and resumes a paused clock. It must fall at or after the next deadline and within any end time.
-- `retention` changes the expiry of future events.
 
 ## delete_clock
 
-Stop a clock and remove its history. An event in transit can still arrive. Returns `false` if the name is absent.
+Stop a clock. An event in transit can still arrive. Returns `false` if the name is absent.
 
 ```json delete_clock
 {"name": "review"}
@@ -335,11 +334,10 @@ Pause a monitor. Send `paused: false` to resume it.
 
 - To change its settings, put only the fields you want to change in `config`. For example, `{"name":"fastmcp-releases","config":{"every":"1h"}}` checks once an hour. Changing the interval of a built-in monitor preserves its checkpoint. [Custom monitor types](/monitors/custom#offer-a-configurable-type) can opt in with `cadence_field`. Switching to another source starts a new one.
 - `stop_n` and `stop_at` change [when a monitor ends](/monitors/ready-made#stop-a-monitor-automatically). The count includes every event since you created the monitor. For an [agent monitor](/monitors/agent#turn-itself-off), put them inside `config`.
-- `retention` changes the expiry of future events.
 
 ## delete_monitor
 
-Stop the monitor and remove its history. An event in transit can still arrive. Returns `false` if the name is absent. Pause a monitor that comes with the server.
+Stop the monitor. An event in transit can still arrive. Returns `false` if the name is absent. Pause a monitor that comes with the server.
 
 ```json delete_monitor
 {"name": "fastmcp-releases"}
@@ -593,17 +591,17 @@ Show a person every event, subscription, and client on the server, as an [app in
 {"name": "tests"}
 ```
 
-Every argument is optional. `name` shows one channel, board, clock or monitor, and `amenity` shows everything in one, such as `messages`. An `event_id` returns that event with its whole payload, since long text is shortened in the list. `limit` accepts 1–200 and defaults to 50. Pass `older` from the result as `before` to go further back, or a `position` as `after` to get only later events. Calling it wakes nobody and marks nothing as read.
+Every argument is optional. `name` shows one channel, board, clock or monitor, and `amenity` shows everything in one, such as `messages`. An `event_id` returns that event with its whole payload, since long text is shortened in the list. `limit` accepts 1–200 and defaults to 50. Pass `older` from the result as `before` to go further back. Calling it wakes nobody and marks nothing as read.
 
 ## list_events
 
-Read the history of one channel, board, clock or monitor, oldest first. Give its `amenity` too, since each amenity has its own names. For a channel, that includes the replies in every thread. This leaves events and subscription cursors unchanged.
+Read what one channel, board, clock or monitor has sent, oldest first. Give its `amenity` too, since each amenity has its own names. For a channel, that includes the replies in every thread. For a clock or a monitor, it lists [recent events](/subscriptions#what-is-kept) since the server last started. This leaves events and subscription cursors unchanged.
 
 ```json list_events
 {"amenity": "messages", "name": "reviews"}
 ```
 
-Pass `next_cursor` as `after` for another page. A null cursor means you reached the end. `limit` accepts 1–100 and defaults to 50. This cursor is for the history tool only. When combining history with live events, compare each entry’s `event_id` with the callback’s [`eventId`](/reference/event#duplicates-and-gaps).
+Pass `next_cursor` as `after` for another page. A null cursor means you reached the end. `limit` accepts 1–100 and defaults to 50. This cursor is for this tool only. When combining the list with live events, compare each entry’s `event_id` with the callback’s [`eventId`](/reference/event#duplicates-and-gaps).
 
 ## delete_event
 

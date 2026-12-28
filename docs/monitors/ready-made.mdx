@@ -50,9 +50,9 @@ Show me when Croncierge last checked FastMCP on PyPI successfully. Confirm wheth
 
 In the [viewer](/inspect#check-a-monitor), look for **Listening** and a **Checked** time beside the monitor.
 
-A successful check means Croncierge can read the source. An empty history is normal until the next release. To notify you automatically, your app also needs to support [MCP Events](/subscriptions) and keep a subscription active.
+A successful check means Croncierge can read the source. No events is normal until the next release. To notify you automatically, your app also needs to support [MCP Events](/subscriptions) and keep a subscription active.
 
-If your app supports only MCP tools, it can still create the monitor. You won’t get an automatic message. Ask for updates when you return, for example “Show me the FastMCP releases Croncierge recorded today.” Croncierge keeps events for 24 hours by default. Set `retention` when you create a monitor to keep them longer, up to a year.
+If your app supports only MCP tools, it can still create the monitor. You won’t get an automatic message. Ask for updates when you return, for example “Show me the FastMCP releases Croncierge has seen.” It can list [recent events](/subscriptions#what-is-kept) since the server last started.
 
 <Accordion title="Check from a terminal">
   From a terminal, call [`get_monitor`](/reference/tools#get_monitor) for just the monitor you want. Use its name from the creation receipt. This example assumes the [server](/hosting#start-a-server) is running on port `8765` and the monitor is named `fastmcp-releases`.

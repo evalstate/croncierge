@@ -113,6 +113,8 @@ class Broker:
         self.events = AmenityEvents(log=self.log, webhooks=webhooks)
         self.timer = Timer(self._tick)
         self.sources_changed = asyncio.Event()
+        self.outgoing = asyncio.Event()
+        self._delivering = asyncio.Lock()
         self.checks: dict[tuple[str, int], Check] = {}
         # A replacement factory can reject saved settings even if its Pydantic
         # model hasn't changed. Check before serving tools, outside write locks.
@@ -252,9 +254,40 @@ class Broker:
         if self.loop is not None:
             self.loop.call_soon_threadsafe(self.published)
 
+    def _recorded(self) -> None:
+        self.outgoing.set()
+        self.published()
+
+    async def _hand_over(self) -> None:
+        """Give FastMCP what clocks and monitors sent, in order. From then on, FastMCP
+        alone decides how to hold it."""
+        while True:
+            await self.outgoing.wait()
+            self.outgoing.clear()
+            try:
+                await self.deliver()
+            except Exception:
+                logger.exception("Cannot read new events. Retrying.")
+                await asyncio.sleep(1)
+                self.outgoing.set()
+
+    async def deliver(self) -> None:
+        """Pass on what is waiting. Call it before reading what FastMCP holds, so that
+        a check that has finished also has its events there."""
+        if not self.running:
+            # Another process may be the one that serves this database.
+            return
+        async with self._delivering:
+            for item in await asyncio.to_thread(self.store.take):
+                if amenity := self.amenities.get(item.amenity):
+                    try:
+                        await amenity._give(item.event, forwarded=item.forwarded)
+                    except Exception:
+                        logger.exception("Cannot send event %s", item.event.event_id)
+
     def _polled(self) -> None:
         """A worker's batch can also be the last one from its feed."""
-        self.published()
+        self._recorded()
         self.sources_changed.set()
 
     async def _tick(self, now: datetime, started_at: datetime) -> datetime | None:
@@ -266,7 +299,7 @@ class Broker:
                 self.store.tick, now, clocks=False
             )
         if count:
-            self.notify()
+            self.outgoing.set()
             # A feed can have reached its end time.
             self.sources_changed.set()
         if isinstance(self.store, SQLStore):
@@ -288,6 +321,8 @@ class Broker:
                     self.store.schedule_polls([])
             await asyncio.to_thread(self.store.install, [])
             self.sources_changed.set()
+            # Workers can have recorded events while no server was running.
+            self.outgoing.set()
             self.running, self.stopped = True, False
             self.loop = asyncio.get_running_loop()
             try:
@@ -297,6 +332,7 @@ class Broker:
                     asyncio.TaskGroup() as tasks,
                 ):
                     supervisor = tasks.create_task(self._supervise())
+                    courier = tasks.create_task(self._hand_over())
                     watcher = None
                     if isinstance(self.polls, SQLiteStore):
                         watcher = tasks.create_task(
@@ -315,6 +351,7 @@ class Broker:
                         yield {}
                     finally:
                         supervisor.cancel()
+                        courier.cancel()
                         if watcher:
                             watcher.cancel()
                         if sync:
@@ -505,7 +542,7 @@ class Broker:
         # Custom stores written before feeds could finish keep working.
         extra: dict[str, Any] = {"done": True} if done else {}
         # Any batch can be the last one from a feed that stops after a count.
-        recorded = self._polled if feed.stop_n else self.published
+        recorded = self._polled if feed.stop_n else self._recorded
         return await commit(
             recorded if items else None,
             self.store.record,

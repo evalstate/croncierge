@@ -84,7 +84,7 @@ You can also follow an npm package, choose a service for [incident updates](/mon
 
 The viewer can watch up to eight monitors at once. To hide **Add monitor**, start the viewer with `--no-monitors`.
 
-Croncierge stores new events for 24 hours. Read them later with [`list_events`](/reference/tools#list_events). On the viewer’s temporary server, **Remove** deletes the monitor and its history. Exiting the demo discards the temporary database.
+Read [recent events](/subscriptions#what-is-kept) again with [`list_events`](/reference/tools#list_events). On the viewer’s temporary server, **Remove** deletes the monitor. Exiting the demo discards the temporary database.
 
 ## Check a monitor
 
@@ -103,7 +103,7 @@ To use the viewer with a [local HTTP server](/hosting) that is already running, 
 uv run --locked croncierge dev demo --url http://127.0.0.1:8765/mcp
 ```
 
-With `--url`, **Add monitor** creates a real monitor on that server. **Stop listening** closes the viewer’s subscription. The server keeps checking and retaining events even after the viewer exits. Use [`update_monitor`](/reference/tools#update_monitor) to pause the monitor or [`delete_monitor`](/reference/tools#delete_monitor) to remove it and its history.
+With `--url`, **Add monitor** creates a real monitor on that server. **Stop listening** closes the viewer’s subscription. The server keeps checking even after the viewer exits. Use [`update_monitor`](/reference/tools#update_monitor) to pause the monitor or [`delete_monitor`](/reference/tools#delete_monitor) to remove it.
 
 The viewer removes its own demo clocks on a normal shutdown. If the viewer is killed or the server is unreachable during shutdown, use `list_clocks` to check for clocks it may have left pending.
 

@@ -34,7 +34,7 @@ A client that polls is listed until it has been quiet for five minutes. A [webho
 
 ## How far back it goes
 
-The app opens with the latest 100 events, and **Show older events** loads more. It can load any event the server still [keeps](/monitors/custom). Events you’ve already seen stay in the open app after the server drops them, up to the latest 2,000.
+The app opens with the latest 100 events, and **Show older events** loads more. It can load any event the server [still has](/subscriptions#what-is-kept). For clocks and monitors, that starts over when the server restarts. Events you’ve already seen stay in the open app after the server drops them, up to the latest 2,000.
 
 Connections and the list of who received an event cover the time since the server started. If several servers share a database, each one knows only its own.
 

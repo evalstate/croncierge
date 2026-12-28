@@ -27,7 +27,7 @@ async def watch_polls(store: SQLiteStore, notify: Callable[[], None]) -> None:
     async def reconcile() -> None:
         nonlocal head
         newest = await asyncio.to_thread(store.head)
-        if newest != head:
+        if newest != head or await asyncio.to_thread(store.waiting):
             notify()
             head = newest
 

@@ -111,7 +111,6 @@ async def test_standalone_tool_surface(client):
             "stop_at",
             "note",
             "context",
-            "retention",
             "preview",
         },
         "create_channel": {"name", "retention", "preview"},
@@ -119,18 +118,16 @@ async def test_standalone_tool_surface(client):
             "name",
             "package",
             "every",
-            "retention",
             "preview",
             "stop_n",
             "stop_at",
         },
         "update_channel": {"name", "paused", "retention"},
-        "update_clock": {"name", "config", "paused", "snooze_until", "retention"},
+        "update_clock": {"name", "config", "paused", "snooze_until"},
         "update_monitor": {
             "name",
             "config",
             "paused",
-            "retention",
             "stop_n",
             "stop_at",
         },
@@ -242,7 +239,6 @@ async def test_one_shot_receipt_has_only_its_deadline(client):
         "name",
         "type",
         "status",
-        "retention",
         "next_at",
     }
     assert summary == {key: receipt[key] for key in summary}
@@ -326,7 +322,7 @@ async def test_delete_is_idempotent_and_removes_only_one_feed(client):
         {"snooze_until": "in 5m"},
         {"config": {"context": {"text": "é" * 8200}}},
         {"config": {"callback_url": "https://example.invalid"}},
-        {"retention": "367d"},
+        {"retention": "7d"},
     ],
 )
 async def test_failed_edit_keeps_the_original_definition(client, changes):
@@ -334,7 +330,7 @@ async def test_failed_edit_keeps_the_original_definition(client, changes):
     with pytest.raises(ToolError):
         await call(client, "update_clock", name=original["name"], **changes)
     saved = await call(client, "get_clock", name=original["name"])
-    for field in ("status", "config", "upcoming", "retention"):
+    for field in ("status", "config", "upcoming"):
         assert saved[field] == original[field]
 
 

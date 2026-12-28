@@ -8,7 +8,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from pydantic import BaseModel
-from support import build_server
+from support import build_server, sent
 
 from croncierge import Batch, Clock, Message, Monitor, MonitorType
 from croncierge._producers import check
@@ -41,30 +41,27 @@ def record(store, name, *keys, now=NOW):
     return store.record(feed, items, previous=position, position="next", now=now)
 
 
-def messages(store, name, now=NOW):
-    events = store.history(name, now=now).events
-    return [event.data.payload["message"] for event in events]
+def messages(store):
+    return [event.data.payload["message"] for event in sent(store)]
 
 
 def test_count_ends_the_feed_and_drops_the_rest_of_the_batch(store):
     store.create(pypi("next", stop_n=2))
     assert record(store, "next", "a")
-    # A repeated item is not a new event.
-    assert record(store, "next", "a")
     assert not store.get("next").completed_at
     assert record(store, "next", "b", "c")
     assert store.get("next").completed_at == NOW
-    assert messages(store, "next") == ["a", "b"]
+    assert messages(store) == ["a", "b"]
     assert not record(store, "next", "d")
-    # The source is free again while the finished feed keeps its history.
+    # The source is free again while the finished feed is still listed.
     store.create(pypi("again"))
 
 
-def test_count_outlives_expired_events_and_can_be_set_later(store):
-    feed = store.create(pypi("next", retention="1m"))
+def test_count_outlives_its_events_and_can_be_set_later(store):
+    feed = store.create(pypi("next"))
     record(store, "next", "a", "b")
     later = NOW + timedelta(hours=1)
-    store.tick(later)
+    assert len(store.take()) == 2
     # Two were already sent, so a lower limit ends the feed at its next event.
     store.replace(feed, feed.update(stop_n=1, now=later))
     assert not store.get("next").completed_at
@@ -83,7 +80,7 @@ def test_end_time_completes_the_feed_quietly(store, paused):
     assert not record(store, "month", "late", now=end)
     count, _ = store.tick(end)
     assert count == 1 and store.get("month").completed_at == end
-    assert messages(store, "month", end) == []
+    assert messages(store) == []
 
 
 def test_end_time_can_move(store):
@@ -178,7 +175,7 @@ async def test_running_feeds_stop_at_either_condition(tmp_path):
                     if (await server.get_monitor(name)).status == "completed":
                         break
                 except ToolError:
-                    pytest.fail("A feed with events must keep its history.")
+                    pytest.fail("A feed that ended must stay listed.")
                 await asyncio.sleep(0.01)
         own = await client.call_tool(
             "create_own_monitor", {"name": "own", "stop_at": 5}
@@ -188,9 +185,9 @@ async def test_running_feeds_stop_at_either_condition(tmp_path):
             await client.call_tool(
                 "update_monitor", {"name": "own", "stop_at": "in 1h"}
             )
-    store = SQLiteStore(path)
-    assert messages(store, "three", datetime.now(UTC)) == ["1", "2", "3"]
-    assert messages(store, "soon", datetime.now(UTC))
+        three = await server.list_events("web-monitors", "three")
+        assert [e.data.payload["message"] for e in three.events] == ["1", "2", "3"]
+        assert (await server.list_events("web-monitors", "soon")).events
 
 
 async def test_worker_check_ends_the_feed(store):

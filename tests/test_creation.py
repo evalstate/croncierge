@@ -66,7 +66,7 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
         for invalid in [
             {"station": "x"},
             {"station": "ABC", "extra": 1},
-            {"station": "ABC", "retention": 5},
+            {"station": "ABC", "retention": "6h"},
             {"station": "ABC", "type": "clock"},
         ]:
             with pytest.raises(ToolError):
@@ -80,13 +80,11 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
                 {
                     "name": "station",
                     "station": "ABC",
-                    "retention": "6h",
                     "preview": preview,
                 },
             )
             assert result.data.type == "observations" and result.data.preview == preview
             assert result.data.config == {"station": "ABC", "every": 60}
-            assert result.data.retention == "6h"
             assert bool(await left.list_monitors()) is not preview
         assert not await right.list_monitors()
 
@@ -101,7 +99,6 @@ async def test_nested_settings_do_not_shadow_shared_controls(tmp_path):
         )
         assert set(tool.input_schema["properties"]) == {
             "name",
-            "retention",
             "preview",
             "stop_n",
             "stop_at",
@@ -169,7 +166,7 @@ class Detailed(BaseModel):
 
 
 class DetailedConflict(Detailed):
-    retention: int
+    preview: int
 
 
 async def test_custom_schema_references_resolve_at_the_tool_root(tmp_path):
@@ -200,7 +197,7 @@ async def test_custom_schema_references_resolve_at_the_tool_root(tmp_path):
             if kind == "articles":
                 args["sensor"] = sensor
             else:
-                args["config"] = {"retention": 5, "sensor": sensor}
+                args["config"] = {"preview": 5, "sensor": sensor}
             validator = Draft202012Validator(schema)
             validator.validate(args)
             response = await client.call_tool(tool.name, args)

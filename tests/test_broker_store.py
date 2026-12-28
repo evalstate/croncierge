@@ -4,7 +4,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from support import build_server
+from support import build_server, sent
 
 from croncierge import Channel, Clock, public_monitor
 from croncierge.definitions import Definition
@@ -62,8 +62,8 @@ def test_two_stores_cannot_fire_same_clock_twice(tmp_path):
         ticks = [first_tick.result(), second_tick.result()]
 
     assert sorted(count for count, _ in ticks) == [0, 1]
-    page = second.history("alarm", now=due)
-    assert [event.data.type for event in page.events] == [CLOCK_FIRED]
+    assert [event.data.type for event in sent(second)] == [CLOCK_FIRED]
+    assert not first.take()
 
 
 def test_late_one_shot_fires_with_original_scheduled_time(store):
@@ -77,7 +77,7 @@ def test_late_one_shot_fires_with_original_scheduled_time(store):
     count, _ = store.tick(late)
 
     assert count == 1
-    [event] = (store.history("alarm", now=late)).events
+    [event] = sent(store)
     assert ClockFired.model_validate(event.data.payload) == ClockFired(
         clock="alarm",
         scheduled_for=NOW + timedelta(minutes=1),
@@ -96,27 +96,22 @@ def test_late_recurring_clock_coalesces_and_keeps_its_cadence(store):
 
     assert store.tick(late) == (1, next_due)
     assert store.tick(late) == (0, next_due)
-    page = store.history("pulse", now=late)
-    assert len(page.events) == 1
+    assert len(sent(store)) == 1
     clock = store.get("pulse").clock
     assert clock is not None
     assert clock.next_at == next_due
 
 
-def test_completed_regular_clock_is_deleted_when_event_expires(store):
+def test_completed_clock_is_listed_for_a_day(store):
     store.create(
-        Definition.create(
-            "alarm", type="clock", config={"when": "in 1m"}, retention="10s", now=NOW
-        )
+        Definition.create("alarm", type="clock", config={"when": "in 1m"}, now=NOW)
     )
     due = NOW + timedelta(minutes=1)
-    expires = due + timedelta(seconds=10)
-    store.tick(due)
-
+    leaves = due + timedelta(days=1)
+    assert store.tick(due) == (1, leaves)
     assert store.get("alarm").completed_at == due
-    assert len(store.history("alarm", now=due).events) == 1
 
-    store.tick(expires)
+    assert store.tick(leaves) == (0, None)
     with pytest.raises(ValueError):
         store.get("alarm")
 
@@ -268,10 +263,10 @@ def test_record_rolls_back_events_and_position_if_batch_targets_wrong_feed(
         )
 
     assert store.position(producer) is None
-    assert not store.history(producer.name, now=NOW).events
+    assert not store.take()
 
 
-def test_record_deduplicates_upstream_keys_while_advancing_position(store, producer):
+def test_repeated_upstream_key_keeps_its_event_id(store, producer):
     event = Event(name=producer.name, type="released", payload={"version": "1"})
     newer = Event(name=producer.name, type="released", payload={"version": "2"})
     assert store.record(
@@ -287,10 +282,9 @@ def test_record_deduplicates_upstream_keys_while_advancing_position(store, produ
     )
 
     assert store.position(producer) == "batch-2"
-    assert [item.data for item in store.history(producer.name, now=NOW).events] == [
-        event,
-        newer,
-    ]
+    first, again, last = sent(store)
+    assert [first.data, again.data, last.data] == [event, event, newer]
+    assert first.event_id == again.event_id != last.event_id
 
 
 def test_record_with_stale_position_creates_no_events(store, producer):
@@ -302,7 +296,7 @@ def test_record_with_stale_position_creates_no_events(store, producer):
     )
 
     assert store.position(producer) == "batch-1"
-    assert not store.history(producer.name, now=NOW).events
+    assert not store.take()
 
 
 @pytest.mark.parametrize("change", ["pause", "delete"])
@@ -364,7 +358,7 @@ def test_tick_quarantines_malformed_clock_and_still_fires_valid_clock(tmp_path):
     assert store.tick(due) == (1, expiry)
     assert store.tick(due) == (0, expiry)
     assert [feed.name for feed in store.list_feeds()] == ["valid"]
-    assert len(store.history("valid", now=due).events) == 1
+    assert [event.data.name for event in sent(store)] == ["valid"]
     with pytest.raises(ValueError):
         store.get("corrupt")
 
@@ -397,7 +391,7 @@ def test_poll_started_before_pause_and_resume_is_stale(store, producer):
         producer, {"1": event}, previous=previous, position="late-batch", now=NOW
     )
     assert store.position(resumed) == previous
-    assert not store.history(resumed.name, now=NOW).events
+    assert not store.take()
 
 
 def test_changed_catalog_source_resets_position_and_can_reuse_upstream_key(
@@ -419,7 +413,7 @@ def test_changed_catalog_source_resets_position_and_can_reuse_upstream_key(
     )
 
     assert store.position(switched) == "new"
-    events = store.history(switched.name, now=NOW).events
+    events = sent(store)
     assert [event.data for event in events] == [old_event, new_event]
     assert len({event.event_id for event in events}) == 2
 
@@ -470,34 +464,33 @@ async def test_paused_clock_retains_identity_and_deadline_on_reattachment(tmp_pa
     assert reopened.get("alarm") == paused
     assert (await reattached.get()).status == "paused"
     assert reopened.tick(clock.next_at) == (0, None)
-    assert not reopened.history("alarm", now=clock.next_at).events
+    assert not reopened.take()
 
 
-async def test_declared_one_shot_does_not_rearm_after_its_history_expires(tmp_path):
+async def test_declared_one_shot_does_not_rearm(tmp_path):
     path = tmp_path / "broker.db"
     store = SQLiteStore(path)
-    original = Clock("alarm", when="in 1m", retention="10s")
+    original = Clock("alarm", when="in 1m")
     build_server(store=store, items=[original])
     due = (await original.get()).next_at
     assert due is not None
-    assert store.tick(due)[0] == 1
-    assert len(store.history("alarm", now=due).events) == 1
+    assert store.tick(due) == (1, None)
+    assert len(store.take()) == 1
     completed_id = store.get("alarm").id
 
-    after_expiry = due + timedelta(seconds=11)
-    assert store.tick(after_expiry)[0] == 0
+    later = due + timedelta(days=2)
+    assert store.tick(later) == (0, None)
 
     reopened = SQLiteStore(path)
-    redeclared = Clock("alarm", when="in 1m", retention="10s")
+    redeclared = Clock("alarm", when="in 1m")
     server = build_server(store=reopened, items=[redeclared])
     details = await redeclared.get()
     assert details.status == "completed"
     assert details.completed_at == due
     assert reopened.get("alarm").id == completed_id
-    assert not reopened.history("alarm", now=after_expiry).events
-    assert reopened.tick(after_expiry + timedelta(minutes=2))[0] == 0
+    assert reopened.tick(later + timedelta(minutes=2))[0] == 0
 
     assert await redeclared.delete()
-    recreated = server.add_clock(Clock("alarm", when="in 1m", retention="10s"))
+    recreated = server.add_clock(Clock("alarm", when="in 1m"))
     assert (await recreated.get()).status == "active"
     assert reopened.get("alarm").id != completed_id

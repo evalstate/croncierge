@@ -12,7 +12,7 @@ from fastmcp_events.log import EventLog, InMemoryEventLog, LogRead
 
 from .events import CLOCK_FIRED
 from .messages import MESSAGE_EVENT
-from .storage import Store
+from .storage import History, Store, StoredEvent
 
 # Saved groups whose name differs from their amenity's.
 GROUPS = {"channel": "messages", "clock": "clocks", "feed": "web-monitors"}
@@ -72,6 +72,49 @@ class BrokerLog(EventLog):
         except TimeoutError:
             return changed.is_set()
         return True
+
+    async def held(self, name: str, after: str = "") -> list[tuple[str, StoredEvent]]:
+        """What FastMCP still holds for an amenity that saves nothing, oldest first, each
+        with the cursor that follows it."""
+        found, more = [], True
+        while more:
+            page = await self._memory.read(name, after, count=1000)
+            after, more = page.cursor, page.more
+            found += [
+                (
+                    cursor,
+                    StoredEvent.model_validate(
+                        {
+                            "event_id": event.event_id,
+                            "timestamp": event.timestamp,
+                            "data": event.data,
+                        }
+                    ),
+                )
+                for cursor, event in page.entries
+            ]
+        return found
+
+    async def history(
+        self, name: str, identity: str, *, limit: int, after: str | None
+    ) -> History:
+        """The events that FastMCP holds from one clock or monitor, by its ID."""
+        if not 1 <= limit <= 100:
+            raise ValueError("Use a page size between 1 and 100.")
+        source, _, cursor = (after or f"{identity}:").rpartition(":")
+        if source != identity:
+            raise ValueError("Use a cursor that list_events returned for this name.")
+        found = [
+            (position, event)
+            for position, event in await self.held(name, cursor)
+            if event.event_id.startswith(f"{identity}:")
+        ]
+        return History(
+            events=[event for _, event in found[:limit]],
+            next_cursor=f"{identity}:{found[limit - 1][0]}"
+            if len(found) > limit
+            else None,
+        )
 
     async def append(self, name: str, event: Event) -> None:
         if name not in self.unsaved:

@@ -223,10 +223,7 @@ async def test_reconfigure_restarts_from_baseline_and_restart_preserves_new_posi
             )
         ).structured_content
         assert history is not None
-        assert [event["data"]["payload"]["version"] for event in history["events"]] == [
-            "old-version",
-            "new-version",
-        ]
+        assert not history["events"]
 
 
 async def test_pause_cancels_poll_and_delete_cancels_resumed_producer(

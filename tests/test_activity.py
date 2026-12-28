@@ -119,8 +119,6 @@ async def test_it_pages_through_every_feed(server):
         older = await show(client, limit=3, before=latest["older"])
         assert summaries(older) == ["step 2", "step 1", "step 0"]
         assert older["older"] is None
-        newest = latest["events"][0]["position"]
-        assert summaries(await show(client, after=newest)) == []
         assert summaries(await show(client, name="feed-1")) == ["step 3", "step 1"]
         assert [feed["name"] for feed in latest["names"]] == ["feed-0", "feed-1"]
 

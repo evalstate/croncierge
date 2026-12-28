@@ -8,7 +8,7 @@ import sqlite3
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Protocol
@@ -23,13 +23,12 @@ from .events import CLOCK_FIRED, ClockFired, Event, Published
 from .messages import MESSAGE_EVENT
 from .models import Context, Schedule, Topic
 from .monitors import _FORWARDED, Check, NamedEvent
-from .storage import (
-    History,
-    StoredEvent,
-)
+from .storage import History, Outgoing, StoredEvent
 from .store import SQLiteFile
 
 logger = logging.getLogger(__name__)
+# How long agents still see a clock or a monitor after it has ended.
+LISTED = timedelta(days=1)
 
 
 class Transaction(Protocol):
@@ -151,6 +150,8 @@ def _save(
     # An end time is absolute, so it also ends a paused feed.
     if feed.stop_at and not feed.completed_at:
         deadline = feed.stop_at.timestamp()
+    if feed.completed_at:
+        deadline = (feed.completed_at + LISTED).timestamp()
     ttl = feed.lifetime.total_seconds() if feed.lifetime else None
     state = "complete" if feed.completed_at else "paused" if feed.paused else "active"
     # Keep the original unique key at the default interval, including for
@@ -210,6 +211,17 @@ def _append(
             ),
         ).rowcount
         == 1
+    )
+
+
+def _pass_on(
+    db: Transaction, item: StoredEvent, amenity: str, *, forwarded: bool = False
+) -> None:
+    """Leave an event for the server to give to FastMCP. It's saved with whatever caused
+    it, which can happen in another process, and only until the server takes it."""
+    db.execute(
+        "INSERT INTO outgoing(amenity,body,forwarded) VALUES(?,?,?)",
+        (amenity, item.model_dump_json(), int(forwarded)),
     )
 
 
@@ -341,6 +353,10 @@ _SCHEMA = """
         CREATE TABLE IF NOT EXISTS entries (
             seq {sequence}, feed TEXT NOT NULL REFERENCES feeds(name) ON DELETE CASCADE,
             event_id TEXT UNIQUE NOT NULL, expires DOUBLE PRECISION, body TEXT NOT NULL, forwarded INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS outgoing (
+            seq {outgoing_sequence}, amenity TEXT NOT NULL, body TEXT NOT NULL,
+            forwarded INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS amenity_records (
             seq {record_sequence}, amenity TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
@@ -511,16 +527,20 @@ class SQLStore(ABC):
         count = 0
         active = "" if clocks else f"AND NOT ({self._field_equals})"
         kind = () if clocks else ("type", '"clock"')
+        undeclared = "NOT EXISTS(SELECT 1 FROM declared_clocks WHERE name=feeds.name)"
         with self._transaction(write=True) as db:
             db.execute("DELETE FROM entries WHERE expires<=?", (now.timestamp(),))
             db.execute(
                 "DELETE FROM amenity_records WHERE expires<=?", (now.timestamp(),)
             )
-            db.execute("""DELETE FROM feeds WHERE state='complete' AND ttl IS NOT NULL
-                AND NOT EXISTS(SELECT 1 FROM declared_clocks WHERE name=feeds.name)
-                AND NOT EXISTS(SELECT 1 FROM entries WHERE feed=feeds.name)""")
+            db.execute(
+                f"""DELETE FROM feeds WHERE state='complete' AND {undeclared}
+                AND (deadline IS NULL OR deadline<=?)""",
+                (now.timestamp(),),
+            )
             rows = db.execute(
-                f"""SELECT name,title,id,body FROM feeds WHERE deadline<=? {active}
+                f"""SELECT name,title,id,body FROM feeds
+                WHERE deadline<=? AND state!='complete' {active}
                 ORDER BY deadline,name LIMIT 128""",
                 (now.timestamp(), *kind),
             ).fetchall()
@@ -542,7 +562,7 @@ class SQLStore(ABC):
                         context=clock.context,
                     )
                     item = StoredEvent(
-                        event_id=f"{clock.id}:{clock.next_at.isoformat()}",
+                        event_id=f"{feed.id}:{clock.next_at.isoformat()}",
                         timestamp=now,
                         data=Event.wrap(name, NamedEvent(CLOCK_FIRED, payload)),
                     )
@@ -553,12 +573,13 @@ class SQLStore(ABC):
                     )
                     logger.error("Quarantining unreadable clock %s", name)
                     continue
-                _append(db, item, key)
+                _pass_on(db, item, "clocks")
                 _save(db, following)
                 count += 1
             (deadline,) = db.execute(
                 f"""SELECT MIN(due) FROM (
-                SELECT MIN(deadline) AS due FROM feeds WHERE deadline IS NOT NULL {active}
+                SELECT MIN(deadline) AS due FROM feeds WHERE deadline IS NOT NULL
+                AND (state!='complete' OR {undeclared}) {active}
                 UNION ALL SELECT MIN(expires) FROM entries WHERE expires IS NOT NULL
                 UNION ALL SELECT MIN(expires) FROM amenity_records WHERE expires IS NOT NULL
             ) AS deadlines""",
@@ -789,7 +810,8 @@ class SQLStore(ABC):
                 event = StoredEvent(
                     event_id=f"{definition.id}:{digest}", timestamp=now, data=data
                 )
-                sent += _append(db, event, row[3], forwarded=forwarded)
+                _pass_on(db, event, "web-monitors", forwarded=forwarded)
+                sent += 1
                 if sent == limit:
                     done = True
                     break
@@ -831,7 +853,6 @@ class SQLStore(ABC):
         now: datetime,
         limit: int,
         before: int | None = None,
-        after: int | None = None,
         feeds: Sequence[str] | None = None,
         event_id: str | None = None,
     ) -> list[tuple[int, str | None, StoredEvent]]:
@@ -842,7 +863,6 @@ class SQLStore(ABC):
         where, values = "", []
         for test, value in (
             ("seq<?", before),
-            ("seq>?", after),
             ("event_id=?", event_id),
         ):
             if value is not None:
@@ -862,6 +882,25 @@ class SQLStore(ABC):
         return [
             (seq, feed, StoredEvent.model_validate_json(body))
             for seq, feed, body in rows
+        ]
+
+    def waiting(self) -> bool:
+        """Whether clocks or monitors have events that FastMCP hasn't been given."""
+        with self._transaction() as db:
+            return db.execute("SELECT 1 FROM outgoing LIMIT 1").fetchone() is not None
+
+    def take(self) -> list[Outgoing]:
+        """Remove those events and return them, oldest first."""
+        if not self.waiting():
+            return []
+        with self._transaction(write=True) as db:
+            rows = db.execute(
+                "SELECT amenity,body,forwarded FROM outgoing ORDER BY seq"
+            ).fetchall()
+            db.execute("DELETE FROM outgoing")
+        return [
+            Outgoing(amenity, StoredEvent.model_validate_json(body), bool(forwarded))
+            for amenity, body, forwarded in rows
         ]
 
     def delete_event(
@@ -929,6 +968,7 @@ class SQLiteStore(SQLiteFile, SQLStore):
         INSERT OR IGNORE INTO broker VALUES(1, lower(hex(randomblob(12))));
     """ + _SCHEMA.format(
         sequence="INTEGER PRIMARY KEY AUTOINCREMENT",
+        outgoing_sequence="INTEGER PRIMARY KEY AUTOINCREMENT",
         record_sequence="INTEGER PRIMARY KEY AUTOINCREMENT",
     )
 
@@ -942,6 +982,7 @@ class SQLiteStore(SQLiteFile, SQLStore):
                 ) as db:
                     db.execute("SELECT revision FROM feed_polls LIMIT 0")
                     db.execute("SELECT title FROM feeds LIMIT 0")
+                    db.execute("SELECT seq FROM outgoing LIMIT 0")
                     (self.epoch,) = db.execute("SELECT epoch FROM broker").fetchone()
             except (sqlite3.Error, TypeError, ValueError):
                 raise ValueError(

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from fastmcp import Client
-from support import build_server
+from support import build_server, sent
 
 from croncierge import Monitor, MonitorError, SQLiteStore, cli, create_server
 from croncierge._ai import PROVIDER_KEYS
@@ -213,6 +213,7 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
             ):
                 break
             await asyncio.sleep(0.01)
+        found = (await server.list_events("web-monitors", "cfp")).events
     store = SQLiteStore(path)
     if worker:
         # Changing how it ends keeps the agent's memory. The server is closed, so
@@ -227,9 +228,9 @@ async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
         assert store.registered_polls() == []
     feed = store.get("cfp")
     assert feed.completed_at and not store.due_polls(9e9, limit=5)
-    [event] = store.history("cfp", now=datetime.now(UTC)).events
+    [event] = sent(store) if worker else found
     assert event.data.type == "monitor.finished"
-    # It leaves with its last event, like a completed clock.
+    # It leaves after a day, like a completed clock.
     store.tick(datetime.now(UTC) + timedelta(days=2))
     assert store.list_feeds() == []
 
@@ -333,8 +334,7 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
     assert await check(store, feed, store.position(feed), monitor_types=[kind])
     status = store.poll_status(feed)
     assert status and status.status == "ok" and status.error is None
-    history = store.history("storms", now=datetime.now(UTC) + timedelta(seconds=1))
-    assert [e.data.payload["title"] for e in history.events] == ["Storm watch", "Flood"]
+    assert [event.data.payload["title"] for event in sent(store)] == ["Flood"]
 
 
 def test_operator_policy(local):

@@ -56,7 +56,7 @@ To watch a source of your own, [write a monitor](https://github.com/jlowin/cronc
 
 Every wake-up is an event from something with a name: a clock, a channel, a task board, a monitor, or a ping. An agent’s host [subscribes](https://github.com/jlowin/croncierge/blob/main/docs/subscriptions.mdx) to the names it cares about, and Croncierge delivers each event by push, poll, or [webhook](https://github.com/jlowin/croncierge/blob/main/docs/webhooks.mdx).
 
-Each amenity has one [subscription](https://github.com/jlowin/croncierge/blob/main/docs/reference/event.mdx), named after it: `messages`, `pings`, `tasks`, `clocks`, and `web-monitors`. Croncierge keeps the last 24 hours of events by default, and 30 days of messages, so an agent that was offline can catch up. Set `retention` to keep them for up to a year.
+Each amenity has one [subscription](https://github.com/jlowin/croncierge/blob/main/docs/reference/event.mdx), named after it: `messages`, `pings`, `tasks`, `clocks`, and `web-monitors`. Croncierge saves messages for 30 days and keeps the task board, so an agent that was offline can catch up. Clocks and monitors reach the agents that are subscribed when something happens.
 
 ## Running a server
 

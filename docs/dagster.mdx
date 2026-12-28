@@ -5,7 +5,7 @@ description: "See when Croncierge starts Dagster for a polling monitor, verify a
 keywords: ["Dagster", "polling monitors", "Dagster+", "PostgreSQL"]
 ---
 
-When you follow FastMCP on PyPI, [Dagster](https://docs.dagster.io/) checks the package for new versions even while your agent is offline. Croncierge saves each new release and delivers it to subscribers over [MCP Events](/subscriptions).
+When you follow FastMCP on PyPI, [Dagster](https://docs.dagster.io/) checks the package for new versions even while your agent is offline. Croncierge delivers each new release to subscribers over [MCP Events](/subscriptions).
 
 By default, Croncierge starts a private Dagster instance with no web UI when you add the first polling monitor. Pausing or removing the last polling monitor stops it. This embedded mode requires SQLite and a POSIX system such as macOS or Linux.
 

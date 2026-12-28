@@ -90,14 +90,13 @@ async def test_first_json_match_push_history_and_rearm(tmp_path, monkeypatch):
                 if (detail.structured_content.get("check") or {}).get("status") == "ok":
                     break
                 await asyncio.sleep(0.01)
-            [stored] = await history(restarted)
-            assert stored["event_id"] == first.event_id
+            assert not await history(restarted)
 
             ready = False
-            cleared = (await wait_for_count(restarted, 2))[-1]
+            cleared = (await wait_for_count(restarted, 1))[-1]
             assert cleared["data"]["type"] == "json.cleared"
             assert cleared["data"]["payload"]["matched"] is False
             ready = True
-            matched = (await wait_for_count(restarted, 3))[-1]
+            matched = (await wait_for_count(restarted, 2))[-1]
             assert matched["data"] == first.data
             assert matched["event_id"] != first.event_id
