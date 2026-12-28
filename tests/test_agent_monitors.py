@@ -93,12 +93,16 @@ def local(monkeypatch):
     return bind, turns, replies
 
 
-def report(*titles, problem="", summary="Details.", **extra):
-    return {
-        "findings": [
+def report(*titles, problem="", summary="Details.", existing=(), **extra):
+    def items(titles):
+        return [
             {"title": t, "summary": summary, "url": "https://example.com/storm"}
             for t in titles
-        ],
+        ]
+
+    return {
+        "findings": items(titles),
+        "existing": items(existing),
         "problem": problem,
         **extra,
     }
@@ -125,6 +129,40 @@ async def test_agent_remembers_what_it_reported(local):
     # A model that repeats itself exactly cannot send the same news twice.
     later = await feed.read(quiet.cursor)
     assert {key: e.payload.title for key, e in later.events.items()} == {"2": "Flood"}
+
+
+async def test_what_existed_before_the_monitor_is_remembered_and_not_sent(local):
+    bind, turns, replies = local
+    feed = bind().build(agent(task="Tell me about new FastMCP releases.", stop_n=1))
+    replies.extend([report(existing=["4.2.11", "4.2.10"]), report("4.2.11", "4.2.12")])
+
+    first = await feed.read(None)
+    assert not first.events and not first.done
+    instructions, context = turns[0]
+    assert "only what appeared after `started` is new" in instructions
+    started = context["started"]
+    assert datetime.fromisoformat(started) == datetime.fromisoformat(context["now"])
+    assert context["previous_check"] is None
+
+    later = await feed.read(first.cursor)
+    _, context = turns[1]
+    assert context["started"] == started == context["previous_check"]
+    assert [item["title"] for item in context["reported"]] == ["4.2.11", "4.2.10"]
+    # An old release can't come back as news or use up the count.
+    assert context["remaining"] == 1 and later.done
+    assert {key: e.payload.title for key, e in later.events.items()} == {"1": "4.2.12"}
+
+
+async def test_memory_saved_without_a_start_counts_from_its_last_check(local):
+    bind, turns, replies = local
+    checked = "2026-12-28T01:15:14Z"
+    replies.append(report())
+    await (
+        bind()
+        .build(agent(task=TASK))
+        .read(json.dumps({"checked": checked, "sequence": 1, "reported": []}))
+    )
+    assert turns[0][1]["started"] == checked
 
 
 async def test_agent_memory_is_bounded(local):

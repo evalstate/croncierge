@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from importlib import import_module
 from importlib.util import find_spec
 from typing import Annotated, Any, TypeVar
@@ -33,6 +34,20 @@ def bind(ai: Any, role: str, model: str) -> tuple[Any, Any]:
     if adapter.external and client.allow_external is not True:
         raise ValueError("External inference requires explicit allow_external=True.")
     return client, adapter
+
+
+def missing_key(model: str) -> str | None:
+    """Name the environment variable this model needs, if it isn't set here.
+    Dagster AI leaves it out of its error."""
+    try:
+        import_module("pydantic_ai.models").infer_model(model)
+    except import_module("pydantic_ai.exceptions").UserError as error:
+        found = re.search(r"\b[A-Z][A-Z0-9_]*_(?:KEY|TOKEN)\b", str(error))
+        if found:
+            return f"Set {found[0]} where the checks run to use {model}."
+    except Exception:  # noqa: BLE001 - this only improves another error
+        return None
+    return None
 
 
 def with_default(

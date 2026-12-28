@@ -4,7 +4,7 @@ sidebarTitle: "Decision"
 description: "A model evaluates the pages you choose. Ask a question and get an alert as soon as the answer is yes."
 ---
 
-A decision monitor uses a model to evaluate information you point it to. It watches a page you choose and asks a decision model a yes-or-no question about the text, which costs less than running an agent. If you don’t know which page to watch, use an [agent monitor](/monitors/agent), where an agent collects the information.
+A decision monitor uses a model to evaluate information you point it to. It watches a page you choose and asks a model a yes-or-no question about the text, which costs less than running an agent. If you don’t know which page to watch, use an [agent monitor](/monitors/agent), where an agent collects the information.
 
 To follow incident updates, use a [service incident monitor](/monitors/incidents). For a specific field, try a [JSON check](/monitors/web#compare-a-json-field). Both work without a model.
 
@@ -16,7 +16,7 @@ If the answer depends on how you interpret the text, your operator can enable ei
 Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.
 </Prompt>
 
-Croncierge reads the page you specify. It asks a decision model about the text on the first check and again when the text changes.
+Croncierge reads the page you specify. It asks the model about the text on the first check and again when the text changes.
 
 If the model finds an active incident on the first check, you’ll get an alert with the page link. Otherwise, the monitor waits for a “yes.” You’ll hear again when the incident clears. An uncertain answer leaves the last definite answer in place.
 
@@ -50,7 +50,7 @@ If the model finds an active incident on the first check, you’ll get an alert 
 Use Croncierge’s decision monitor to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
 </Prompt>
 
-With `links`, the monitor remembers which links it has seen on the page. The first check records the existing posts quietly. After that, Croncierge opens each new post once, asks the decision model your question, and tells you about the ones that answer “yes.” A check with no new posts makes no model calls. Leave out the question and model to hear about every new link.
+With `links`, the monitor remembers which links it has seen on the page. The first check records the existing posts quietly. After that, Croncierge opens each new post once, asks the model your question, and tells you about the ones that answer “yes.” A check with no new posts makes no model calls. Leave out the question and model to hear about every new link.
 
 If the site publishes an RSS feed or sitemap and you want every post, an [article monitor](/monitors/articles) does that without a model.
 
@@ -115,16 +115,21 @@ You’ll get the first “yes” and a link to the cited page, even if the incid
 
 ## Enable decision monitors
 
-Use Python 3.11 to 3.13 and set the API key of your decision model’s provider.
+Use Python 3.11 to 3.13 and set the API key of your model’s provider.
 
 ```bash
-export TYPESAFE_API_KEY=...
+export OPENAI_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
 A decision monitor can read any public HTTPS page. It refuses addresses inside your network and doesn’t follow redirects. A page can have up to 40,000 characters of text and 2 MiB of HTML. A larger page fails the check, and the reason appears in `check.error`. To allow only some sites, use [`WebMonitors(sites=[...])`](/plugins#turn-one-off).
 
-A monitor with a question names its own `model`. You can change it later without losing what the monitor has seen. It must be a dedicated decision model, such as `typesafe:jev-latest`. Croncierge sends it the question and the extracted page text. Any client of this server can start checks on your account.
+A monitor with a question names its own `model`. You can change it later without losing what the monitor has seen. Any model that [Dagster AI](https://pypi.org/project/dagster-ai/) can use for decisions works:
+
+- **A decision model**, such as `typesafe:jev-latest`, is built to answer yes-or-no questions with a probability. Use one if you can.
+- **An ordinary language model**, such as `openai:gpt-6-luna` or `anthropic:claude-haiku-5-5`, works with the key you probably have already. Its probability is the model’s own estimate, so `threshold` is less dependable.
+
+If the key is missing, [`get_monitor`](/reference/tools#get_monitor) names it in `check.error`. Croncierge sends the model the question and the extracted page text. Any client of this server can start checks on your account.
 
 Two more settings go to Dagster AI’s `ai.decide`. Use `instructions` to explain what counts as a yes. Raise or lower `threshold`, from 0.5 to 1, to set how sure the model must be. The default is 0.9, and anything less is uncertain.
 

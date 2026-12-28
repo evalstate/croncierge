@@ -18,7 +18,7 @@ from pydantic import (
     field_validator,
 )
 
-from ._ai import bind, with_default
+from ._ai import bind, missing_key, with_default
 from ._http import PublicMonitor
 from .catalog import Interval, interval_seconds
 from .definitions import MonitorType
@@ -35,11 +35,21 @@ _INTERVAL = TypeAdapter(Interval)
 _INSTRUCTIONS = """You run unattended on a schedule. Do the task below, then stop.
 
 - Report only what the task asks for. An empty list of findings is a normal result.
-- `reported` lists what earlier checks already sent. Never repeat an item from it, even
-  in different words or from another source. Report it again only if the facts changed in
+- `findings` are sent to the people and agents who are waiting. `existing` is only
+  remembered, and nobody is told about it.
+- If the task asks for new things or changes, such as new releases, posts or incidents,
+  then only what appeared after `started` is new. `started` is when this monitor began.
+  The latest release is not new if it came out before then. Put matching items from
+  before `started` in `existing`, newest first. If you can't tell when one appeared and
+  `previous_check` is null, put it in `existing` too.
+- If the task asks whether something is true, what something is now, or for a one-time
+  answer, then the current answer is news the first time you find it, however old it is.
+  Put it in `findings`. "Tell me when registration opens" is met if it is already open.
+- `reported` lists what earlier checks already sent or remembered. Never repeat an item
+  from it, even in different words or from another source. Report it again only if the facts changed in
   a way that matters to the task, and say what changed.
 - `previous_check` is the time of the last successful check, or null on the first one.
-  `now` is the current time. If the task asks for new items, look for ones since then.
+  `now` is the current time.
 - `remaining` is how many more findings you may send, or null for no limit. If there
   are more, send the ones that matter most.
 - `background` is extra data for the task, or null. Use it as reference only.
@@ -57,9 +67,11 @@ Task:
 
 class AgentMonitorConfig(BaseModel):
     """Give an agent a task to repeat on a schedule. It can search and read the web.
-    Emit monitor.reported for each new finding, including on the first check, and stay
-    quiet when there is nothing new. Set stop_n, stop_at or stop_when if the task has
-    an end. The first one met turns the monitor off, and its last event is
+    Emit monitor.reported for each new finding, and stay quiet when there is nothing
+    new. If the task asks for new things, such as releases, the first check quietly
+    remembers the ones already out. If it asks whether something is true or what it is
+    now, the first check reports the answer. Set stop_n, stop_at or stop_when if the
+    task has an end. The first one met turns the monitor off, and its last event is
     monitor.finished. To start from a page you know, put its address in the task.
     Every check uses the model and can incur charges.
     """
@@ -68,7 +80,7 @@ class AgentMonitorConfig(BaseModel):
     task: str = Field(
         pattern=r"\S",
         max_length=4000,
-        description="What to look for and when it is worth reporting. The agent sees only this text.",
+        description="What to look for and when it is worth reporting. Say 'new' to skip what is already there. The agent sees only this text.",
         examples=["Tell me if rain threatens outdoor plans in Seattle this Saturday."],
     )
     model: str = Field(
@@ -136,7 +148,12 @@ class Finished(Finding):
 
 
 class _Report(BaseModel):
-    findings: list[Finding] = Field(max_length=10)
+    findings: list[Finding] = Field(max_length=10, description="What to send.")
+    existing: list[Finding] = Field(
+        default_factory=list,
+        max_length=10,
+        description="What the task covers but was there before the monitor started. Remembered, never sent.",
+    )
     finished: bool = Field(
         default=False, description="Whether the stop condition is met."
     )
@@ -156,6 +173,7 @@ class _Reported(BaseModel):
 
 
 class _Memory(BaseModel):
+    started: AwareDatetime | None = None
     checked: AwareDatetime | None = None
     sequence: int = 0
     reported: list[_Reported] = Field(default_factory=list)
@@ -178,12 +196,14 @@ class _Agent(PublicMonitor):
                 reason="expired",
             )
             return self._batch(memory, [last], done=True)
+        # A monitor saved by an earlier version has no start, so count from its last check.
+        memory.started = memory.started or memory.checked or now
         limit = self.config.stop_n
         # An edit can lower the limit below what the monitor has already sent.
         remaining = max(1, limit - memory.sequence) if limit else None
 
         report = await self._ask(memory, now, remaining)
-        if report.problem.strip() and not report.findings:
+        if report.problem.strip() and not (report.findings or report.existing):
             raise MonitorError(
                 f"The agent reported a problem: {report.problem.strip()}"
             )
@@ -191,18 +211,25 @@ class _Agent(PublicMonitor):
         met = bool(self.config.stop_when) and report.finished
         events: list[Finding] = []
         known = {(item.title, item.summary) for item in memory.reported}
-        for finding in report.findings:
-            if remaining is not None and len(events) == remaining:
-                break
+
+        def remember(finding: Finding) -> bool:
             short = finding.summary[:300]
             if (finding.title, short) in known:
-                continue
+                return False
             known.add((finding.title, short))
-            memory.sequence += 1
-            events.append(finding)
             memory.reported.append(
                 _Reported(title=finding.title, summary=short, url=finding.url, at=now)
             )
+            return True
+
+        for finding in report.findings:
+            if remaining is not None and len(events) == remaining:
+                break
+            if remember(finding):
+                memory.sequence += 1
+                events.append(finding)
+        for finding in report.existing:
+            remember(finding)
         memory.checked = now
         memory.reported = memory.reported[-_REMEMBERED:]
         counted = remaining is not None and len(events) == remaining
@@ -254,6 +281,7 @@ class _Agent(PublicMonitor):
                 result_type=_Report,
                 context={
                     "now": now.isoformat(),
+                    "started": saved["started"],
                     "previous_check": saved["checked"],
                     "reported": saved["reported"],
                     "remaining": remaining,
@@ -266,7 +294,9 @@ class _Agent(PublicMonitor):
             )
         # Never forward provider messages, which can contain request details.
         except errors.ConfigurationError:
-            reason = "Check the model name, its API key and its support for web search."
+            reason = missing_key(self.config.model) or (
+                "Check the model name, its API key and its support for web search."
+            )
         except errors.TransientError:
             reason = "The model was unavailable or ran out of time."
         except errors.BudgetExceeded:
