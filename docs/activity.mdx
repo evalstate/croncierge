@@ -30,7 +30,7 @@ Watching is free of side effects. It wakes no agent and marks nothing as read.
 
 **Connections** lists each open subscription: the agent it named, the client, what it asked for, and how many events it was sent. Below that are the clients that called a tool in the last hour. This is the place to look when an agent should have been woken and wasn’t.
 
-A subscription appears under an agent’s name when it includes [`agent`](/messages#subscribe-with-a-name). Otherwise, it appears under the client’s name.
+A subscription appears under an agent’s name when it includes [`agent`](/messages#subscriptions). Otherwise, it appears under the client’s name.
 
 A client that polls is listed until it has been quiet for five minutes. A [webhook](/webhooks) shows its host name, the time of its last delivery, and its last error. It has no count of events sent.
 

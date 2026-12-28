@@ -1,5 +1,5 @@
 ---
-title: "Write a monitor in Python"
+title: "Custom monitors"
 description: "Install a monitor or give agents an MCP tool to create their own monitors from your Python code."
 ---
 
@@ -230,7 +230,7 @@ For tests that need an in-memory fixture, use `Croncierge("test.db", amenities=[
 
 An external scheduler can call `await monitor.read(cursor)` to get one validated batch. To check a [built-in source](/monitors/ready-made), pass its ID to `croncierge.public_monitor`. For example, `croncierge.public_monitor("pypi/fastmcp", every="10m")` constructs a [PyPI producer](/monitors/pypi) with a ten-minute interval when attached to a server. Calling `read` directly performs a single check. The server method `await server.get_monitor("releases")` looks up an existing monitor by name.
 
-Leave the producer off the running server so there is only one checker. The external worker owns its checkpoint. It can [post selected fields as a message](/messages#post-from-a-service) in a channel over MCP and save the next cursor once the post succeeds. Each call to `post` creates a new event ID, so include a stable upstream key in the context if the worker might retry.
+Leave the producer off the running server so there is only one checker. The external worker owns its checkpoint. It can [post selected fields as a message](/messages#posting-from-a-script) in a channel over MCP and save the next cursor once the post succeeds. Each call to `post` creates a new event ID, so include a stable upstream key in the context if the worker might retry.
 
 ## Forward an MCP event
 

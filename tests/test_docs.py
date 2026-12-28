@@ -158,7 +158,7 @@ async def test_message_reference_examples_work_through_mcp(tmp_path):
 def test_calendar_examples_use_the_dates_and_cadence_in_the_guide():
     now = datetime(2028, 6, 12, 12, tzinfo=UTC)
     schedules = []
-    for index, (tool, args) in enumerate(arguments("schedules.mdx")):
+    for index, (tool, args) in enumerate(arguments("clocks.mdx")):
         assert tool == "create_clock"
         assert args.pop("preview", False) == (index >= 2)
         schedule = Definition.create(
@@ -472,14 +472,14 @@ async def test_messages_guide_request_and_reply(private_endpoint):
         results, _ = await next_push(
             caller,
             "messages",
-            {"agent": "timing-dev"},
+            {"agent": "alice"},
             stack,
             tasks,
         )
         requests, _ = await next_push(
             worker,
             "messages",
-            {"agent": "test-runner"},
+            {"agent": "bob"},
             stack,
             tasks,
         )
@@ -500,7 +500,7 @@ async def test_messages_guide_request_and_reply(private_endpoint):
 
     async with client() as returning:
         history = await returning.call_tool(
-            "list_events", {"amenity": "messages", "name": "testing"}
+            "list_events", {"amenity": "messages", "name": "lobby"}
         )
         assert history.structured_content["events"] == [
             {

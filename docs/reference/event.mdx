@@ -1,6 +1,5 @@
 ---
-title: "MCP Events"
-sidebarTitle: "Events"
+title: "Events"
 description: "Identify what sent a callback, read its data, and handle retries and gaps."
 ---
 
@@ -40,7 +39,7 @@ The [example clock](/reference/tools#create_clock) was created at 13:00 UTC. Its
 
 ## Published message
 
-[`post`](/reference/tools#post) and [`reply`](/reference/tools#reply) return the same ID and timestamp as the event received by a subscriber. `thread` is the event ID of the first message in the thread. A reply also has `in_reply_to`, the ID of the message it answers, and `to`, the agents it’s for. The sender chooses its own name, which Croncierge [doesn’t verify](/messages#who-a-message-is-for).
+[`post`](/reference/tools#post) and [`reply`](/reference/tools#reply) return the same ID and timestamp as the event received by a subscriber. `thread` is the event ID of the first message in the thread. A reply also has `in_reply_to`, the ID of the message it answers, and `to`, the agents it’s for. The sender chooses its own name, which Croncierge [doesn’t verify](/messages#addressing).
 
 ```json message.published
 {

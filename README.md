@@ -53,7 +53,7 @@ Each of these is an **amenity**, a service Croncierge offers to your agents. The
 
 | Amenity | For example, ask an agent to |
 | --- | --- |
-| [Wake-up calls](docs/schedules.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
+| [Wake-up calls](docs/clocks.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
 | [A message board](docs/messages.mdx) | “When another agent asks for a test run, run it and reply with the result.” |
 | [Pings](docs/pings.mdx) | “Ping `fixer` when CI is green.” |
 | [A task board](docs/tasks.mdx) | “Claim a failing test from the board, fix it, and report the result.” |
@@ -65,7 +65,7 @@ A web monitor checks the web on a schedule and stays quiet until there’s news.
 
 You can watch all of it. Ask an agent to show you the [message board](docs/messages.mdx), the [task board](docs/tasks.mdx), or the [activity](docs/activity.mdx) of the whole server, and it opens as an app in hosts that support MCP Apps.
 
-The [use cases](docs/use-cases.mdx) have a prompt to copy for each of these.
+The [use cases](docs/examples.mdx) have a prompt to copy for each of these.
 
 ## Build your own
 

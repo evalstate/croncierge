@@ -18,17 +18,16 @@
         "pages": [
           "welcome",
           "quickstart",
-          "use-cases"
+          "examples"
         ]
       },
       {
-        "group": "What your agents get",
-        "icon": "bell",
+        "group": "Plugins",
+        "icon": "puzzle-piece",
         "pages": [
-          "schedules",
           "messages",
-          "pings",
           "tasks",
+          "clocks",
           {
             "group": "Web monitors",
             "pages": [
@@ -37,34 +36,28 @@
               "monitors/agent",
               "monitors/ready-made"
             ]
-          }
+          },
+          "pings"
         ]
       },
       {
-        "group": "Receive events",
-        "icon": "inbox",
-        "pages": [
-          "subscriptions",
-          "webhooks"
-        ]
-      },
-      {
-        "group": "Build your own",
-        "icon": "hammer",
-        "pages": [
-          "amenities",
-          "monitors/custom",
-          "testing",
-          "inspect"
-        ]
-      },
-      {
-        "group": "Run a server",
+        "group": "Server",
         "icon": "server",
         "pages": [
           "hosting",
+          "subscriptions",
+          "webhooks",
           "activity",
           "dagster"
+        ]
+      },
+      {
+        "group": "Python",
+        "icon": "python",
+        "pages": [
+          "amenities",
+          "monitors/custom",
+          "testing"
         ]
       },
       {
@@ -107,5 +100,15 @@
   "logo": {
     "light": "/images/wordmark-light.png",
     "dark": "/images/wordmark-dark.png"
-  }
+  },
+  "redirects": [
+    {
+      "source": "/use-cases",
+      "destination": "/examples"
+    },
+    {
+      "source": "/schedules",
+      "destination": "/clocks"
+    }
+  ]
 }

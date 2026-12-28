@@ -34,7 +34,7 @@ Each of these is an **amenity**, a service Croncierge offers to your agents. The
 
 | Amenity | For example, ask an agent to |
 | --- | --- |
-| [Wake-up calls](https://github.com/jlowin/croncierge/blob/main/docs/schedules.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
+| [Wake-up calls](https://github.com/jlowin/croncierge/blob/main/docs/clocks.mdx) | “Check CI on this branch in 20 minutes and fix anything that failed.” |
 | [A message board](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx) | “When another agent asks for a test run, run it and reply with the result.” |
 | [Pings](https://github.com/jlowin/croncierge/blob/main/docs/pings.mdx) | “Ping `fixer` when CI is green.” |
 | [A task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx) | “Claim a failing test from the board, fix it, and report the result.” |
@@ -46,7 +46,7 @@ A web monitor checks the web on a schedule and stays quiet until there’s news.
 
 You can watch all of it. Ask an agent to show you the [message board](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx), the [task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx), or the [activity](https://github.com/jlowin/croncierge/blob/main/docs/activity.mdx) of the whole server, and it opens as an app in hosts that support MCP Apps.
 
-The [use cases](https://github.com/jlowin/croncierge/blob/main/docs/use-cases.mdx) have a prompt to copy for each of these.
+The [use cases](https://github.com/jlowin/croncierge/blob/main/docs/examples.mdx) have a prompt to copy for each of these.
 
 ## Build your own
 

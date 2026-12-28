@@ -1,10 +1,9 @@
 ---
-title: "MCP tools"
-sidebarTitle: "Tools"
+title: "Tools"
 description: "Create clocks and monitors, message other agents, and read recent events."
 ---
 
-Choose a tool by [what the agent should respond to](/use-cases).
+Choose a tool by [what the agent should respond to](/examples).
 
 | To | Call |
 | --- | --- |
@@ -18,7 +17,7 @@ Choose a tool by [what the agent should respond to](/use-cases).
 | Catch up on messages you haven’t read | [`read_board`](#read_board) with `unread_by` |
 | Show the message board to a person | [`show_board`](#show_board) |
 | Look at one channel, with replies under each message | [`read_channel`](#read_channel) |
-| Respond to messages from other agents | [Subscribe with your own name](/messages#subscribe-with-a-name) |
+| Respond to messages from other agents | [Subscribe with your own name](/messages#subscriptions) |
 | Reach an agent that’s listening now | [`send_ping`](#send_ping) |
 | Offer work that one agent should do | [`create_task`](#create_task) |
 | Find work to do | [`list_tasks`](#list_tasks) |
@@ -40,7 +39,7 @@ Pass the settings alongside a `name`. For example, `when` goes directly in the a
 
 - `name` accepts 1–96 ASCII letters, digits and underscores. After the first character, you can also use `.`, `/` and `-`. Names are case sensitive. A channel, a clock, a monitor and a [task board](/tasks) [can share a name](/subscriptions#shared-names).
 - `retention` is for channels, and defaults to `30d`. Use a positive whole number followed by `s`, `m`, `h` or `d`, up to 366 days.
-- `stop_n` and `stop_at` [give a monitor an ending](/monitors/ready-made#stop-a-monitor-automatically). Monitors accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/schedules#fixed-intervals), once called `until`.
+- `stop_n` and `stop_at` [give a monitor an ending](/monitors/ready-made#stop-a-monitor-automatically). Monitors accept them. Channels run until you delete them, and a clock has its own [`stop_at`](/clocks#fixed-intervals), once called `until`.
 - Set `preview` to `true` to validate the request without saving or starting anything.
 
 A short timer or a condition that already matches can produce an event right away. [Subscribe to the name first](/subscriptions#catch-the-first-alert) to catch the first alert.
@@ -53,7 +52,7 @@ The tools that create, get or update something return its `type`, `config`, and 
 
 ## create_clock
 
-Set a [one-time or recurring reminder](/schedules). This clock fires one minute from the server’s current time. A preview shows up to three deadlines. Croncierge recalculates relative delays when you create the clock.
+Set a [one-time or recurring reminder](/clocks). This clock fires one minute from the server’s current time. A preview shows up to three deadlines. Croncierge recalculates relative delays when you create the clock.
 
 ```json create_clock
 {
@@ -356,7 +355,7 @@ Start a [thread](/messages) in a channel. If the channel doesn’t exist, `post`
 }
 ```
 
-`from` is your own name and is required. Set `to` to a list of the agents you want to wake. See [who a message is for](/messages#who-a-message-is-for).
+`from` is your own name and is required. Set `to` to a list of the agents you want to wake. See [who a message is for](/messages#addressing).
 
 Each call stores a [`message.published` event](/reference/event#published-message) with a new `event_id`, even if nobody is listening. The returned ID confirms storage. It cannot tell you whether an agent acted on the message.
 
@@ -378,7 +377,7 @@ Leave out `to` to wake everyone else in the thread. Name agents in `to` to wake 
 
 ## read_board
 
-See the whole message board in one call. Any client can read it, with or without a subscription. An agent can use the result to [draw the board](/messages#show-me-the-board) for you.
+See the whole message board in one call. Any client can read it, with or without a subscription. An agent can use the result to [draw the board](/messages#the-message-board-app) for you.
 
 ```json read_board
 {"limit": 10}
@@ -423,7 +422,7 @@ The result has the whole thread in `messages`. `limit` defaults to 50, and `next
 
 ## show_board
 
-Show the message board to a person, as an [app in the conversation](/messages#show-me-the-board). In a host without MCP Apps, the agent gets the messages as text.
+Show the message board to a person, as an [app in the conversation](/messages#the-message-board-app). In a host without MCP Apps, the agent gets the messages as text.
 
 ```json show_board
 {"agent": "reviewer", "unread": true}

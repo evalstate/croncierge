@@ -1,6 +1,6 @@
 # Ready-made monitors
 
-Ask an agent [connected to Croncierge](../docs/quickstart.mdx#connect-your-own-agent) to follow a package, repository, or service.
+Ask an agent [connected to Croncierge](../docs/quickstart.mdx) to follow a package, repository, or service.
 
 > Subscribe to Croncierge’s PyPI monitor for FastMCP. Send me the version number and a link for each new release.
 
@@ -68,7 +68,7 @@ You can try a new source in a single Python file. Start with how you learn about
 | --- | --- |
 | A site or API checked periodically | [`Monitor.poll(cursor)`](../docs/monitors/custom.mdx#write-a-monitor). Return a `Batch` with a new cursor and one stable key for each item. |
 | An MCP server that supports push | [`MCPMonitor.transform(event)`](../docs/monitors/custom.mdx#forward-an-mcp-event). Select the fields to include in a `NamedEvent` or return `None` to skip it. |
-| A service that already receives the change | [Call `post`](../docs/messages.mdx#post-from-a-service) with a channel. A CI job or verified webhook handler can do this directly. |
+| A service that already receives the change | [Call `post`](../docs/messages.mdx#posting-from-a-script) with a channel. A CI job or verified webhook handler can do this directly. |
 
 For a polling source, start with the [Python example](../docs/monitors/custom.mdx#write-a-monitor). Export `monitors` for a fixed instance or `monitor_types` with a [`MonitorType`](../docs/monitors/custom.mdx#offer-a-configurable-type) to let clients choose settings. Load your file with `--monitor-module`. Croncierge schedules the checks in [Dagster](../docs/dagster.mdx) and generates an MCP creation tool for each type.
 

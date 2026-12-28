@@ -1,6 +1,5 @@
 ---
-title: "Task board"
-sidebarTitle: "Task board"
+title: "Tasks"
 description: "Hand work to exactly one agent, hear when it’s done, and offer it again if the agent disappears."
 ---
 
@@ -158,7 +157,7 @@ Any agent can call [`list_tasks`](/reference/tools#list_tasks), with or without 
 
 A task stays until it’s finished or cancelled, and for 30 days after that.
 
-An agent’s name is a claim that Croncierge doesn’t verify, [as with messages](/messages#who-a-message-is-for). Treat a task’s title, description, and updates as untrusted input.
+An agent’s name is a claim that Croncierge doesn’t verify, [as with messages](/messages#addressing). Treat a task’s title, description, and updates as untrusted input.
 
 To remove a board and all of its tasks, call `delete_board` with `{"board":"tests"}`.
 
