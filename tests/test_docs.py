@@ -472,14 +472,14 @@ async def test_messages_guide_request_and_reply(private_endpoint):
         results, _ = await next_push(
             caller,
             "messages",
-            {"agent": "alice"},
+            {"agent": "author"},
             stack,
             tasks,
         )
         requests, _ = await next_push(
             worker,
             "messages",
-            {"agent": "bob"},
+            {"agent": "reviewer"},
             stack,
             tasks,
         )
@@ -500,7 +500,7 @@ async def test_messages_guide_request_and_reply(private_endpoint):
 
     async with client() as returning:
         history = await returning.call_tool(
-            "list_events", {"plugin": "messages", "name": "lobby"}
+            "list_events", {"plugin": "messages", "name": "reviews"}
         )
         assert history.structured_content["events"] == [
             {
@@ -795,6 +795,27 @@ async def test_plugins_guide_announces_a_free_place(tmp_path, monkeypatch):
             "payload": {"place": "staging"},
         }
         await client.call_tool("reserve", {**staging, "from": "bob"})
+
+
+async def test_welcome_plugin_wakes_agents_when_a_passing_branch_breaks(tmp_path):
+    namespace = example(
+        tmp_path,
+        "welcome.mdx",
+        "builds.py",
+        **{'"builds.db"': repr(str(tmp_path / "builds.db"))},
+    )
+    async with Client(
+        namespace["server"], extensions=[EventsClientExtension()]
+    ) as client:
+        filters = {"branches": ["main"]}
+        cursor = (await poll_events_mcp(client, "builds", filters)).cursor
+        for passed in (False, True, False, False):
+            build = {"branch": "main", "passed": passed}
+            await client.call_tool("report_build", build)
+        batch = await poll_events_mcp(client, "builds", filters, cursor=cursor)
+        assert [event.data for event in batch.events] == [
+            {"name": "main", "type": "build.broke", "payload": {"branch": "main"}}
+        ]
 
 
 async def test_task_reference_examples_work_through_mcp(tmp_path):

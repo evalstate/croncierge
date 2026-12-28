@@ -30,8 +30,8 @@
           "clocks",
           {
             "group": "Web monitors",
+            "root": "web-monitors",
             "pages": [
-              "web-monitors",
               "monitors/decision",
               "monitors/agent",
               "monitors/ready-made"
