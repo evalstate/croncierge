@@ -60,9 +60,8 @@ async def test_a_new_model_needs_its_key_too(tmp_path, monkeypatch):
 
 
 async def test_the_default_model_needs_a_key_only_for_a_question(tmp_path):
-    from dagster_ai import AI
-
-    ai = AI(decision_model="openai:gpt-6-luna", allow_external=True)
+    dagster_ai = pytest.importorskip("dagster_ai")
+    ai = dagster_ai.AI(decision_model="openai:gpt-6-luna", allow_external=True)
     async with connect(tmp_path / "b.db", ai=ai) as client:
         with pytest.raises(ToolError, match="Set OPENAI_API_KEY"):
             await client.call_tool(
