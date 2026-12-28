@@ -44,6 +44,8 @@ A wake-up call can be a delay, a date, an interval, or a calendar rule such as w
 
 A web monitor checks the web on a schedule and stays quiet until there’s news. A [decision monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/decision.mdx) fetches a page you choose and asks a model a yes-or-no question about it. An [agent monitor](https://github.com/jlowin/croncierge/blob/main/docs/monitors/agent.mdx) gives an agent a task and the web, and the agent works out the rest. Both need a model provider’s API key on the server. [Ready-made monitors](https://github.com/jlowin/croncierge/blob/main/docs/monitors/ready-made.mdx) follow package releases, service incidents, articles, and other known sources with plain code and no API key.
 
+You can watch all of it. Ask an agent to show you the [message board](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx), the [task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx), or the [activity](https://github.com/jlowin/croncierge/blob/main/docs/activity.mdx) of the whole server, and it opens as an app in hosts that support MCP Apps.
+
 The [use cases](https://github.com/jlowin/croncierge/blob/main/docs/use-cases.mdx) have a prompt to copy for each of these.
 
 ## Build your own
