@@ -682,28 +682,6 @@ class SQLStore(ABC):
             return None
         return feed, row[2], row[3], row[4]
 
-    def due_polls(self, now: float, limit: int) -> list[tuple[Definition, str | None]]:
-        with self._transaction() as db:
-            rows = db.execute(
-                """SELECT title,id,body,position,revision FROM feeds JOIN feed_polls USING(id)
-                   WHERE state='active' AND revision IS NOT NULL AND retry_after<=?
-                   AND (checked IS NULL OR checked+cadence<=?)
-                   ORDER BY checked+cadence NULLS FIRST,id""",
-                (now, now),
-            )
-            due = []
-            for name, identity, body, position, revision in rows:
-                try:
-                    feed = _parse(name, identity, body)
-                except ValueError:
-                    logger.error("Ignoring unreadable poll source %s", name)
-                    continue
-                if feed.revision == revision:
-                    due.append((feed, position))
-                    if len(due) == limit:
-                        break
-            return due
-
     def inherited_deadline(self, feed: Definition, every: float) -> float:
         """Keep the sensor's upstream backoff when returning to local execution."""
         with self._transaction() as db:

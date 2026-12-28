@@ -1,4 +1,4 @@
-"""uv run --locked --with dagster==1.13.35 pytest -q tests/test_dagster.py"""
+"""Checks that an external Dagster's workers run."""
 
 import asyncio
 import time
@@ -12,30 +12,17 @@ import pytest
 from fastmcp import Client
 from fastmcp_events import EventsClientExtension, subscribe_events
 from pydantic import BaseModel
-from support import Message, build_server
+from support import Message, build_server, due_polls, run_due
 
 from croncierge import Batch, Croncierge, Monitor, MonitorType, SQLiteStore
-from croncierge._producers import check
+from croncierge._producers import check, resolve, worker_store
 from croncierge.definitions import Definition
-
-dagster = pytest.importorskip("dagster")
-adapter = pytest.importorskip("croncierge.dagster")
-
-
-async def tick(sensor):
-    def evaluate():
-        with dagster.build_sensor_context() as context:
-            result = sensor.evaluate_tick(context)
-            assert not result.run_requests
-            return result.skip_message
-
-    return await asyncio.to_thread(evaluate)
 
 
 async def wait_due(store, name, when=None):
     async with asyncio.timeout(5):
         while True:
-            for feed, cursor in store.due_polls(when or time.time(), limit=100):
+            for feed, cursor in due_polls(store, when):
                 if feed.name == name:
                     return cursor
             await asyncio.sleep(0.01)
@@ -57,8 +44,10 @@ async def test_dynamic_source_in_sensor_push_and_restart(tmp_path):
             return Batch("1", {"one": Message(topic=self.name, message=self.name)})
 
     custom = MonitorType("posts", Options, lambda config: Posts(config.text))
-    sensor = adapter.monitor_sensor(path, monitor_types=[custom])
-    assert sensor.default_status == dagster.DefaultSensorStatus.RUNNING
+
+    def build(feed):
+        return resolve(feed, [custom], [])
+
     server = build_server(path, scheduler="dagster", types=[custom])
     store = SQLiteStore(path)
     async with Client(server, extensions=[EventsClientExtension()]) as client:
@@ -76,7 +65,7 @@ async def test_dynamic_source_in_sensor_push_and_restart(tmp_path):
             incoming = asyncio.create_task(anext(stream))
             while subscription.cursor is None:
                 await asyncio.sleep(0.01)
-            assert await tick(sensor) == "1 due, 1 successful."
+            assert await run_due(store, build) == (1, 1)
             event = await incoming
         assert event.data["payload"]["message"] == "example"
         history = await server.list_events("web-monitors", "articles")
@@ -85,14 +74,11 @@ async def test_dynamic_source_in_sensor_push_and_restart(tmp_path):
         assert check and check.status == "ok"
     restarted = build_server(path, scheduler="dagster", types=[custom])
     async with Client(restarted):
-        assert (
-            await tick(adapter.monitor_sensor(path, monitor_types=[custom]))
-            == "0 due, 0 successful."
-        )
+        assert await run_due(store, build) == (0, 0)
         assert calls == [None]
         assert await wait_due(store, "articles", time.time() + 61) == "1"
     async with Client(build_server(path, off=["web-monitors"])):
-        assert not store.due_polls(time.time() + 61, limit=100)
+        assert not due_polls(store, time.time() + 61)
 
 
 async def test_mixed_intervals_backoff_and_cadence_edit(tmp_path, monkeypatch):
@@ -112,7 +98,6 @@ async def test_mixed_intervals_backoff_and_cadence_edit(tmp_path, monkeypatch):
         return Batch("baseline")
 
     monkeypatch.setattr(Monitor, "read", read)
-    sensor = adapter.monitor_sensor(path)
     async with Client(server):
         for name, package, every in [
             ("fastmcp-pypi", "fastmcp", "10m"),
@@ -127,16 +112,14 @@ async def test_mixed_intervals_backoff_and_cadence_edit(tmp_path, monkeypatch):
             config={"repository": "PrefectHQ/fastmcp", "every": "30m"},
         )
         await wait_due(store, "fastmcp-github")
-        assert await tick(sensor) == "3 due, 2 successful."
+        assert await run_due(store) == (3, 2)
         assert sorted(calls) == ["fastmcp-github", "fastmcp-pypi", "slow"]
         check = (await server.get_monitor("fastmcp-github")).check
         assert check and check.status == "retrying"
-        assert await tick(sensor) == "0 due, 0 successful."
+        assert await run_due(store) == (0, 0)
 
         def names(seconds):
-            return {
-                f.name for f, _ in store.due_polls(time.time() + seconds, limit=100)
-            }
+            return {f.name for f, _ in due_polls(store, time.time() + seconds)}
 
         assert names(1801) == {"fastmcp-pypi"}
         assert names(7201) == {"fastmcp-pypi", "fastmcp-github"}
@@ -151,7 +134,7 @@ async def test_mixed_intervals_backoff_and_cadence_edit(tmp_path, monkeypatch):
         assert names(601) == {"fastmcp-pypi"}
 
 
-async def test_pause_during_read_fences_worker_and_excludes_other_sensor(tmp_path):
+async def test_pause_during_read_fences_worker(tmp_path):
     path = tmp_path / "broker.db"
     started, release = Event(), Event()
 
@@ -164,19 +147,16 @@ async def test_pause_during_read_fences_worker_and_excludes_other_sensor(tmp_pat
             return Batch("stale", {"stale": Message(topic="test", message="ignore")})
 
     server = build_server(path, scheduler="dagster", items=[Source("test")])
-    sensor = adapter.monitor_sensor(path, monitors=[Source("test")])
     store = SQLiteStore(path)
     async with Client(server):
         await wait_due(store, "test")
-        pending = asyncio.create_task(tick(sensor))
+        pending = asyncio.create_task(run_due(store, lambda _: Source("test")))
         try:
             assert await asyncio.to_thread(started.wait, 5)
-            with pytest.raises(RuntimeError, match="still using"):
-                await tick(sensor)
             await server.update_monitor("test", paused=True)
         finally:
             release.set()
-        assert await pending == "1 due, 0 successful."
+        assert await pending == (1, 0)
         assert not (await server.list_events("web-monitors", "test")).events
         assert store.position(store.get("test")) is None
 
@@ -195,7 +175,6 @@ async def test_bad_row_and_one_failed_commit_leave_other_checks_running(
 
     sources = [Source(name) for name in ("broken", "badrow", "good")]
     server = build_server(path, scheduler="dagster", items=sources)
-    sensor = adapter.monitor_sensor(path, monitors=sources)
     store = SQLiteStore(path)
     async with Client(server):
         await wait_due(store, "good")
@@ -209,25 +188,24 @@ async def test_bad_row_and_one_failed_commit_leave_other_checks_running(
         return original(self, definition, *args, **kwargs)
 
     monkeypatch.setattr(SQLiteStore, "record", record)
-    with pytest.raises(RuntimeError, match="Failed to persist or signal 1"):
-        await tick(sensor)
+    sources_by_name = {source.name: source for source in sources}
+    assert await run_due(store, lambda feed: sources_by_name[feed.name]) == (2, 1)
     assert store.position(store.get("good")) == "new"
     assert store.position(store.get("broken")) is None
 
 
-async def test_code_location_requires_explicit_broker_database(tmp_path, monkeypatch):
-    sensor = adapter.monitor_sensor()
+def test_code_location_requires_explicit_broker_database(tmp_path, monkeypatch):
     monkeypatch.delenv("CRONCIERGE_DB", raising=False)
     with pytest.raises(ValueError, match="absolute"):
-        await tick(sensor)
+        worker_store()
     other = tmp_path / "other.db"
     monkeypatch.setenv("CRONCIERGE_DB", str(other))
     with pytest.raises(ValueError, match="Start Croncierge"):
-        await tick(sensor)
+        worker_store()
     assert not other.exists()
     other.touch()
     with pytest.raises(ValueError, match="Start Croncierge"):
-        await tick(sensor)
+        worker_store()
     assert not other.read_bytes()
 
 
@@ -249,11 +227,11 @@ async def test_disabled_sources_are_revoked_before_serving(tmp_path, monkeypatch
         await original.create_monitor("saved", type="pypi", config={"package": "demo"})
         await wait_due(store, "saved")
         await wait_due(store, "status/github")
-    assert len(store.due_polls(time.time(), limit=16)) == 2
+    assert len(due_polls(store, time.time())) == 2
     server = build_server(path, scheduler="dagster", off=["web-monitors"])
     async with Client(server):
-        assert not store.due_polls(time.time(), limit=16)
-        assert await tick(adapter.monitor_sensor(path)) == "0 due, 0 successful."
+        assert not due_polls(store, time.time())
+        assert await run_due(store) == (0, 0)
         assert not calls
 
 
@@ -276,16 +254,15 @@ async def test_sensor_status_and_backoff_survive_pause_and_local_transfer(
 
     monkeypatch.setattr(Monitor, "read", read)
     server = Croncierge(path, scheduler="dagster")
-    sensor = adapter.monitor_sensor(path)
     async with Client(server):
         await server.create_monitor("saved", type="pypi", config={"package": "demo"})
         await wait_due(store, "saved")
-        assert await tick(sensor) == "1 due, 1 successful."
+        assert await run_due(store) == (1, 1)
         success = (await server.get_monitor("saved")).check
         assert success and success.last_success_at
         with store._transaction(write=True) as db:
             db.execute("UPDATE feed_polls SET checked=checked-601")
-        assert await tick(sensor) == "1 due, 0 successful."
+        assert await run_due(store) == (1, 0)
         await server.update_monitor("saved", paused=True)
         check = (await server.get_monitor("saved")).check
         assert check and check.status == "retrying"
@@ -300,7 +277,7 @@ async def test_sensor_status_and_backoff_survive_pause_and_local_transfer(
                 break
             await asyncio.sleep(0.01)
         assert calls == [None, "first"]
-        assert not store.due_polls(time.time() + 7201, limit=16)
+        assert not due_polls(store, time.time() + 7201)
 
 
 class Stuck(Monitor):

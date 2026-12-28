@@ -3,6 +3,7 @@
 import asyncio
 import socket
 import ssl
+import time
 from contextlib import aclosing, asynccontextmanager
 from datetime import datetime
 from typing import Any
@@ -14,6 +15,7 @@ from pydantic import BaseModel
 
 from croncierge import Channel, Clock, Clocks, Croncierge, Messages, WebMonitors
 from croncierge._builtin import PLUGINS
+from croncierge._producers import check, worker_source
 
 # What a server advertises with every built-in plugin on.
 EVENT_NAMES = [
@@ -23,6 +25,26 @@ EVENT_NAMES = [
     "tasks",
     "web-monitors",
 ]
+
+
+def due_polls(store, now=None):
+    """The checks that an external Dagster would start at this time."""
+    now = now or time.time()
+    found = []
+    for feed, every in store.registered_polls():
+        if target := store.poll_target(feed.id, feed.revision, every):
+            saved, cursor, checked, retry_after = target
+            if now >= retry_after and (checked is None or checked + every <= now):
+                found.append((saved, cursor))
+    return found
+
+
+async def run_due(store, build=worker_source):
+    """Run every check that is due, as separate workers would."""
+    due = due_polls(store)
+    checks = [asyncio.to_thread(asyncio.run, check(store, *d, build)) for d in due]
+    results = await asyncio.gather(*checks, return_exceptions=True)
+    return len(due), results.count(True)
 
 
 class Message(BaseModel):

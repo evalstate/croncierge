@@ -29,7 +29,7 @@ from .plugins import Plugin, run_timers
 from .postgres import PostgresStore
 from .runtime import Timer, commit
 from .sqlite import SQLiteStore, SQLStore, _group, _wrong_type
-from .storage import Store, StoredEvent
+from .storage import StoredEvent
 from .weather import rain
 
 if TYPE_CHECKING:
@@ -43,7 +43,7 @@ class Broker:
     def __init__(
         self,
         server: Croncierge,
-        store: Store,
+        store: SQLStore,
         webhooks: WebhookDelivery | None,
         *,
         web: WebMonitors | None,
@@ -60,18 +60,12 @@ class Broker:
         ):
             raise ValueError("Choose embedded, dagster or local scheduling.")
         if scheduler != "local":
-            if not isinstance(store, SQLStore):
-                raise ValueError(
-                    "Dagster scheduling requires SQLiteStore or PostgresStore."
-                )
             self.polls = store
         if scheduler == "embedded":
             if not isinstance(store, SQLiteStore):
                 raise ValueError("Embedded Dagster requires SQLiteStore.")
             self.embedded = EmbeddedDagster(store.path, self._scheduled)
         elif isinstance(scheduler, DagsterDeployment):
-            if scheduler.plus and not isinstance(store, PostgresStore):
-                raise ValueError("Dagster+ requires shared PostgreSQL storage.")
             self._destination = scheduler
         self.server = server
         self.store = store
@@ -84,10 +78,6 @@ class Broker:
                 del self.models[kind]
         self.clocks = clocks
         if not clocks:
-            if not isinstance(store, SQLStore):
-                raise ValueError(
-                    "Turning off clocks requires SQLiteStore or PostgresStore."
-                )
             del self.models["clock"]
         self.custom: dict[str, MonitorType[Any]] = {}
         if web:
@@ -289,21 +279,15 @@ class Broker:
         self.sources_changed.set()
 
     async def _tick(self, now: datetime, started_at: datetime) -> datetime | None:
-        if self.clocks:
-            count, deadline = await asyncio.to_thread(self.store.tick, now)
-        else:
-            assert isinstance(self.store, SQLStore)
-            count, deadline = await asyncio.to_thread(
-                self.store.tick, now, clocks=False
-            )
+        count, deadline = await asyncio.to_thread(
+            self.store.tick, now, clocks=self.clocks
+        )
         if count:
             self.outgoing.set()
             # A feed can have reached its end time.
             self.sources_changed.set()
-        if isinstance(self.store, SQLStore):
-            timer = await asyncio.to_thread(run_timers, self.store, self.plugins)
-            deadline = min((d for d in (deadline, timer) if d), default=None)
-        return deadline
+        timer = await asyncio.to_thread(run_timers, self.store, self.plugins)
+        return min((d for d in (deadline, timer) if d), default=None)
 
     @asynccontextmanager
     async def lifespan(self, server: FastMCP) -> AsyncGenerator[dict, None]:
@@ -312,11 +296,9 @@ class Broker:
                 self.store.announce(self.address)
             if self._destination:
                 self.deployment = DeploymentSync(self._destination)
-            if isinstance(self.store, SQLStore):
-                # Revoke previous registrations before serving, even when restarting
-                # in Dagster mode with fewer trusted declarations or without web monitors.
-                with self.store.own_timer(suffix=".poll.lock"):
-                    self.store.schedule_polls([])
+            # Revoke previous registrations before serving, even when restarting
+            # in Dagster mode with fewer trusted declarations or without web monitors.
+            self.store.schedule_polls([])
             await asyncio.to_thread(self.store.install, [])
             self.sources_changed.set()
             # Workers can have recorded events while no server was running.
@@ -473,7 +455,7 @@ class Broker:
         delay = 1
         while True:
             try:
-                if isinstance(source, Monitor) and isinstance(self.store, SQLStore):
+                if isinstance(source, Monitor):
                     deadline = await asyncio.to_thread(
                         self.store.inherited_deadline, feed, source.every
                     )
@@ -558,8 +540,6 @@ class Broker:
         forwarded: bool = False,
         done: bool = False,
     ) -> bool:
-        # Custom stores written before feeds could finish keep working.
-        extra: dict[str, Any] = {"done": True} if done else {}
         # Any batch can be the last one from a feed that stops after a count.
         recorded = self._polled if feed.stop_n else self._recorded
         return await commit(
@@ -570,6 +550,6 @@ class Broker:
             previous=previous,
             position=position,
             forwarded=forwarded,
-            **extra,
+            done=done,
             now=datetime.now(UTC),
         )

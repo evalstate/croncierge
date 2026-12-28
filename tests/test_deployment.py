@@ -90,16 +90,16 @@ async def test_verified_mcp_create_edit_pause_and_delete_in_external_dagster(
         assert not visible
 
 
-async def test_plus_serializes_publication_and_picks_up_changes_mid_refresh(
+async def test_sync_serializes_refreshes_and_picks_up_changes_meanwhile(
     monkeypatch,
 ):
     deployment = DagsterDeployment(
-        "https://example.org/graphql", "croncierge", token="test", plus=True
+        "https://example.org/graphql", "croncierge", token="test"
     )
     desired = Registration(id="active", revision=1, name="test", every=259200)
     replacement = desired.model_copy(update={"revision": 2})
     sync = DeploymentSync(deployment)
-    publication = asyncio.Event()
+    refreshing = asyncio.Event()
     can_finish = asyncio.Event()
     calls = []
     loaded = set()
@@ -107,42 +107,34 @@ async def test_plus_serializes_publication_and_picks_up_changes_mid_refresh(
 
     async def verify(self, jobs, *, schedules, sensors):
         assert not schedules
-        assert "croncierge_refresh" in jobs
-        jobs = jobs - {"croncierge_refresh"}
         assert sensors == {name + "_sensor" for name in jobs}
         calls.append("verify")
         return jobs == loaded
 
-    async def publish(self):
-        calls.append("publish")
-        publication.set()
-        await can_finish.wait()
-
     async def refresh(self):
         calls.append("refresh")
+        refreshing.set()
+        await can_finish.wait()
         loaded.clear()
         loaded.update(latest)
         latest.clear()
         latest.add(replacement.job)
 
     monkeypatch.setattr(DagsterDeployment, "verify", verify)
-    monkeypatch.setattr(DagsterDeployment, "materialize_state", publish)
     monkeypatch.setattr(DagsterDeployment, "refresh", refresh)
     task = asyncio.create_task(sync.run())
     try:
         sync.changed(frozenset([desired]))
-        await asyncio.wait_for(publication.wait(), 4)
+        await asyncio.wait_for(refreshing.wait(), 4)
         sync.changed(frozenset([replacement]))
         sync.changed(frozenset([replacement]))
-        assert calls == ["verify", "publish"]
+        assert calls == ["verify", "refresh"]
         can_finish.set()
         await eventually(lambda: sync.status == "ready")
         assert calls == [
             "verify",
-            "publish",
             "refresh",
             "verify",
-            "publish",
             "refresh",
             "verify",
         ]
@@ -208,29 +200,6 @@ async def test_deployment_outage_never_blocks_broker_or_publishes_secrets(
         (
             [
                 "--scheduler",
-                "dagster-plus",
-                "--dagster-url",
-                "https://example.org/graphql",
-                "--dagster-location",
-                "one",
-            ],
-            "--postgres",
-        ),
-        (
-            [
-                "--scheduler",
-                "dagster-plus",
-                "--dagster-url",
-                "https://example.org/graphql",
-                "--dagster-location",
-                "one",
-                "--postgres",
-            ],
-            "API token",
-        ),
-        (
-            [
-                "--scheduler",
                 "dagster",
                 "--dagster-location",
                 "one",
@@ -256,14 +225,6 @@ def test_invalid_cli_settings_fail_before_a_server_is_started(
         main()
     assert error.value.code == 2
     assert reason in capsys.readouterr().err
-
-
-def test_plus_needs_shared_storage(tmp_path):
-    plus = DagsterDeployment(
-        "https://example.org/graphql", "feeds", plus=True, token="test"
-    )
-    with pytest.raises(ValueError, match="PostgreSQL"):
-        Croncierge(tmp_path / "server.db", scheduler=plus)
 
 
 def test_module_config_error_never_contains_secrets(tmp_path):

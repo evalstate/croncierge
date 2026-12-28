@@ -35,10 +35,6 @@ If you have a source in mind, start with the [list of monitors](monitors/README.
 
 Include a short guide with your contribution. Show how to enable the source, subscribe, and recognize a callback. Explain what counts as a change, how often the monitor checks, and what a subscriber could miss during an outage. Mention credentials, rate limits, and costs where applicable.
 
-## Implement a store
-
-The [Store protocol](src/croncierge/storage.py) defines the transaction boundaries. For custom backends, `install` must accept the optional `expected_sources` keyword. Check each supplied `(name, id)` pair inside the same transaction that attaches the monitors. Commit what clocks and monitors send together with their next deadline or cursor, and return it from `take` once. The server gives it to FastMCP. Keep a declared clock’s completion until explicit deletion. See the [SQLite tests](tests/test_broker_store.py) for both cases.
-
 ## Rehearse a release
 
 Run [Publish to PyPI](https://github.com/jlowin/croncierge/actions/workflows/publish.yml) manually on the intended commit to check the package without uploading to PyPI. The workflow builds the wheel from the source distribution, checks both packages, and tests the installed CLI, stdio, and monitor catalog outside the checkout. Monitor tests use local fixtures.
