@@ -105,7 +105,7 @@ uvx fastmcp call http://127.0.0.1:8766/mcp get_monitor name=local-wheels --json
 
 1. Wait for `check.status` to be `ok`. The [`get_monitor`](/reference/tools#get_monitor) result also includes the JSON schema for `wheel.built` under `events`.
 2. Start a listener with `uvx croncierge listen web-monitors local-wheels --url http://127.0.0.1:8766/mcp`.
-3. Once it prints **Listening**, run `uv build --wheel` in another terminal in the same checkout. The next check sends `wheel.built` with the filename in `data.payload.file`.
+3. Once it prints **Listening**, add a wheel to the `dist` folder beside `wheels.py`. If `wheels.py` is in a Python project, `uv build --wheel` in another terminal does that. The next check sends `wheel.built` with the filename in `data.payload.file`.
 
 When a monitor declares one event type, return the Pydantic payload directly. If it declares several, wrap each payload with its name, for example `NamedEvent("wheel.built", WheelBuilt(file=name))`. Croncierge validates the payload and adds the [event envelope](/reference/event).
 
@@ -178,7 +178,12 @@ When a new version of a factory rejects saved settings, the monitor becomes `una
 
 ## Test a monitor
 
-Call `read` with a saved cursor to test the result of one check without waiting for a timer. Save this test beside `wheels.py` as `test_wheels.py` and run `uv run --locked pytest -q test_wheels.py` from the checkout.
+Call `read` with a saved cursor to test the result of one check without waiting for a timer. Save this test beside `wheels.py` as `test_wheels.py` and run it with the command below. The test is an `async` function, so the command adds `pytest-asyncio` and turns on its automatic mode.
+
+```bash
+uv run --with croncierge --with pytest-asyncio \
+  pytest -q -o asyncio_mode=auto test_wheels.py
+```
 
 ```python test_wheels.py
 import wheels
