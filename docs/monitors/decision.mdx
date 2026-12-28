@@ -1,14 +1,14 @@
 ---
 title: "Decision monitor"
 sidebarTitle: "Decision"
-description: "A model evaluates the pages you choose. Ask a question and get an alert as soon as the answer is yes."
+description: "A model answers a yes-or-no question about a page on a schedule. Subscribers hear when the answer becomes yes."
 ---
 
-A decision monitor uses a model to evaluate information you point it to. It watches a page you choose and asks a model a yes-or-no question about the text, which costs less than running an agent. If you don’t know which page to watch, use an [agent monitor](/monitors/agent), where an agent collects the information.
+A decision monitor watches one page and asks a model a yes-or-no question about its text, which costs less than running an agent. News with no known page calls for an [agent monitor](/monitors/agent), where an agent collects the information.
 
 To follow incident updates, use a [service incident monitor](/monitors/incidents). For a specific field, try a [JSON check](/monitors/web#compare-a-json-field). Both work without a model.
 
-If the answer depends on how you interpret the text, your operator can enable either of these previews. You can [point a model at one page](#a-yes-or-no-answer) or [let it choose which approved pages to read](#approved-pages).
+A decision monitor is for answers that depend on interpreting the text. It can [read one page](#a-yes-or-no-answer) or [choose among pages the operator approved](#approved-pages).
 
 ## A yes-or-no answer
 
@@ -16,9 +16,9 @@ If the answer depends on how you interpret the text, your operator can enable ei
 Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.
 </Prompt>
 
-Croncierge reads the page you specify. It asks the model about the text on the first check and again when the text changes.
+Croncierge reads the page. It asks the model about the text on the first check and again when the text changes.
 
-If the model finds an active incident on the first check, you’ll get an alert with the page link. Otherwise, the monitor waits for a “yes.” You’ll hear again when the incident clears. An uncertain answer leaves the last definite answer in place.
+If the model finds an active incident on the first check, subscribers get an event with the page link. Otherwise, the monitor waits for a “yes.” A second event follows when the incident clears. An uncertain answer leaves the last definite answer in place.
 
 <Accordion title="MCP request and subscription">
   [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before creating the monitor.
@@ -50,9 +50,9 @@ If the model finds an active incident on the first check, you’ll get an alert 
 Use Croncierge’s decision monitor to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
 </Prompt>
 
-With `links`, the monitor remembers which links it has seen on the page. The first check records the existing posts quietly. After that, Croncierge opens each new post once, asks the model your question, and tells you about the ones that answer “yes.” A check with no new posts makes no model calls. Leave out the question and model to hear about every new link.
+With `links`, the monitor remembers which links it has seen on the page. The first check records the existing posts quietly. After that, Croncierge opens each new post once, asks the model the question, and reports the ones that answer “yes.” A check with no new posts makes no model calls. Without a question and model, it reports every new link.
 
-If the site publishes an RSS feed or sitemap and you want every post, an [article monitor](/monitors/articles) does that without a model.
+For a site with an RSS feed or sitemap, an [article monitor](/monitors/articles) reports every post without a model.
 
 <Accordion title="MCP request and subscription">
   Subscribe to the monitor by name.
@@ -89,7 +89,7 @@ On December 11, 2026, npm [resolved a publishing delay](https://status.npmjs.org
 
 With a `prompt` monitor, a model chooses which approved pages to read and can request a second page before answering. It can’t search the web or open arbitrary links. Each check uses the model, even when the pages haven’t changed, and can incur charges.
 
-You’ll get the first “yes” and a link to the cited page, even if the incident was already active. The model must quote a page it read during that check. Croncierge verifies that the quote appears in the text. Check the source before acting because the model can still misinterpret it.
+The first “yes” arrives with a link to the cited page, even if the incident was already active. The model must quote a page it read during that check. Croncierge verifies that the quote appears in the text. Check the source before acting because the model can still misinterpret it.
 
 <Accordion title="MCP request and subscription">
   [Subscribe to `web-monitors`](/subscriptions#subscribing-before-something-exists) before creating the monitor.
@@ -98,7 +98,7 @@ You’ll get the first “yes” and a link to the cited page, even if the incid
   {"monitors": ["npm-provenance"]}
   ```
 
-  Your operator must have approved npm’s status page. The [`create_prompt_monitor`](/reference/tools#other-monitor-tools) tool lists the approved page IDs. Pass a question and an optional check interval. The default interval is one hour. Set `model` to use something other than the operator’s default.
+  The operator must have approved npm’s status page. The [`create_prompt_monitor`](/reference/tools#other-monitor-tools) tool lists the approved page IDs. Pass a question and an optional check interval. The default interval is one hour. Set `model` to use something other than the operator’s default.
 
   ```json create_prompt_monitor
   {
@@ -115,21 +115,21 @@ You’ll get the first “yes” and a link to the cited page, even if the incid
 
 ## Server setup
 
-Use Python 3.11 to 3.13 and set the API key of your model’s provider.
+Use Python 3.11 to 3.13 and set the API key of the model’s provider.
 
 ```bash
 export OPENAI_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
-A decision monitor can read any public HTTPS page. It refuses addresses inside your network and doesn’t follow redirects. A page can have up to 40,000 characters of text and 2 MiB of HTML. A larger page fails the check, and the reason appears in `check.error`. To allow only some sites, use [`WebMonitors(sites=[...])`](/plugins#built-in-plugins).
+A decision monitor can read any public HTTPS page. It refuses addresses inside the server’s network and doesn’t follow redirects. A page can have up to 40,000 characters of text and 2 MiB of HTML. A larger page fails the check, and the reason appears in `check.error`. To allow only some sites, use [`WebMonitors(sites=[...])`](/plugins#built-in-plugins).
 
-A monitor with a question names its own `model`. You can change it later without losing what the monitor has seen. Any model that [Dagster AI](https://pypi.org/project/dagster-ai/) can use for decisions works:
+A monitor with a question names its own `model`. `update_monitor` changes it later without losing what the monitor has seen. Any model that [Dagster AI](https://pypi.org/project/dagster-ai/) can use for decisions works:
 
-- **A decision model**, such as `typesafe:jev-latest`, is built to answer yes-or-no questions with a probability. Use one if you can.
-- **An ordinary language model**, such as `openai:gpt-6-luna` or `anthropic:claude-haiku-5-5`, works with the key you probably have already. Its probability is the model’s own estimate, so `threshold` is less dependable.
+- **A decision model**, such as `typesafe:jev-latest`, is built to answer yes-or-no questions with a probability. It is the better choice when a key for one is available.
+- **An ordinary language model**, such as `openai:gpt-6-luna` or `anthropic:claude-haiku-5-5`, works with an OpenAI or Anthropic key. Its probability is the model’s own estimate, so `threshold` is less dependable.
 
-If the key is missing, [`get_monitor`](/reference/tools#get_monitor) names it in `check.error`. Croncierge sends the model the question and the extracted page text. Any client of this server can start checks on your account.
+If the key is missing, [`get_monitor`](/reference/tools#get_monitor) names it in `check.error`. Croncierge sends the model the question and the extracted page text. Any client of this server can start checks that the key’s account pays for.
 
 Two more settings go to Dagster AI’s `ai.decide`. Use `instructions` to explain what counts as a yes. Raise or lower `threshold`, from 0.5 to 1, to set how sure the model must be. The default is 0.9, and anything less is uncertain.
 
@@ -143,10 +143,10 @@ The tests use [an offline decision adapter](https://github.com/jlowin/croncierge
 
 The example exports `monitor_types` from a trusted Python file. When a client creates a monitor, [embedded Dagster](/dagster) runs the checks. Set the provider key in the server environment and pass its name to `--monitor-env`. For [external workers](/dagster#custom-monitors-and-credentials), install the module and configure the key there too.
 
-External inference requires `allow_external=True` and can send the question and extracted page text to the provider. Only enable it if you can share those inputs and pay for checks started by any client of this server.
+External inference requires `allow_external=True` and can send the question and extracted page text to the provider. Any client of this server can start checks, and the key’s account pays for them.
 
 <Accordion title="Approved pages with a multi-turn prompt">
-  Give `prompt_monitor_type` one to eight exact public HTTPS URLs and a dedicated Dagster AI generator without fallbacks. Save this example as `prompt_server.py` and set `OPENAI_API_KEY`. Replace the illustrative model name with one your provider supports for tool calls and structured output.
+  Give `prompt_monitor_type` one to eight exact public HTTPS URLs and a dedicated Dagster AI generator without fallbacks. Save this example as `prompt_server.py` and set `OPENAI_API_KEY`. Replace the illustrative model name with one the provider supports for tool calls and structured output.
 
   ```python prompt_server.py
   from dagster_ai import AI

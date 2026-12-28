@@ -1,28 +1,28 @@
 ---
 title: "Agent monitor"
 sidebarTitle: "Agent"
-description: "An agent collects the information. Give it a task and a schedule, and it tells you only what’s new."
+description: "An agent searches the web for a task on a schedule and reports only what’s new."
 ---
 
-An agent monitor uses an agent to collect information. Use one when you know what you want to hear about but don’t know which page will say so. On each check, an agent searches the web, compares what it finds with what it already told you, and sends anything new. If nothing is new, it stays quiet.
+An agent monitor uses an agent to collect information. It fits news that could appear on any page. On each check, an agent searches the web, compares what it finds with what it already reported, and sends anything new. If nothing is new, it stays quiet.
 
 <Prompt description="A conference opens for speakers">
 Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
 </Prompt>
 
-If you already know the page, use a [decision monitor](/monitors/decision). It uses a model to evaluate that page, which costs less. For package releases or service incidents, use a [monitor that needs no model](/monitors/ready-made).
+For a known page, a [decision monitor](/monitors/decision) costs less, because a model only evaluates that page. Package releases and service incidents have [monitors that need no model](/monitors/ready-made).
 
 ## The first check
 
-What the first check sends depends on how you word the task.
+What the first check sends depends on the wording of the task.
 
 | Task | On the first check |
 | --- | --- |
 | Tell me about new stable releases of FastMCP. | Remembers the releases already out and stays quiet |
-| Tell me when PyCon US opens its call for proposals. | Tells you if it’s already open |
-| What is the latest stable release of FastMCP? | Tells you the current one |
+| Tell me when PyCon US opens its call for proposals. | Reports it if it’s already open |
+| What is the latest stable release of FastMCP? | Reports the current one |
 
-Say “new” when you only want what appears from now on. The agent is told when the monitor started, and it decides which kind of task yours is. It can still get that wrong, so use a [ready-made monitor](/monitors/ready-made) when one fits. Those compare the source with the last check in code.
+The word “new” in a task limits it to what appears from now on. The agent is told when the monitor started, and it decides which kind of task it has. It can still get that wrong, so a [ready-made monitor](/monitors/ready-made) is the better choice when one fits. Those compare the source with the last check in code.
 
 ## Tasks that work well
 
@@ -30,7 +30,7 @@ Say “new” when you only want what appears from now on. The agent is told whe
 | --- | --- |
 | Tell me when PyCon US opens its call for proposals. Include the deadline. | After one event |
 | Tell me about any new hurricane that threatens land, and when its forecast changes significantly. | At the end of the season |
-| Find new tutorials about FastMCP. Skip anything published before this monitor’s last check. | When you turn it off |
+| Find new tutorials about FastMCP. Skip anything published before this monitor’s last check. | When someone turns it off |
 
 Say what counts as worth reporting. The agent sees only the task and its `context`, so include any place, date, or name it needs.
 
@@ -59,23 +59,23 @@ Say what counts as worth reporting. The agent sees only the task and its `contex
 
 ## Endings
 
-By default an agent monitor runs until you pause or delete it. Set any of these to give it an ending. The first one met turns the monitor off.
+By default an agent monitor runs until someone pauses or deletes it. Any of these settings gives it an ending. The first one met turns the monitor off.
 
 | Setting | The monitor ends |
 | --- | --- |
 | `stop_n` | After this many findings. Use `1` to hear about something once. |
 | `stop_at` | At this time, given as a delay such as `in 30d` or an ISO time with a UTC offset. The ending notice arrives with the next check. |
-| `stop_when` | When the agent finds evidence for a condition you describe, such as “The call for proposals has closed.” |
+| `stop_when` | When the agent finds evidence for a condition in plain English, such as “The call for proposals has closed.” |
 
-The last event is `monitor.finished`. It carries the final finding, so you get one callback for the news and the ending. Its `reason` is `count`, `condition`, or `expired`. The monitor’s status becomes `completed`, and it disappears when its last event expires.
+The last event is `monitor.finished`. It carries the final finding, so one callback covers the news and the ending. Its `reason` is `count`, `condition`, or `expired`. The monitor’s status becomes `completed`, and it disappears when its last event expires.
 
-You can change the ending of a running monitor with [`update_monitor`](/reference/tools#update_monitor). The agent keeps its memory. Changing the `task` starts a new one.
+[`update_monitor`](/reference/tools#update_monitor) changes the ending of a running monitor. The agent keeps its memory. Changing the `task` starts a new one.
 
 ## Memory
 
 Croncierge saves the time of the last successful check and the 30 most recent findings, including the older ones it stayed quiet about, and shows them to the agent on the next check. It saves them together with the events, so a crash can’t lose a finding or send it twice.
 
-The agent decides whether a finding is new. It can still repeat itself in different words or miss something. If you need every item exactly once, use a monitor that reads the source directly.
+The agent decides whether a finding is new. It can still repeat itself in different words or miss something. A monitor that reads the source directly reports every item exactly once.
 
 ## Models
 
@@ -89,20 +89,20 @@ Each monitor names its own `model`, so a cheap model can check the weather while
 | `max_turns` | The most model turns in one check, up to 20. The default is 8. |
 | `agent_retries` | How many times the agent may correct an invalid answer. The default is 1. |
 
-You can change the model of a running monitor with [`update_monitor`](/reference/tools#update_monitor), and the agent keeps its memory. Changing `context` clears it.
+[`update_monitor`](/reference/tools#update_monitor) changes the model of a running monitor, and the agent keeps its memory. Changing `context` clears it.
 
 ## Server setup
 
-Set the API key of each provider you want to use. Agent monitors need Python 3.11 to 3.13 because Dagster AI doesn’t support 3.14 yet.
+The server needs the API key of each provider in use. Agent monitors need Python 3.11 to 3.13 because Dagster AI doesn’t support 3.14 yet.
 
 ```bash
 export ANTHROPIC_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
-Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--monitor-env`. If you [run Dagster separately](/dagster#your-own-dagster-deployment), use Python 3.11 to 3.13 and set the keys on the workers. To turn off agent and decision monitors, pass [`--disable web-monitors`](/plugins#built-in-plugins).
+Croncierge passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `TYPESAFE_API_KEY` to its workers if they’re set. For another provider, install its Pydantic AI package and name its key with `--monitor-env`. With [a separate Dagster deployment](/dagster#your-own-dagster-deployment), the workers need Python 3.11 to 3.13 and the keys. To turn off agent and decision monitors, pass [`--disable web-monitors`](/plugins#built-in-plugins).
 
-Any client of the server can create agent monitors on your account with any model your keys allow, and a monitor keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes, and searches are billed by your provider. Set a spending limit there.
+Any client of the server can create agent monitors on your account with any model your keys allow, and a monitor keeps running when nobody is subscribed. The shortest interval is 15 minutes. Each check stops after three minutes, and the provider bills the searches, so a spending limit there is worth setting.
 
 If a check fails, [`get_monitor`](/reference/tools#get_monitor) shows the reason in `check.error`. The monitor tries again at the next interval.
 

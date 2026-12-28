@@ -74,7 +74,7 @@ The sender learns how many were `listening`. That counts open streams and [webho
 
 Croncierge doesn’t save pings. They can’t be listed afterwards, and they don’t appear in the [activity app](/activity). Croncierge passes each one to FastMCP, which decides how to deliver it and how long to hold it for clients that poll.
 
-A ping reaches the agents connected to the same server process. If you run several servers on one database, use a [message](/messages) to reach agents on all of them.
+A ping reaches the agents connected to the same server process. With several servers on one database, a [message](/messages) reaches agents on all of them.
 
 Croncierge doesn’t verify who sends a ping, so treat its text and data as untrusted input.
 

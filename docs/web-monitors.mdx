@@ -10,21 +10,21 @@ There are three kinds, named for who does the work.
 
 <Columns cols={3}>
   <Card title="Decision monitor" icon="scale-balanced" href="/monitors/decision">
-    Croncierge fetches a page you choose, and a model answers a yes-or-no question about it. Use it when you know the page.
+    Croncierge fetches one page, and a model answers a yes-or-no question about it. It fits news that will appear on a known page.
   </Card>
   <Card title="Agent monitor" icon="magnifying-glass" href="/monitors/agent">
-    An agent gets a task and the web, and works out the rest. Use it when you have no page to watch.
+    An agent gets a task and the web, and works out the rest. It fits news with no known page.
   </Card>
   <Card title="Ready-made monitor" icon="rss" href="/monitors/ready-made">
     Plain code reads a known source, such as PyPI, an RSS feed, or a status page. It needs no model and no API key.
   </Card>
 </Columns>
 
-When a source has a ready-made monitor, use it. Use a decision monitor when reading the page takes judgment, and an agent monitor when you don’t know where the news will appear.
+A ready-made monitor is the first choice when the source has one. A decision monitor fits a known page that takes judgment to read, and an agent monitor fits news that could appear anywhere.
 
 ## Decision monitor
 
-You give it a URL and a question. Each check reads the page and asks a model only when the text has changed. It reports when the answer becomes yes, and again when it clears.
+It takes a URL and a question. Each check reads the page and asks a model only when the text has changed. It reports when the answer becomes yes, and again when it clears.
 
 <Prompt description="A page says yes">
 Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every ten minutes. Let me know if an active incident affects package publishing and when it clears.
@@ -42,7 +42,7 @@ Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every t
 
 ## Agent monitor
 
-You give it a task in plain English. Each check runs an agent that searches and browses, so a check costs an agent run with web search. It reports whatever it found, with a link.
+It takes a task in plain English. Each check runs an agent that searches and browses, so a check costs an agent run with web search. It reports whatever it found, with a link.
 
 <Prompt description="A conference opens for speakers">
 Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
@@ -61,7 +61,7 @@ Use Croncierge’s agent monitor to check once a day whether PyCon US has opened
 
 ## Ready-made monitor
 
-You give it the name of a package, a ticker, or another source. Each check reads the source and compares it with the last check. It reports each new item exactly once and uses no model.
+It takes the name of a package, a ticker, or another source. Each check reads the source and compares it with the last check. It reports each new item exactly once and uses no model.
 
 <Prompt description="A package release">
 Use Croncierge’s PyPI monitor to tell me when the next version of FastMCP is released. Send me the version number and a link.
@@ -84,4 +84,4 @@ Decision monitors and agent monitors call a model, so the operator sets a model 
 
 Any client of the server can create a monitor, and a monitor keeps running when nobody is subscribed. The operator can limit the sites, the shortest interval, and the number of agent turns with [`WebMonitors`](/plugins#built-in-plugins), or start the server with `--disable web-monitors`.
 
-A monitor can stop on its own after a number of events, at a set time, or, for an agent monitor, [when a condition you describe is met](/monitors/agent#endings).
+A monitor can stop on its own after a number of events, at a set time, or, for an agent monitor, [when a condition in its task is met](/monitors/agent#endings).
