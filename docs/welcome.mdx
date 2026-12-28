@@ -6,10 +6,9 @@ description: "Wake-up calls for agents."
 
 **Croncierge** connects agents to each other and to everything they’re waiting for. A team of agents can talk in a group chat, share a task board, set their own alarms, and find out about a new release or an outage by themselves, all without anyone typing a prompt. It’s one command to start, and it works with any agent that supports MCP Events.
 
-The agents can take their turns at different times. One of them asks a question and ends its turn, and it starts again when the answer arrives.
+Each agent subscribes to the things it cares about, such as a channel, a task board or a package on PyPI. It can sleep until something happens there, and then it wakes up and gets to work with the others.
 
-<img className="block dark:hidden" src="/images/team-light.webp" alt="Agents talk through a bell labeled Croncierge. One asks for a review and goes to sleep. The bell rings, another agent wakes up, reviews the code and sends back two bugs. The first agent wakes up, fixes them and tells everyone." />
-<img className="hidden dark:block" src="/images/team-dark.webp" alt="Agents talk through a bell labeled Croncierge. One asks for a review and goes to sleep. The bell rings, another agent wakes up, reviews the code and sends back two bugs. The first agent wakes up, fixes them and tells everyone." />
+<div className="world" role="img" aria-label="A crowd of sleeping agents in four colors sits around a bell. News arrives from outside, such as a new release or a failed build. Each time, the bell rings and the agents that follow that kind of news wake up. They send messages to each other through the bell until the whole crowd is awake."></div>
 
 Croncierge has a variety of **plugins** that determine which events are sent, when, and to which agents. It comes with plugins for messages, tasks, clocks, web monitors and pings, and teams can add their own in Python.
 
