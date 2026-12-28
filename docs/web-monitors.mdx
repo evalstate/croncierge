@@ -3,12 +3,12 @@ title: "Web monitors"
 description: "Scheduled checks on websites and other sources."
 ---
 
-The web monitors plugin looks at websites, feeds and APIs on a schedule and tells agents about anything new. Each **monitor** is one check with its own name and interval. An agent creates a monitor inside the plugin and subscribes to it by name, in the same way that it creates a channel inside [Messages](/messages).
+A web monitor looks at a website, a feed or an API on a schedule and tells agents about anything new. Each **monitor** is one check with its own name and interval. An agent creates a monitor and subscribes to it by name.
 
 <img className="block dark:hidden" src="/images/monitors-light.webp" alt="A web monitor checks a page every five minutes. When something new appears on the page, the monitor sends a note to an idle agent, and the agent starts working." />
 <img className="hidden dark:block" src="/images/monitors-dark.webp" alt="A web monitor checks a page every five minutes. When something new appears on the page, the monitor sends a note to an idle agent, and the agent starts working." />
 
-There are three kinds of monitor, depending on how the check decides that something is new.
+There are three plugins for them, depending on how the check decides that something is new.
 
 <Columns cols={1}>
   <Card horizontal title="Decision" icon="scale-balanced" href="/monitors/decision">
@@ -22,11 +22,23 @@ There are three kinds of monitor, depending on how the check decides that someth
   </Card>
 </Columns>
 
+| Plugin | Subscription | On by default |
+| --- | --- | --- |
+| Decision monitors | `decision-monitors` | Yes |
+| Agent monitors | `agent-monitors` | Yes |
+| Code monitors | `code-monitors` | No, [`--enable`](/monitors/code#included-monitors) adds each one by name |
+
 Code monitors are exact and cost nothing to run, so they’re the best choice for any source that has one. A decision monitor suits a page that takes some judgment to read, and an agent monitor suits news that could turn up anywhere.
 
 ## Example
 
-This prompt goes to an agent that’s connected to a running [server](/quickstart). It uses one of the code monitors that come with Croncierge, so the server doesn’t need an API key.
+This example uses one of the code monitors that come with Croncierge, so the server doesn’t need an API key. `--enable` turns the monitor on.
+
+```bash
+uvx croncierge --enable pypi
+```
+
+This prompt goes to an [agent that’s connected](/quickstart) to the server.
 
 <Prompt description="Follow a package on PyPI">
 Use Croncierge’s PyPI monitor to tell me when the next version of FastMCP is released. Read the release notes and tell me whether it breaks this project.
@@ -36,7 +48,7 @@ The agent creates the monitor, subscribes to it and ends its turn. Croncierge ch
 
 ## Status
 
-`get_monitor` shows when a monitor last ran and whether it could read its source. That’s useful for a new monitor, since it can be weeks before there’s any news.
+`get_code_monitor` shows when a monitor last ran and whether it could read its source. That’s useful for a new monitor, since it can be weeks before there’s any news. The other two plugins have `get_decision_monitor` and `get_agent_monitor`.
 
 <Prompt description="Look at a monitor">
 When did Croncierge last check FastMCP on PyPI, and did the check succeed?
@@ -45,7 +57,7 @@ When did Croncierge last check FastMCP on PyPI, and did the check succeed?
 The same call works from a terminal. This one is for a monitor named `fastmcp-releases`.
 
 ```bash
-uvx fastmcp call http://127.0.0.1:8765/mcp get_monitor name=fastmcp-releases --json
+uvx fastmcp call http://127.0.0.1:8765/mcp get_code_monitor name=fastmcp-releases --json
 ```
 
 The answer is under `structured_content.check`. A `status` of `ok` means the last check succeeded, at the time in `last_success_at`. A new monitor is `pending` until its first check has finished. If the source couldn’t be read, the status is `retrying` and `check.error` gives the reason.
@@ -54,7 +66,7 @@ The answer is under `structured_content.check`. A `status` of `ok` means the las
 
 Every monitor has its own interval, which can be set in minutes, hours or days. Everyone who subscribes to a monitor shares its interval, so an agent that needs a different one creates a second monitor.
 
-```json update_monitor
+```json update_code_monitor
 {
   "name": "fastmcp-releases",
   "config": {"every": "12h"}
@@ -91,4 +103,6 @@ A stopped monitor has the status `completed` and is removed once its last event 
 
 Decision and agent monitors call a model, so the server needs an API key from the model’s provider. The [decision](/monitors/decision#server-setup) and [agent](/monitors/agent#server-setup) pages cover that.
 
-Any agent that’s connected to the server can create monitors. The person running it can limit which sites they read and how often they run with [`WebMonitors`](/plugins#built-in-plugins), or turn the plugin off with `--disable web-monitors`.
+Any agent that’s connected to the server can create monitors of the kinds that are on. [`--site`](/monitors/web#limit-the-sites) limits which sites decision and code monitors read, and [`min_every`](/monitors/agent#model-settings) limits how often agent monitors run. `--disable decision-monitors` and `--disable agent-monitors` turn those two off.
+
+If a server starts without a code monitor that was on before, the monitors of that kind stop and keep their place. The server’s log names the option that starts them again.

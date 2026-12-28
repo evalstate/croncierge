@@ -8,7 +8,7 @@ from fastmcp import FastMCP
 from rich.console import Console
 from support import build_server
 
-from croncierge import Clocks, Croncierge, _splash
+from croncierge import Clocks, CodeMonitors, Croncierge, _splash
 
 ADDRESS = "http://127.0.0.1:8765/mcp"
 
@@ -78,11 +78,9 @@ def test_terminal_shows_where_dagster_is():
     assert "Dagster" not in printed(**options)
 
 
-async def test_server_shows_dagster_only_with_web_monitors(
-    tmp_path, monkeypatch, shown
-):
+async def test_server_shows_dagster_only_with_monitors(tmp_path, monkeypatch, shown):
     monkeypatch.setattr("croncierge.server.ui_port", lambda: 3000)
-    for name, plugins in (("all", None), ("clocks", [Clocks()])):
+    for name, plugins in (("web", [CodeMonitors()]), ("clocks", [Clocks()])):
         server = Croncierge(tmp_path / f"{name}.db", plugins=plugins)
         await server.run_async(transport="http")
     assert [dagster for _, dagster in shown] == ["http://127.0.0.1:3000", None]

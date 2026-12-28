@@ -56,7 +56,7 @@ Croncierge calls `poll` at every interval. The **cursor** is a string that `poll
 
 `event_models` gives the event its name, `wheel.built`, and describes its fields. The check can run from a different folder than the server, which is why the function finds `dist` from the location of the file.
 
-This command starts a server with the monitor installed. Agents can subscribe to `web-monitors` with `{"monitors":["local-wheels"]}` as soon as it’s running.
+This command starts a server with the monitor installed. Agents can subscribe to `code-monitors` with `{"monitors":["local-wheels"]}` as soon as it’s running.
 
 ```bash
 uvx croncierge --monitor-module ./wheels.py --db wheels.db --port 8766
@@ -72,21 +72,25 @@ The listener prints a `wheel.built` event with the name of the file. [Testing](/
 
 ## Included monitors
 
-The first eight of these work on any server, and the last three need an account or a data source that the person running the server connects.
+A server starts without any of these, and `--enable` adds the ones that agents should have. It can be used more than once.
 
-| Monitor | What it needs |
-| --- | --- |
-| [PyPI releases](/monitors/pypi) | The name of a Python package |
-| [npm releases](/monitors/npm) | The name of a package, with its scope if it has one |
-| [GitHub releases](/monitors/github) | The owner and name of a repository |
-| [Service incidents](/monitors/incidents) | A supported service, such as GitHub or Cloudflare |
-| [Earthquakes](/monitors/earthquakes) | A minimum magnitude, such as 4.5 |
-| [Weather](/monitors/rain) | A place in the US and a chance of rain |
-| [New articles](/monitors/articles) | The address of an RSS feed, Atom feed or sitemap |
-| [Web checks](/monitors/web) | A site, and the HTTP status or JSON field to watch |
-| [Stock alerts](/monitors/stocks) | A ticker and a price, on a server with US market data |
-| [Product prices](/monitors/prices) | A product ID and a price, on a server with a catalog |
-| [X posts](/monitors/x) | A public username, on a server with X API access |
+```bash
+uvx croncierge --enable pypi --enable articles
+```
+
+| Monitor | Name | What it needs |
+| --- | --- | --- |
+| [PyPI releases](/monitors/pypi) | `pypi` | The name of a Python package |
+| [npm releases](/monitors/npm) | `npm` | The name of a package, with its scope if it has one |
+| [GitHub releases](/monitors/github) | `github` | The owner and name of a repository |
+| [Service incidents](/monitors/incidents) | `incident` | A supported service, such as GitHub or Cloudflare |
+| [Earthquakes](/monitors/earthquakes) | `earthquake` | A minimum magnitude, such as 4.5 |
+| [Weather](/monitors/rain) | `weather` | A place in the US and a chance of rain |
+| [New articles](/monitors/articles) | `articles` | The address of an RSS feed, Atom feed or sitemap |
+| [Web checks](/monitors/web) | `uptime`, `json`, `statuspage` | A site, and the HTTP status or JSON field to watch |
+| [Stock alerts](/monitors/stocks) | Added in Python | A ticker and a price, on a server with US market data |
+| [Product prices](/monitors/prices) | Added in Python | A product ID and a price, on a server with a catalog |
+| [X posts](/monitors/x) | Added in Python | A public username, on a server with X API access |
 
 <Accordion title="Supported status pages">
   <Services />
@@ -94,7 +98,7 @@ The first eight of these work on any server, and the last three need an account 
 
 Monitors that look for new items skip everything that’s already there on their first check. Monitors that wait for a condition, such as the weather one, can send an event straight away if the condition is already true. An agent should [subscribe before it creates one of those](/subscriptions#subscribing-before-something-exists).
 
-Agents create these monitors with tools like [`create_pypi_monitor`](/reference/tools#create_pypi_monitor). They can also be turned on when the server starts. `uvx croncierge sources` lists the names to use.
+Agents create these monitors with tools like [`create_pypi_monitor`](/reference/tools#create_pypi_monitor). A server can also start with some monitors of its own. `uvx croncierge sources` lists the names to use.
 
 ```bash
 uvx croncierge \
@@ -154,9 +158,9 @@ After a restart, the server has a tool called `create_wheels_monitor`. The docst
 
 This creates a monitor named `builds` that checks every 30 seconds, and agents subscribe to it by that name.
 
-`cadence_field` names the setting that holds the interval. When an agent changes only that setting with [`update_monitor`](/reference/tools#update_monitor), the monitor keeps its cursor. Croncierge calls the function that builds the monitor whenever it needs the event descriptions, so that function should be quick, and network requests belong in `poll`.
+`cadence_field` names the setting that holds the interval. When an agent changes only that setting with [`update_code_monitor`](/reference/tools#changing-a-monitor), the monitor keeps its cursor. Croncierge calls the function that builds the monitor whenever it needs the event descriptions, so that function should be quick, and network requests belong in `poll`.
 
-A monitor becomes `unavailable` if a new version of the code doesn’t accept its saved settings. Its cursor is kept, and `update_monitor` can correct the settings.
+A monitor becomes `unavailable` if a new version of the code doesn’t accept its saved settings. Its cursor is kept, and `update_code_monitor` can correct the settings.
 
 <Accordion title="Tool names">
   The type name should be short and unique, such as `wheels`. Croncierge rejects duplicates and the names of its own types. If the name is long, has punctuation, or clashes with another tool, the tool’s name gets a suffix, and `tools/list` shows the exact one.
@@ -169,12 +173,12 @@ A monitor becomes `unavailable` if a new version of the code doesn’t accept it
 `--monitor-module` takes a Python file or the name of an installed module, such as `my_package.monitors`. The module can define `monitors`, `monitor_types` or both. `monitors` can include an [`MCPMonitor`](#events-from-another-mcp-server) too. In Python, the module is an argument of the plugin.
 
 ```python
-from croncierge import Croncierge, WebMonitors
+from croncierge import CodeMonitors, Croncierge
 
-server = Croncierge("checks.db", plugins=[WebMonitors(module="./wheels.py")])
+server = Croncierge("checks.db", plugins=[CodeMonitors(module="./wheels.py")])
 ```
 
-A server written in Python can also start a monitor directly, with `server.add_monitor(WheelMonitor("wheels"))`.
+`types=["pypi"]` adds an included monitor for agents to create, and also takes a `MonitorType`. `CodeMonitors([WheelMonitor("wheels")])` starts a monitor directly.
 
 [Dagster](/dagster) starts every check and records its result, and the check itself runs in the server’s process. A monitor can therefore use the server’s environment variables and anything else the program has loaded. `poll` shares an event loop with the rest of the server, so slow work that isn’t `async` belongs in `asyncio.to_thread`. With [another Dagster deployment](/dagster-deployment#custom-monitors-and-credentials), checks run on its workers instead, which need the module and the variables too.
 
@@ -193,7 +197,7 @@ from fastmcp import Client
 from fastmcp_events import EventOccurrence, EventsClientExtension
 from pydantic import BaseModel
 
-from croncierge import Croncierge, MCPMonitor, NamedEvent, WebMonitors
+from croncierge import CodeMonitors, Croncierge, MCPMonitor, NamedEvent
 
 
 class Ready(BaseModel):
@@ -221,7 +225,7 @@ reviews = ReviewMonitor(
     event="messages",
     arguments={"agent": "review-relay", "channels": ["builds"]},
 )
-server = Croncierge("reviews.db", plugins=[WebMonitors([reviews])])
+server = Croncierge("reviews.db", plugins=[CodeMonitors([reviews])])
 
 if __name__ == "__main__":
     server.run(transport="http", host="127.0.0.1", port=8767)
@@ -233,7 +237,7 @@ It needs the other server to be running on port 8765 with the channel in place.
 uvx fastmcp call http://127.0.0.1:8765/mcp create_channel name=builds
 ```
 
-`uv run --with croncierge python reviews.py` starts the new server on port 8767, where agents subscribe to `web-monitors` with `{"monitors":["passed-builds"]}`. A build report posted to the first server then arrives on the second one.
+`uv run --with croncierge python reviews.py` starts the new server on port 8767, where agents subscribe to `code-monitors` with `{"monitors":["passed-builds"]}`. A build report posted to the first server then arrives on the second one.
 
 ```bash
 uvx fastmcp call http://127.0.0.1:8765/mcp post \

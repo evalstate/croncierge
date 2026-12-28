@@ -14,7 +14,7 @@ from fastmcp import Client
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 from support import build_server
 
-from croncierge import Channel, SQLiteStore
+from croncierge import Channel, Clocks, SQLiteStore
 from croncierge.definitions import Definition
 from croncierge.messages import MESSAGE_EVENT
 
@@ -197,10 +197,10 @@ async def test_subscriber_receives_committed_event_after_caller_cancellation(
             await timer_idle.wait()
             await subscriber_idle.wait()
             if operation == "clock":
-                work = server.create_clock("handoff", when="in 1s")
+                work = server.get_plugin(Clocks).create_clock("handoff", when="in 1s")
             else:
-                work = server.post(
-                    "handoff", "committed after cancellation", from_="ci"
+                work = asyncio.to_thread(
+                    board.post, "handoff", "committed after cancellation", from_="ci"
                 )
 
             caller = tasks.create_task(work)

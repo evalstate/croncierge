@@ -21,7 +21,7 @@ Use Croncierge’s decision monitor to check `https://status.npmjs.org/` every t
 
 The agent should [subscribe](/subscriptions#subscribing-before-something-exists) before it creates the monitor, because the answer may already be yes.
 
-```json web-monitors
+```json decision-monitors
 {"monitors": ["npm-publishing"]}
 ```
 
@@ -47,7 +47,7 @@ A decision monitor can also follow the links on a page. This one looks for posts
 Use Croncierge’s decision monitor to watch `https://www.prefect.io/blog` every hour. Tell me about each new post under `/blog/` that covers FastMCP.
 </Prompt>
 
-```json web-monitors
+```json decision-monitors
 {"monitors": ["prefect-fastmcp"]}
 ```
 
@@ -78,7 +78,7 @@ One check asks about up to five new posts by default and leaves the rest for the
 
 There are two sorts of model to choose from. A decision model such as `typesafe:jev-latest` is made for yes-or-no questions and gives a probability with each answer. An ordinary language model such as `anthropic:claude-haiku-5-5` works too, but its probability is only its own estimate, so `threshold` means less.
 
-[`update_monitor`](/reference/tools#update_monitor) can change the model later, and the monitor remembers what it has already seen.
+[`update_decision_monitor`](/reference/tools#changing-a-monitor) can change the model later, and the monitor remembers what it has already seen.
 
 ## Server setup
 
@@ -89,11 +89,13 @@ export OPENAI_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
-If the key is missing, `check.error` in [`get_monitor`](/web-monitors#status) says which one. Everyone who can use the server can start checks that are billed to this key. The question and the text of the page are sent to the provider.
+Decision monitors are on by default, and `--disable decision-monitors` turns them off.
+
+If the key is missing, `check.error` in [`get_decision_monitor`](/web-monitors#status) says which one. Everyone who can use the server can start checks that are billed to this key. The question and the text of the page are sent to the provider.
 
 Decision monitors can read any public HTTPS page, unless the server [limits the sites](/monitors/web#limit-the-sites). Links to other sites are left out. The page has to be readable without JavaScript.
 
-The person running the server can change how much a check reads, with these settings on [`WebMonitors`](/plugins#built-in-plugins) in Python.
+The person running the server can change how much a check reads, with these settings of [`DecisionMonitors`](/plugins#built-in-plugins) in Python.
 
 | Setting | What it limits | Default |
 | --- | --- | --- |
@@ -104,4 +106,4 @@ The person running the server can change how much a check reads, with these sett
 
 A page that goes over one of the first three limits fails the check, and `check.error` gives the reason.
 
-In Python, `WebMonitors(ai=AI(...))` sets a default model, a list of allowed models, a timeout or a fallback model. The [agent monitor page](/monitors/agent#model-settings) has an example. `decision_model` is the default for decision monitors.
+`DecisionMonitors(ai=AI(...))` sets a default model, a list of allowed models, a timeout or a fallback model. The [agent monitor page](/monitors/agent#model-settings) has an example. `decision_model` is the default for decision monitors.

@@ -28,7 +28,8 @@ from .models import Context, Topic
 from .runtime import commit
 
 if TYPE_CHECKING:
-    from .server import Croncierge, Details
+    from ._details import Details
+    from .server import Croncierge
     from .storage import History, StoredEvent
 
 
@@ -216,14 +217,6 @@ class Handle:
             now=datetime.now(UTC),
             limit=limit,
             after=after,
-            expected_id=self._feed_id,
-        )
-
-    async def delete_event(self, event_id: str) -> bool:
-        return await asyncio.to_thread(
-            self._server._broker.delete_event,
-            self._feed_name,
-            event_id,
             expected_id=self._feed_id,
         )
 

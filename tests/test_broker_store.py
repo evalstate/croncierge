@@ -4,9 +4,9 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from support import build_server, sent
+from support import build_server, forget, sent
 
-from croncierge import Channel, Clock, public_monitor
+from croncierge import Channel, Clock, Clocks, public_monitor
 from croncierge.definitions import Definition
 from croncierge.events import CLOCK_FIRED, ClockFired, Event
 from croncierge.messages import MESSAGE_EVENT
@@ -126,26 +126,6 @@ def test_tick_includes_next_event_cleanup_in_deadline(store):
     assert store.tick(short_expiry) == (0, NOW + timedelta(minutes=1))
     assert not (store.history("short", now=short_expiry)).events
     assert list((store.history("long", now=short_expiry)).events) == [kept]
-
-
-def test_delete_event_is_scoped_to_its_channel(store):
-    for name in ("reviews-a", "reviews-b"):
-        store.create(Definition.create(name, now=NOW))
-    published = store.publish("reviews-a", "private to a", now=NOW)
-
-    assert not store.delete_event("reviews-b", published.event_id)
-    assert list((store.history("reviews-a", now=NOW)).events) == [published]
-    assert store.delete_event("reviews-a", published.event_id)
-    assert not (store.history("reviews-a", now=NOW)).events
-
-
-def test_delete_event_removes_a_message_from_a_channel(store):
-    store.create(Definition.create("regular", now=NOW))
-    published = store.publish("regular", "take me back", now=NOW)
-
-    assert store.delete_event("regular", published.event_id)
-    assert not store.delete_event("regular", published.event_id)
-    assert store.history("regular", now=NOW).events == []
 
 
 def test_publish_to_empty_channel_wraps_message_and_context(store):
@@ -375,7 +355,7 @@ def test_log_head_survives_deleting_the_last_event_and_reopening(tmp_path):
     store.create(Definition.create("reviews", now=NOW))
     past = store.publish("reviews", "will be deleted", now=NOW)
     cursor = store.head()
-    assert store.delete_event("reviews", past.event_id)
+    forget(store, past)
 
     reopened = SQLiteStore(path)
     assert reopened.head() == cursor
@@ -497,6 +477,6 @@ async def test_declared_one_shot_does_not_rearm(tmp_path):
     assert reopened.tick(later + timedelta(minutes=2))[0] == 0
 
     assert await redeclared.delete()
-    recreated = server.add_clock(Clock("alarm", when="in 1m"))
+    recreated = server.get_plugin(Clocks).add_clock(Clock("alarm", when="in 1m"))
     assert (await recreated.get()).status == "active"
     assert reopened.get("alarm").id != completed_id

@@ -92,7 +92,7 @@ async def push_events(
     tuple[AsyncGenerator[EventOccurrence, None], asyncio.Task[EventOccurrence]], None
 ]:
     subscription = subscribe_events(
-        client, "web-monitors", {"monitors": feeds}, delivery="push"
+        client, "code-monitors", {"monitors": feeds}, delivery="push"
     )
     async with aclosing(aiter(subscription)) as stream, asyncio.TaskGroup() as tasks:
         pending = tasks.create_task(anext(stream))
@@ -173,7 +173,7 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
                 {"name": "first", "fixture": "first"},
             )
             first = await receive(pending, "starting the first native job")
-            assert first.name == "web-monitors" and first.data["name"] == "first"
+            assert first.name == "code-monitors" and first.data["name"] == "first"
             assert first.data["payload"]["message"] == "first sample"
             context = first.data["payload"]["context"]
             assert context["previous_cursor"] is None
@@ -226,7 +226,7 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
             ("second", [observed["second"]], "1"),
         ):
             result = await client.call_tool(
-                "list_events", {"plugin": "web-monitors", "name": name}
+                "list_events", {"plugin": "code-monitors", "name": name}
             )
             history = History.model_validate(result.structured_content)
             assert [e.event_id for e in history.events] == [e.event_id for e in pushed]
@@ -236,11 +236,11 @@ async def test_native_dagster_runs_new_feeds_and_pushes_durable_events(
             assert store.position(store.get(name)) == position
 
         assert (
-            await client.call_tool("delete_monitor", {"name": "first"})
+            await client.call_tool("delete_code_monitor", {"name": "first"})
         ).data is True
         os.killpg(group, 0)
         assert (
-            await client.call_tool("delete_monitor", {"name": "second"})
+            await client.call_tool("delete_code_monitor", {"name": "second"})
         ).data is True
         await wait_for_exit(group)
 
@@ -264,7 +264,7 @@ async def test_native_minute_schedule_pushes_a_scheduled_event(
         scheduled = await receive(
             anext(stream), "waiting for a UTC minute tick", timeout=145
         )
-        assert scheduled.name == "web-monitors" and scheduled.data["name"] == "first"
+        assert scheduled.name == "code-monitors" and scheduled.data["name"] == "first"
         assert scheduled.data["payload"]["message"] == "scheduled sample"
         assert scheduled.data["payload"]["context"]["previous_cursor"] == "1"
 
@@ -278,7 +278,7 @@ async def test_native_minute_schedule_pushes_a_scheduled_event(
             assert scheduled_at.second == scheduled_at.microsecond == 0
 
         result = await client.call_tool(
-            "list_events", {"plugin": "web-monitors", "name": "first"}
+            "list_events", {"plugin": "code-monitors", "name": "first"}
         )
         history = History.model_validate(result.structured_content)
         assert [item.event_id for item in history.events] == [
@@ -319,7 +319,7 @@ async def test_dagster_ui_shows_runs_and_changes_nothing(
         )
         runs = "{ runsOrError { ... on Runs { results { jobName status } } } }"
         await until_shown(runs, "'FAILURE'")
-        shown = await client.call_tool("get_monitor", {"name": "first"})
+        shown = await client.call_tool("get_code_monitor", {"name": "first"})
         assert shown.data["check"]["error"] == "FileNotFoundError"
         write_fixture(tmp_path, "first", "1", "first sample")
         await until_shown(runs, "'SUCCESS'")

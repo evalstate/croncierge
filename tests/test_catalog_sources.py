@@ -10,8 +10,9 @@ from urllib.parse import urlsplit
 import httpx2
 import pytest
 from fastmcp import Client
+from support import build_server
 
-from croncierge import Croncierge, _http, catalog, public_monitor
+from croncierge import _http, catalog, public_monitor
 
 
 def mock_source(monkeypatch, url, responses):
@@ -413,7 +414,7 @@ async def test_catalog_check_reports_retry_and_recovers_without_emitting_baselin
         ],
     )
 
-    server = Croncierge(tmp_path / "catalog.db", scheduler="local")
+    server = build_server(tmp_path / "catalog.db", scheduler="local")
     async with asyncio.timeout(5), Client(server) as host:
         await host.call_tool(
             "create_github_monitor",
@@ -421,7 +422,7 @@ async def test_catalog_check_reports_retry_and_recovers_without_emitting_baselin
         )
         await retry_started.wait()
         retrying = (
-            await host.call_tool("get_monitor", {"name": "uv"})
+            await host.call_tool("get_code_monitor", {"name": "uv"})
         ).structured_content
         assert retrying is not None
         assert retrying["status"] == "active"
@@ -435,7 +436,7 @@ async def test_catalog_check_reports_retry_and_recovers_without_emitting_baselin
         retry_allowed.set()
         while True:
             recovered = (
-                await host.call_tool("get_monitor", {"name": "uv"})
+                await host.call_tool("get_code_monitor", {"name": "uv"})
             ).structured_content
             assert recovered is not None
             if recovered["check"]["status"] == "ok":
@@ -445,14 +446,14 @@ async def test_catalog_check_reports_retry_and_recovers_without_emitting_baselin
         assert datetime.fromisoformat(recovered["check"]["last_success_at"]).tzinfo
         history = (
             await host.call_tool(
-                "list_events", {"plugin": "web-monitors", "name": "uv"}
+                "list_events", {"plugin": "code-monitors", "name": "uv"}
             )
         ).structured_content
         assert history is not None and history["events"] == []
 
-        await host.call_tool("update_monitor", {"name": "uv", "paused": True})
+        await host.call_tool("update_code_monitor", {"name": "uv", "paused": True})
         paused = (
-            await host.call_tool("get_monitor", {"name": "uv"})
+            await host.call_tool("get_code_monitor", {"name": "uv"})
         ).structured_content
         assert paused is not None
         assert paused["status"] == "paused"

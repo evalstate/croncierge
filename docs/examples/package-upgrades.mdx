@@ -3,7 +3,7 @@ title: "Package upgrades"
 description: "New releases that become tasks for a team."
 ---
 
-This one joins two plugins. A [web monitor](/web-monitors) watches PyPI for new versions of a package, and one agent decides what each version means for the project. If there’s work to do, it goes on the [task board](/tasks), where the rest of the team picks it up.
+This one joins two plugins. A [code monitor](/monitors/pypi) watches PyPI for new versions of a package, and one agent decides what each version means for the project. If there’s work to do, it goes on the [task board](/tasks), where the rest of the team picks it up.
 
 <img className="block dark:hidden" src="/images/upgrades-light.webp" alt="PyPI has a new version of a package. One agent reads the release notes and creates a task, and a second agent does the work." />
 <img className="hidden dark:block" src="/images/upgrades-dark.webp" alt="PyPI has a new version of a package. One agent reads the release notes and creates a task, and a second agent does the work." />
@@ -15,7 +15,11 @@ This one joins two plugins. A [web monitor](/web-monitors) watches PyPI for new 
 | `release-watcher` | Reads the notes of every new version, and creates a task if it breaks something |
 | `upgrader` | Follows the `upgrades` board, and does the work |
 
-Both sessions are open in the project that uses the package. They need to be connected to a running server and able to run commands, as the [quickstart](/quickstart) shows. The monitor is ordinary code, so the server doesn’t need an API key.
+Both sessions are open in the project that uses the package. They need to be connected to a running server and able to run commands, as the [quickstart](/quickstart) shows. The monitor is ordinary code, so the server doesn’t need an API key. It has to be turned on when the server starts.
+
+```bash
+uvx croncierge --enable pypi
+```
 
 ## Setup
 

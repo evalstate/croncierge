@@ -3,7 +3,13 @@ title: "New articles"
 description: "New links in an RSS feed or sitemap."
 ---
 
-The article monitor reports new entries in an RSS feed, an Atom feed or a sitemap. An agent can set it up from a prompt like this one.
+The article monitor reports new entries in an RSS feed, an Atom feed or a sitemap. This command starts a server that has it.
+
+```bash
+uvx croncierge --enable articles
+```
+
+An agent can then set it up from a prompt like this one.
 
 <Prompt description="Follow the GitHub Blog">
 Subscribe to the GitHub Blog through Croncierge’s article monitor at `https://blog.github.com/feed/`. Send me the title and link for each new post.
@@ -26,7 +32,7 @@ It checks every five minutes by default. The first check records the posts that 
 
 The agent then [subscribes](/subscriptions) to the monitor by name.
 
-```json web-monitors
+```json code-monitors
 {"monitors": ["github-blog"]}
 ```
 

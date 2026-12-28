@@ -163,7 +163,7 @@ async def test_connected_guide_through_mcp(
     examples = dict(arguments(page))
     [tool] = [name for name in examples if name.startswith("create_")]
     request = examples[tool]
-    filters = examples["web-monitors"]
+    filters = examples["code-monitors"]
     script = tmp_path / filename
     script.write_text(dict(blocks(DOCS / page, "python"))[filename], encoding="utf-8")
     monkeypatch.chdir(tmp_path)
@@ -184,7 +184,7 @@ async def test_connected_guide_through_mcp(
         asyncio.TaskGroup() as tasks,
     ):
         incoming, cursor = await next_push(
-            client, "web-monitors", filters, stack, tasks
+            client, "code-monitors", filters, stack, tasks
         )
         receipt = (await client.call_tool(tool, request)).structured_content
         settings = {k: v for k, v in receipt["config"].items() if v is not None}
@@ -192,13 +192,13 @@ async def test_connected_guide_through_mcp(
         assert event_type in receipt["events"]
         while True:
             detail = (
-                await client.call_tool("get_monitor", {"name": request["name"]})
+                await client.call_tool("get_code_monitor", {"name": request["name"]})
             ).structured_content
             if (detail.get("check") or {}).get("status") == "ok":
                 break
             await asyncio.sleep(0.01)
         assert not (
-            await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
+            await poll_events_mcp(client, "code-monitors", filters, cursor=cursor)
         ).events
 
         offline_providers()
@@ -208,7 +208,7 @@ async def test_connected_guide_through_mcp(
             "type": event_type,
             "payload": payload,
         }
-        replay = await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
+        replay = await poll_events_mcp(client, "code-monitors", filters, cursor=cursor)
         assert replay.events == [event]
         public = json.dumps(
             [receipt, detail, event.data, replay.model_dump(mode="json")]

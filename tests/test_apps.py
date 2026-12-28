@@ -18,7 +18,7 @@ APPS = {
 
 @pytest.fixture
 async def client(tmp_path):
-    server = build_server(tmp_path / "apps.db", off=["web-monitors"], scheduler="local")
+    server = build_server(tmp_path / "apps.db", monitors=False, scheduler="local")
     async with Client(server) as client:
         yield client
 
@@ -62,7 +62,7 @@ async def test_apps_leave_with_their_plugin(tmp_path):
 
 async def test_a_mounted_server_still_serves_the_page(tmp_path):
     outer = FastMCP("outer")
-    outer.mount(build_server(tmp_path / "in.db", off=["web-monitors"]))
+    outer.mount(build_server(tmp_path / "in.db", monitors=False))
     async with Client(outer) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
         uri = tools["show_board"].meta["ui"]["resourceUri"]

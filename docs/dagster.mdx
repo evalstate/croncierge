@@ -33,12 +33,12 @@ uvx --with dagster-webserver croncierge \
   --db .croncierge/monitors.db --monitor pypi/fastmcp
 ```
 
-The first check shows up under **Runs** within a few seconds. `get_monitor` returns its result in another terminal.
+The first check shows up under **Runs** within a few seconds. `get_code_monitor` returns its result in another terminal.
 
 ```bash
 uvx fastmcp call \
   http://127.0.0.1:8765/mcp \
-  get_monitor name=pypi/fastmcp --json
+  get_code_monitor name=pypi/fastmcp --json
 ```
 
 `structured_content.check` has a `status` of `pending` until the first check is finished, and then `ok`. `check.job` is the name of the job in Dagster.
@@ -49,6 +49,6 @@ Dagster runs most monitors at round times. A five-minute monitor runs at 12:00, 
 
 A check can start late if many are waiting. If one fails, the monitor keeps its place and tries again at the next interval. While the server is off, there are no checks. After a restart, a monitor can only find changes that its source still lists.
 
-If a monitor isn’t running, `get_monitor` shows where the problem is. A `check.location` of `retrying` means that Dagster itself hasn’t started properly, and the server’s log has the reason. A `check.status` of `retrying` means that the check couldn’t read its source.
+If a monitor isn’t running, the tool that shows it, such as `get_code_monitor`, says where the problem is. A `check.location` of `retrying` means that Dagster itself hasn’t started properly, and the server’s log has the reason. A `check.status` of `retrying` means that the check couldn’t read its source.
 
 A team that already uses Dagster can run the checks in [its own deployment](/dagster-deployment).

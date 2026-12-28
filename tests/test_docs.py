@@ -30,7 +30,6 @@ from support import build_server, next_push, sent, serve, skip_ahead
 
 from croncierge import (
     AllowedWebhooks,
-    Croncierge,
     Monitor,
     catalog,
     npm,
@@ -76,17 +75,22 @@ def example(tmp_path, page, filename, **replacements):
 
 async def test_tool_reference_examples_work_through_mcp(tmp_path):
     tools = dict(arguments("reference/tools.mdx"))
+    # The page says that the other plugins for monitors have these too.
+    shared = [name for name in tools if "code_monitor" in name]
+    for kind in ("agent", "decision"):
+        tools |= {name.replace("code", kind): tools[name] for name in shared}
     if not installed():
         # Dagster AI needs Python below 3.14.
-        del tools["create_agent_monitor"], tools["create_decision_monitor"]
-    async with Client(Croncierge(tmp_path / "demo.db")) as client:
+        gone = re.compile("_(agent|decision)_monitor")
+        tools = {name: args for name, args in tools.items() if not gone.search(name)}
+    async with Client(build_server(tmp_path / "demo.db")) as client:
         assert set(tools) == {tool.name for tool in await client.list_tools()}
         for name, args in tools.items():
             if name.startswith("create_") and name.endswith("_monitor"):
                 assert args["preview"] is True
                 preview = await client.call_tool(name, args)
                 assert preview.structured_content["preview"]
-        assert not (await client.call_tool("list_monitors", {})).data
+        assert not (await client.call_tool("list_code_monitors", {})).data
         created = await client.call_tool("create_clock", tools["create_clock"])
         assert created.structured_content["name"] == "review"
         assert len(created.structured_content["upcoming"]) == 1
@@ -103,15 +107,17 @@ async def test_tool_reference_examples_work_through_mcp(tmp_path):
         assert kept.structured_content["retention"] == "30d"
         watch = tools["create_pypi_monitor"] | {"preview": False}
         await client.call_tool("create_pypi_monitor", watch)
-        found = await client.call_tool("get_monitor", tools["get_monitor"])
+        found = await client.call_tool("get_code_monitor", tools["get_code_monitor"])
         assert "pypi.release" in found.structured_content["events"]
-        paused = await client.call_tool("update_monitor", tools["update_monitor"])
+        paused = await client.call_tool(
+            "update_code_monitor", tools["update_code_monitor"]
+        )
         assert paused.structured_content["status"] == "paused"
         await client.call_tool("create_task", tools["create_task"])
         for tool in (
             "delete_clock",
             "delete_channel",
-            "delete_monitor",
+            "delete_code_monitor",
             "delete_board",
         ):
             removed = await client.call_tool(tool, tools[tool])
@@ -127,7 +133,7 @@ async def test_message_reference_examples_work_through_mcp(tmp_path):
     )
     assert documented.name == "messages"
     async with Client(
-        Croncierge(tmp_path / "agenda.db"), extensions=[EventsClientExtension()]
+        build_server(tmp_path / "agenda.db"), extensions=[EventsClientExtension()]
     ) as client:
         await client.call_tool("create_channel", {"name": request["channel"]})
         filters = {"agent": "me", "channels": [request["channel"]]}
@@ -140,7 +146,7 @@ async def test_message_reference_examples_work_through_mcp(tmp_path):
         [item] = history.structured_content["events"]
         assert item["event_id"] == event.event_id
         removed = await client.call_tool(
-            "delete_event", {**tools["delete_event"], "event_id": event.event_id}
+            "delete_message", {"message_id": event.event_id, "from": request["from"]}
         )
         assert removed.structured_content["result"] is True
         empty = await client.call_tool("list_events", tools["list_events"])
@@ -229,7 +235,7 @@ async def test_earthquake_example_matches_the_public_threshold_schema(tmp_path):
     request = examples["create_earthquake_monitor"]
     minimum = request["min_magnitude"]
     assert minimum <= examples["data"]["payload"]["details"]["magnitude"]
-    async with Client(Croncierge(tmp_path / "earthquake-schema.db")) as client:
+    async with Client(build_server(tmp_path / "earthquake-schema.db")) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
     schema = tools["create_earthquake_monitor"].input_schema
     threshold = schema["properties"]["min_magnitude"]
@@ -253,7 +259,7 @@ async def test_docs_catalog_family_examples_work_through_mcp(
     examples = dict(arguments(f"monitors/{page}.mdx"))
     [tool] = [name for name in examples if name.startswith("create_")]
     request = examples[tool]
-    filters = examples["web-monitors"]
+    filters = examples["code-monitors"]
     sample = catalog_snapshots[page]
     if page == "incidents":
         assert request["service"] == "github"
@@ -283,7 +289,7 @@ async def test_docs_catalog_family_examples_work_through_mcp(
     monkeypatch.setattr(Broker, "producer", fast_producer)
     async with (
         Client(
-            Croncierge(tmp_path / "catalog.db", scheduler="local"),
+            build_server(tmp_path / "catalog.db", scheduler="local"),
             extensions=[EventsClientExtension()],
         ) as client,
         asyncio.timeout(10),
@@ -291,14 +297,14 @@ async def test_docs_catalog_family_examples_work_through_mcp(
         asyncio.TaskGroup() as tasks,
     ):
         incoming, cursor = await next_push(
-            client, "web-monitors", filters, stack, tasks
+            client, "code-monitors", filters, stack, tasks
         )
         receipt = (await client.call_tool(tool, request)).structured_content
         assert {"name": receipt["name"], **receipt["config"]} == request
         assert examples["data"]["type"] in receipt["events"]
         event = await incoming
         assert event.data == examples["data"]
-        replay = await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
+        replay = await poll_events_mcp(client, "code-monitors", filters, cursor=cursor)
         assert replay.events == [event]
 
 
@@ -307,7 +313,7 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
 ):
     examples = dict(arguments("monitors/rain.mdx"))
     request = examples["create_weather_monitor"]
-    filters = examples["web-monitors"]
+    filters = examples["code-monitors"]
     zone = ZoneInfo("America/Los_Angeles")
     observed_at = datetime(2026, 12, 25, 22, tzinfo=UTC)
 
@@ -374,7 +380,7 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
     monkeypatch.setattr(Broker, "producer", fast_producer)
     async with (
         Client(
-            Croncierge(tmp_path / "rain.db", scheduler="local"),
+            build_server(tmp_path / "rain.db", scheduler="local"),
             extensions=[EventsClientExtension()],
         ) as client,
         asyncio.timeout(10),
@@ -382,7 +388,7 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
         asyncio.TaskGroup() as tasks,
     ):
         incoming, cursor = await next_push(
-            client, "web-monitors", filters, stack, tasks
+            client, "code-monitors", filters, stack, tasks
         )
         receipt = (
             await client.call_tool("create_weather_monitor", request)
@@ -403,7 +409,7 @@ async def test_rain_guide_alerts_when_tomorrows_forecast_crosses_threshold(
                 "summary": "Rain Likely",
             },
         }
-        replay = await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
+        replay = await poll_events_mcp(client, "code-monitors", filters, cursor=cursor)
         assert replay.events == [event]
 
 
@@ -438,7 +444,7 @@ async def test_documented_catalog_event_matches_a_parsed_github_release(
         config={"source": source.name},
         now=datetime.now(UTC),
     )
-    assert documented.name == "web-monitors"
+    assert documented.name == "code-monitors"
     assert documented.data == producer_event(definition, source, update).model_dump(
         mode="json"
     )
@@ -615,7 +621,7 @@ async def test_webhook_receiver_and_subscription_examples(
         hooks = AllowedWebhooks(
             [origin], allow_private_addresses=True, ssl_context=tls, interval=0.1
         )
-        scheduler = Croncierge(tmp_path / "webhooks.db", auth=auth, webhooks=hooks)
+        scheduler = build_server(tmp_path / "webhooks.db", auth=auth, webhooks=hooks)
         async with serve(scheduler.http_app()) as (url, _):
             endpoint = url + "/mcp"
             subscriber = example(
@@ -652,7 +658,7 @@ async def test_wheels_guide_emits_a_new_build_after_its_baseline(tmp_path, monke
         asyncio.timeout(10),
     ):
         subscription = subscribe_events(
-            client, "web-monitors", {"monitors": ["local-wheels"]}, delivery="push"
+            client, "code-monitors", {"monitors": ["local-wheels"]}, delivery="push"
         )
         async with (
             aclosing(aiter(subscription)) as stream,
@@ -687,7 +693,7 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
     )
     args = shlex.split(command)
     report = json.loads(args[args.index("--input-json") + 1])
-    upstream = Croncierge(tmp_path / "upstream.db")
+    upstream = build_server(tmp_path / "upstream.db")
     book = SQLiteStore(tmp_path / "reviews.db")
     async with serve(upstream.http_app()) as (base, _), asyncio.timeout(10):
         url = f"{base}/mcp"
@@ -704,7 +710,7 @@ async def test_reviews_guide_forwards_only_the_branch_of_passing_builds(
             await publisher.call_tool("create_channel", {"name": report["channel"]})
             subscription = subscribe_events(
                 reviewer,
-                "web-monitors",
+                "code-monitors",
                 {"monitors": ["passed-builds"]},
                 delivery="push",
             )
@@ -797,7 +803,7 @@ async def test_plugins_guide_announces_a_free_place(tmp_path, monkeypatch):
 
 
 async def test_welcome_plugin_wakes_agents_when_a_passing_branch_breaks(tmp_path):
-    server = Croncierge(tmp_path / "builds.db")
+    server = build_server(tmp_path / "builds.db")
     server.add_plugin(example(tmp_path, "welcome.mdx", "builds.py")["builds"])
     async with Client(server, extensions=[EventsClientExtension()]) as client:
         filters = {"branches": ["main"]}
@@ -813,7 +819,7 @@ async def test_welcome_plugin_wakes_agents_when_a_passing_branch_breaks(tmp_path
 
 async def test_task_reference_examples_work_through_mcp(tmp_path):
     tools = dict(arguments("reference/tools.mdx"))
-    async with Client(Croncierge(tmp_path / "agenda.db")) as client:
+    async with Client(build_server(tmp_path / "agenda.db")) as client:
         created = await client.call_tool("create_task", tools["create_task"])
         task = {"task_id": created.structured_content["task_id"]}
         for name in ("claim_task", "update_task", "finish_task"):

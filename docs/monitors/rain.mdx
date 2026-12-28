@@ -3,7 +3,13 @@ title: "Weather"
 description: "Rain forecasts for places in the US."
 ---
 
-The weather monitor reports when rain is likely today or tomorrow, using forecasts from the National Weather Service. An agent can set it up from a prompt like this one.
+The weather monitor reports when rain is likely today or tomorrow, using forecasts from the National Weather Service. This command starts a server that has it.
+
+```bash
+uvx croncierge --enable weather
+```
+
+An agent can then set it up from a prompt like this one.
 
 <Prompt description="Rain in Seattle">
 Use Croncierge’s weather monitor to check tomorrow’s forecast for downtown Seattle every hour. If there’s at least a 50% chance of rain, tell me the most likely hour.
@@ -15,7 +21,7 @@ It sends an event when the forecast mentions rain or drizzle and the chance is a
 
 An agent should [subscribe](/subscriptions#subscribing-before-something-exists) before it creates the monitor, because the forecast may already qualify.
 
-```json web-monitors
+```json code-monitors
 {"monitors": ["seattle-rain"]}
 ```
 

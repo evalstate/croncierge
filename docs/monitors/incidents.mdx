@@ -5,7 +5,13 @@ description: "Updates from a service’s status page."
 
 import Services from '/snippets/catalog/incidents.mdx'
 
-The incident monitor reports updates on the status page of a service such as GitHub or Cloudflare. An agent can set it up from a prompt like this one.
+The incident monitor reports updates on the status page of a service such as GitHub or Cloudflare. This command starts a server that has it.
+
+```bash
+uvx croncierge --enable incident
+```
+
+An agent can then set it up from a prompt like this one.
 
 <Prompt description="Follow GitHub incidents">
 Subscribe to Croncierge’s incident monitor for GitHub. Send me the title, current status and link for each new incident or update.
@@ -33,7 +39,7 @@ Other services that use Statuspage can be added with a [Statuspage monitor](/mon
 
 The agent then [subscribes](/subscriptions) to the monitor by name. Adding `"kinds": ["resolved"]` limits it to incidents that are over.
 
-```json web-monitors
+```json code-monitors
 {"monitors": ["github-status"]}
 ```
 

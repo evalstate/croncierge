@@ -21,7 +21,7 @@ For a page that’s already known, a [decision monitor](/monitors/decision) cost
 
 An agent should [subscribe](/subscriptions#subscribing-before-something-exists) before it creates the monitor, because the first check may already find something.
 
-```json web-monitors
+```json agent-monitors
 {"monitors": ["pycon-cfp"]}
 ```
 
@@ -68,7 +68,7 @@ An agent monitor runs until someone pauses or deletes it. These settings give it
 | `stop_at` | At a set time, such as `in 30d` or an ISO time with a UTC offset |
 | `stop_when` | When a condition in plain English is true, such as “The call for proposals has closed.” |
 
-The last event is `monitor.finished`. It includes the last finding, and its `reason` is `count`, `expired` or `condition`. [`update_monitor`](/reference/tools#update_monitor) can change the ending of a running monitor.
+The last event is `monitor.finished`. It includes the last finding, and its `reason` is `count`, `expired` or `condition`. [`update_agent_monitor`](/reference/tools#changing-a-monitor) can change the ending of a running monitor.
 
 ## Memory
 
@@ -94,18 +94,20 @@ export ANTHROPIC_API_KEY=...
 uvx --python 3.12 croncierge
 ```
 
-Checks use the API keys in the server’s environment, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `TYPESAFE_API_KEY`. Another provider also needs its Pydantic AI package installed. With [another Dagster deployment](/dagster-deployment), the keys belong on its workers. If a check fails, `check.error` in [`get_monitor`](/web-monitors#status) gives the reason, and the monitor tries again at the next interval.
+Agent monitors are on by default, and `--disable agent-monitors` turns them off.
+
+Checks use the API keys in the server’s environment, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `TYPESAFE_API_KEY`. Another provider also needs its Pydantic AI package installed. With [another Dagster deployment](/dagster-deployment), the keys belong on its workers. If a check fails, `check.error` in [`get_agent_monitor`](/web-monitors#status) gives the reason, and the monitor tries again at the next interval.
 
 Everyone who can use the server can create agent monitors that are billed to these keys, and a monitor keeps running when nobody is subscribed. The best way to limit the cost is a spending limit with the provider. The settings below also help, because they can limit the models and how often monitors run.
 
 ## Model settings
 
-A server started from Python can set the defaults for every decision and agent monitor. `ai` takes a client from Dagster AI, with its own settings for models, timeouts, retries and fallbacks.
+A server started from Python can set the defaults for every agent monitor. `ai` takes a client from Dagster AI, with its own settings for models, timeouts, retries and fallbacks.
 
 ```python
 from dagster_ai import AI
 
-from croncierge import Croncierge, WebMonitors
+from croncierge import AgentMonitors, Croncierge
 
 ai = AI(
     generator="anthropic:claude-sonnet-5-6",
@@ -113,11 +115,11 @@ ai = AI(
     allow_external=True,
     timeout=180,
 )
-server = Croncierge("checks.db", plugins=[WebMonitors(ai=ai, min_every="1h")])
+server = Croncierge("checks.db", plugins=[AgentMonitors(ai=ai, min_every="1h")])
 ```
 
 With this server, an agent monitor uses Claude Sonnet unless it names another model, and Claude Haiku is the only other one it can name. `min_every` is the shortest interval that an agent monitor can have. Without it, that’s one minute.
 
-`max_turns` and `agent_retries` are settings of `WebMonitors` too. They limit how long the agent can work on one check and how often it can correct an invalid answer, and the defaults are 8 and 1. A check stops after three minutes unless `ai` sets another `timeout`.
+`max_turns` and `agent_retries` are settings of `AgentMonitors` too. They limit how long the agent can work on one check and how often it can correct an invalid answer, and the defaults are 8 and 1. A check stops after three minutes unless `ai` sets another `timeout`. [`DecisionMonitors`](/monitors/decision#server-setup) takes an `ai` of its own.
 
 These settings apply to checks that run on the server itself. For [another Dagster deployment](/dagster-deployment), they go in a [monitor module](/monitors/code#monitor-modules) that its workers load, with `agent_monitor_type(ai, min_every="1h")` from `croncierge.agent_monitors`.

@@ -70,11 +70,11 @@ An agent can also claim a task without a lease by setting `lease_minutes` to `0`
 The default length is a setting of the plugin, and `lease_minutes=None` turns leases off by default.
 
 ```python
-from croncierge import Clocks, Croncierge, Messages, Tasks, WebMonitors
+from croncierge import Clocks, Croncierge, Messages, Tasks
 
 server = Croncierge(
     "broker.db",
-    plugins=[Messages(), Tasks(lease_minutes=60), Clocks(), WebMonitors()],
+    plugins=[Messages(), Tasks(lease_minutes=60), Clocks()],
 )
 ```
 

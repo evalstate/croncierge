@@ -14,7 +14,10 @@ from croncierge import (
     Batch,
     Channel,
     Clock,
+    Clocks,
+    CodeMonitors,
     Croncierge,
+    Messages,
     Monitor,
     MonitorType,
     NamedEvent,
@@ -23,13 +26,15 @@ from croncierge import (
 
 
 async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
-    server = build_server(
-        store=SQLiteStore(tmp_path / "broker.db"), off=["web-monitors"]
-    )
-    await server.create_channel("engineering", retention="1h")
+    server = build_server(store=SQLiteStore(tmp_path / "broker.db"), monitors=False)
+    await server.get_plugin(Messages).create_channel("engineering", retention="1h")
     async with Client(server) as client:
-        assert (await server.get_channel("engineering")).retention == "1h"
-        published = await server.post("engineering", "From Python", from_="ci")
+        assert (
+            await server.get_plugin(Messages).get_channel("engineering")
+        ).retention == "1h"
+        published = await asyncio.to_thread(
+            server.get_plugin(Messages).post, "engineering", "From Python", from_="ci"
+        )
         history = await client.call_tool(
             "list_events", {"plugin": "messages", "name": "engineering"}
         )
@@ -49,7 +54,8 @@ async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
         )
         [event] = (await server.list_events("messages", "handoff")).events
         assert event.model_dump(mode="json") == response.structured_content
-        assert await server.delete_event("messages", "handoff", event.event_id)
+        board = server.get_plugin(Messages)
+        assert await asyncio.to_thread(board.delete_message, event.event_id, from_="ci")
         history = await client.call_tool(
             "list_events", {"plugin": "messages", "name": "handoff"}
         )
@@ -57,16 +63,14 @@ async def test_direct_publishes_and_mcp_tool_calls_share_one_broker(tmp_path):
 
 
 async def test_python_created_clock_fires_as_native_mcp_event(tmp_path):
-    server = build_server(
-        store=SQLiteStore(tmp_path / "broker.db"), off=["web-monitors"]
-    )
+    server = build_server(store=SQLiteStore(tmp_path / "broker.db"), monitors=False)
     filters = {"clocks": ["rollout-review"], "types": ["clock.fired"]}
     async with (
         Client(server, extensions=[EventsClientExtension()]) as client,
         asyncio.timeout(10),
     ):
         initial = await poll_events_mcp(client, "clocks", filters)
-        receipt = await server.create_clock(
+        receipt = await server.get_plugin(Clocks).create_clock(
             "rollout-review",
             when="in 1s",
             note="Review the rollout",
@@ -94,7 +98,7 @@ async def test_attached_feed_objects_manage_a_channel_before_serving(tmp_path):
     on_call = Channel("on-call")
     server = build_server(tmp_path / "broker.db", items=[engineering, on_call])
     extra = Channel("extra")
-    assert server.add_channel(extra) is extra
+    assert server.get_plugin(Messages).add_channel(extra) is extra
 
     published = await engineering.publish("The rollout has completed")
     event = await on_call.publish("Call back")
@@ -102,8 +106,12 @@ async def test_attached_feed_objects_manage_a_channel_before_serving(tmp_path):
     assert event.data.name == "on-call"
     assert (await engineering.get()).retention == "1h"
 
-    assert await on_call.delete_event(event.event_id)
-    assert not await on_call.delete_event(event.event_id)
+    board = server.get_plugin(Messages)
+    for expected in (True, False):
+        assert (
+            await asyncio.to_thread(board.delete_message, event.event_id, from_="me")
+            is expected
+        )
     assert (await on_call.list_events()).events == []
     assert (await engineering.list_events()).events == [published]
 
@@ -119,7 +127,7 @@ async def test_configured_feeds_and_events_survive_restart_without_reseeding(tmp
 
     reopened = Croncierge(path)
     async with Client(reopened) as client:
-        restored = await reopened.get_channel("engineering")
+        restored = await reopened.get_plugin(Messages).get_channel("engineering")
         assert (await restored.get()).retention == "1h"
         assert (await restored.list_events()).events == [previous]
         listing = await client.call_tool(
@@ -134,7 +142,7 @@ async def test_configured_feeds_and_events_survive_restart_without_reseeding(tmp
 async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
     server = Croncierge(tmp_path / "broker.db")
     async with Client(server) as client:
-        channel = await server.create_channel("handoff")
+        channel = await server.get_plugin(Messages).create_channel("handoff")
         created = await channel.publish("From Python")
         history = await client.call_tool(
             "list_events", {"plugin": "messages", "name": "handoff"}
@@ -142,12 +150,14 @@ async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
         assert history.structured_content["events"] == [created.model_dump(mode="json")]
 
         await channel.pause()
-        assert [each.status for each in await server.list_channels()] == ["paused"]
+        assert [
+            each.status for each in await server.get_plugin(Messages).list_channels()
+        ] == ["paused"]
         await channel.resume()
         assert (await channel.get()).status == "active"
 
         await client.call_tool("create_channel", {"name": "regular"})
-        regular = await server.get_channel("regular")
+        regular = await server.get_plugin(Messages).get_channel("regular")
         await regular.update(retention="2h")
         detail = await client.call_tool(
             "update_channel", {"name": "regular", "paused": False}
@@ -178,8 +188,6 @@ async def test_feed_object_management_and_mcp_use_same_state(tmp_path):
         )
         _, received = (await channel.list_events()).events
         assert received.model_dump(mode="json") == response.structured_content
-        assert await channel.delete_event(received.event_id)
-        assert (await channel.list_events()).events == [created]
 
 
 async def test_attached_clock_can_be_snoozed_and_read_over_mcp(tmp_path):
@@ -204,7 +212,7 @@ async def test_attached_clock_can_be_snoozed_and_read_over_mcp(tmp_path):
         response = await client.call_tool("get_clock", {"name": "reminder"})
         expected = snoozed.model_dump(mode="json")["next_at"]
         assert response.structured_content["next_at"] == expected
-        restored = await reopened.get_clock("reminder")
+        restored = await reopened.get_plugin(Clocks).get_clock("reminder")
         assert (await restored.get()).next_at == snoozed.next_at
 
 
@@ -222,12 +230,12 @@ async def test_feed_cannot_be_rebound_to_another_server(tmp_path):
     second = Croncierge(tmp_path / "second.db")
     async with Client(first), Client(second):
         with pytest.raises((RuntimeError, ValueError), match="attach|server"):
-            second.add_channel(engineering)
+            second.get_plugin(Messages).add_channel(engineering)
         published = await engineering.publish("First server only")
         assert (await first.list_events("messages", "engineering")).events == [
             published
         ]
-        assert await second.list_channels() == []
+        assert await second.get_plugin(Messages).list_channels() == []
 
 
 class Rollout(BaseModel):
@@ -255,12 +263,12 @@ async def test_a_python_producer_sends_its_own_events_and_takes_no_messages(tmp_
         Client(server, extensions=[EventsClientExtension()]) as client,
         asyncio.timeout(10),
     ):
-        initial = await poll_events_mcp(client, "web-monitors", filters)
+        initial = await poll_events_mcp(client, "code-monitors", filters)
         with pytest.raises(ValueError, match="Post to a channel"):
             await rollouts.publish("Rejected")
         rollouts.ready.set()
         subscription = subscribe_events(
-            client, "web-monitors", filters, delivery="push", cursor=initial.cursor
+            client, "code-monitors", filters, delivery="push", cursor=initial.cursor
         )
         async with aclosing(aiter(subscription)) as stream:
             received = await anext(stream)
@@ -276,7 +284,7 @@ async def test_a_python_producer_sends_its_own_events_and_takes_no_messages(tmp_
 
 @pytest.mark.parametrize("handle_kind", ["attached", "retrieved"])
 @pytest.mark.parametrize(
-    "operation", ["get", "list_events", "update", "publish", "delete", "delete_event"]
+    "operation", ["get", "list_events", "update", "publish", "delete"]
 )
 async def test_stale_feed_handle_cannot_act_on_same_name_replacement(
     tmp_path, handle_kind, operation
@@ -284,11 +292,13 @@ async def test_stale_feed_handle_cannot_act_on_same_name_replacement(
     attached = Channel("reviews")
     server = build_server(tmp_path / "broker.db", items=[attached])
     handle = (
-        attached if handle_kind == "attached" else await server.get_channel("reviews")
+        attached
+        if handle_kind == "attached"
+        else await server.get_plugin(Messages).get_channel("reviews")
     )
     assert await handle.delete()
 
-    replacement = await server.create_channel("reviews")
+    replacement = await server.get_plugin(Messages).create_channel("reviews")
     original = await replacement.publish("belongs to the replacement")
 
     if operation == "delete":
@@ -299,7 +309,6 @@ async def test_stale_feed_handle_cannot_act_on_same_name_replacement(
             "list_events": handle.list_events,
             "update": lambda: handle.update(paused=True),
             "publish": lambda: handle.publish("must not be published"),
-            "delete_event": lambda: handle.delete_event(original.event_id),
         }
         with pytest.raises(ValueError, match="replaced"):
             await invocations[operation]()
@@ -341,9 +350,13 @@ async def test_a_reopened_feed_says_when_its_code_no_longer_fits(tmp_path, chang
         )
     else:
         initial = server(types=[MonitorType("pipeline", RolloutConfig, build_rollouts)])
-        await initial.create_monitor("rollouts", "pipeline", {"repository": "org/repo"})
+        await initial.get_plugin(CodeMonitors).create_monitor(
+            "rollouts", "pipeline", {"repository": "org/repo"}
+        )
     async with Client(initial):
-        assert (await initial.get_monitor("rollouts")).status == "active"
+        assert (
+            await initial.get_plugin(CodeMonitors).get_monitor("rollouts")
+        ).status == "active"
 
     types = {
         "schema-changed": [
@@ -355,12 +368,12 @@ async def test_a_reopened_feed_says_when_its_code_no_longer_fits(tmp_path, chang
     }
     reopened = server(types=types.get(change, []))
     async with Client(reopened) as client:
-        [summary] = await reopened.list_monitors()
-        details = await client.call_tool("get_monitor", {"name": "rollouts"})
+        [summary] = await reopened.get_plugin(CodeMonitors).list_monitors()
+        details = await client.call_tool("get_code_monitor", {"name": "rollouts"})
         assert summary.status == details.structured_content["status"] == "unavailable"
         if change == "rejects-config":
             changed = await client.call_tool(
-                "update_monitor",
+                "update_code_monitor",
                 {"name": "rollouts", "config": {"repository": "org/new-repo"}},
             )
             assert changed.structured_content["status"] == "active"

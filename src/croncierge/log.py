@@ -17,7 +17,7 @@ from .sqlite import SQLStore
 from .storage import History, StoredEvent
 
 # Saved groups whose name differs from their plugin's.
-GROUPS = {"channel": "messages", "clock": "clocks", "feed": "web-monitors"}
+GROUPS = {"channel": "messages", "clock": "clocks", "feed": "code-monitors"}
 _TYPES = {MESSAGE_EVENT: "messages", CLOCK_FIRED: "clocks"}
 
 

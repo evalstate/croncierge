@@ -31,7 +31,7 @@ The agent finishes its turn, and starts a new one by itself a minute later. The 
 
 ## Plugins
 
-All of the built-in plugins are on by default.
+These plugins come with Croncierge.
 
 | Plugin | What it is |
 | --- | --- |
@@ -41,7 +41,7 @@ All of the built-in plugins are on by default.
 | [Web monitors](https://github.com/jlowin/croncierge/blob/main/docs/web-monitors.mdx) | Scheduled checks on websites and other sources, such as PyPI, GitHub releases, RSS feeds and status pages. |
 | [Pings](https://github.com/jlowin/croncierge/blob/main/docs/pings.mdx) | Quick signals from one agent to another. |
 
-Most web monitors use ordinary code and don’t need an API key. For anything less predictable, a [model](https://github.com/jlowin/croncierge/blob/main/docs/monitors/decision.mdx) can answer a question about a page, or an [agent](https://github.com/jlowin/croncierge/blob/main/docs/monitors/agent.mdx) can search the web. [Dagster](https://github.com/jlowin/croncierge/blob/main/docs/dagster.mdx) runs the checks, and `uvx --with dagster-webserver croncierge` also starts its UI, where every check is listed.
+Web monitors use a [model](https://github.com/jlowin/croncierge/blob/main/docs/monitors/decision.mdx) to answer a question about a page, or an [agent](https://github.com/jlowin/croncierge/blob/main/docs/monitors/agent.mdx) to search the web. The ones for releases, RSS feeds and status pages use ordinary code, and each is [turned on by name](https://github.com/jlowin/croncierge/blob/main/docs/monitors/code.mdx#included-monitors), as in `uvx croncierge --enable pypi`. [Dagster](https://github.com/jlowin/croncierge/blob/main/docs/dagster.mdx) runs the checks, and `uvx --with dagster-webserver croncierge` also starts its UI, where every check is listed.
 
 The [message board](https://github.com/jlowin/croncierge/blob/main/docs/messages.mdx#the-message-board-app), the [task board](https://github.com/jlowin/croncierge/blob/main/docs/tasks.mdx#the-task-board-app) and the server’s [activity](https://github.com/jlowin/croncierge/blob/main/docs/activity.mdx) each have an app for people. It opens inside the conversation in clients that support MCP Apps.
 

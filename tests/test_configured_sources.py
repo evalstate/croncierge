@@ -7,7 +7,13 @@ import pytest
 from fastmcp import Client
 from support import build_server
 
-from croncierge import Croncierge, Monitor, catalog, public_monitor, public_sources
+from croncierge import (
+    CodeMonitors,
+    Monitor,
+    catalog,
+    public_monitor,
+    public_sources,
+)
 from croncierge.definitions import Definition
 
 NOW = datetime(2026, 12, 25, tzinfo=UTC)
@@ -18,7 +24,7 @@ async def test_public_forms_are_offline_and_operator_controlled(tmp_path, monkey
         pytest.fail("Discovery and preview must not open an HTTP client")
 
     monkeypatch.setattr(catalog, "_client", offline)
-    server = Croncierge(tmp_path / "forms.db")
+    server = build_server(tmp_path / "forms.db")
     async with Client(server) as client:
         tools = {tool.name: tool.input_schema for tool in await client.list_tools()}
         services = tools["create_incident_monitor"]["properties"]["service"]["enum"]
@@ -40,11 +46,11 @@ async def test_public_forms_are_offline_and_operator_controlled(tmp_path, monkey
                 tool, {"name": "example", **config, "preview": True}
             )
             assert result.data["config"]["every"] == "2m"
-        assert not await server.list_monitors()
-    disabled = build_server(tmp_path / "disabled.db", off=["web-monitors"])
-    for kind, config in [("earthquake", {}), ("incidents", {"service": "github"})]:
-        with pytest.raises(ValueError, match="Unknown type"):
-            await disabled.create_monitor("blocked", type=kind, config=config)
+        assert not await server.get_plugin(CodeMonitors).list_monitors()
+    disabled = build_server(tmp_path / "disabled.db", monitors=False)
+    async with Client(disabled) as client:
+        tools = {tool.name for tool in await client.list_tools()}
+    assert not {name for name in tools if name.endswith("_monitor")}
 
 
 @pytest.mark.parametrize(
@@ -84,20 +90,28 @@ async def test_legacy_duplicate_and_cursor_semantics(
     tmp_path, kind, target, legacy, new_target
 ):
     path = tmp_path / "db"
-    server = Croncierge(path)
-    await server.create_monitor("watch", type=kind, config=target)
+    server = build_server(path)
+    await server.get_plugin(CodeMonitors).create_monitor(
+        "watch", type=kind, config=target
+    )
     store = server._broker.store
     assert store.record(store.get("watch"), {}, previous=None, position="one", now=NOW)
     with pytest.raises(ValueError, match="watch"):
-        await server.create_monitor("old", type="catalog", config={"source": legacy})
-    await server.update_monitor("watch", config={"every": "3d"})
-    await server.create_monitor("old", type="catalog", config={"source": legacy})
-    server = Croncierge(path)
+        await server.get_plugin(CodeMonitors).create_monitor(
+            "old", type="catalog", config={"source": legacy}
+        )
+    await server.get_plugin(CodeMonitors).update_monitor(
+        "watch", config={"every": "3d"}
+    )
+    await server.get_plugin(CodeMonitors).create_monitor(
+        "old", type="catalog", config={"source": legacy}
+    )
+    server = build_server(path)
     store = server._broker.store
     assert store.position(store.get("watch")) == "one"
     saved = (server._broker.producer(feed) for feed in store.list_feeds())
     assert {getattr(producer, "every", None) for producer in saved} == {120, 259200}
-    await server.update_monitor("watch", config=new_target)
+    await server.get_plugin(CodeMonitors).update_monitor("watch", config=new_target)
     assert store.position(store.get("watch")) is None
 
 
@@ -138,8 +152,8 @@ async def test_threshold_baseline_null_magnitudes_and_revisions(
         "_client",
         lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(send)),
     )
-    server = Croncierge(tmp_path / "quakes.db", scheduler="local")
-    await server.create_monitor(
+    server = build_server(tmp_path / "quakes.db", scheduler="local")
+    await server.get_plugin(CodeMonitors).create_monitor(
         "quakes", type="earthquake", config={"min_magnitude": threshold, "every": "1m"}
     )
     source = server._broker.producer(server._broker.store.get("quakes"))
@@ -163,12 +177,12 @@ async def test_status_service_is_fixed_and_scoped(tmp_path, monkeypatch):
         "_client",
         lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(send)),
     )
-    server = Croncierge(tmp_path / "status.db", scheduler="local")
+    server = build_server(tmp_path / "status.db", scheduler="local")
     with pytest.raises(ValueError, match="schema of create_incident_monitor"):
-        await server.create_monitor(
+        await server.get_plugin(CodeMonitors).create_monitor(
             "watch", type="incidents", config={"service": "https://example.org"}
         )
-    await server.create_monitor(
+    await server.get_plugin(CodeMonitors).create_monitor(
         "watch", type="incidents", config={"service": "github", "every": "10m"}
     )
     source = server._broker.producer(server._broker.store.get("watch"))

@@ -3,7 +3,13 @@ title: "PyPI releases"
 description: "New versions of a Python package."
 ---
 
-The PyPI monitor reports new stable versions of one Python package. An agent can set it up from a prompt like this one.
+The PyPI monitor reports new stable versions of one Python package. This command starts a server that has it.
+
+```bash
+uvx croncierge --enable pypi
+```
+
+An agent can then set it up from a prompt like this one.
 
 <Prompt description="Follow FastMCP on PyPI">
 Subscribe to Croncierge’s PyPI monitor for FastMCP. Send me the version number and a link for each new release.
@@ -27,7 +33,7 @@ A subscription can be limited to major or minor versions, which leaves out patch
 
 The agent then [subscribes](/subscriptions) to the monitor by name. Adding `"kinds": ["major", "minor"]` leaves out patches.
 
-```json web-monitors
+```json code-monitors
 {"monitors": ["fastmcp-releases"]}
 ```
 

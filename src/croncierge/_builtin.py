@@ -1,39 +1,29 @@
-"""The plugins every server offers unless the operator turns them off."""
+"""The plugins that come with Croncierge."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 
+from ._ai import installed
 from .activity import Activity
-from .events import CLOCK_FIRED, ClockFired
+from .clocks import Clocks
 from .message_board import Messages
-from .monitors import Clock
+from .monitor_plugins import AgentMonitors, DecisionMonitors
 from .pings import Pings
 from .plugins import Plugin
 from .task_board import Tasks
-from .web_monitors import WebMonitors
 
 
-class Clocks(Plugin):
-    """Wake agents up at a time, once or on a schedule."""
-
-    _creates = frozenset({"clock"})
-    _keeps_records = False
-
-    def __init__(self, clocks: Sequence[Clock] = ()) -> None:
-        """
-        Args:
-            clocks: Clocks to start with the server. Agents can create more.
-        """
-        super().__init__("clocks", retention=None, follow="clocks")
-        # The store fires clocks, so there is no timer here.
-        self._declared = tuple(clocks)
-        self.event(CLOCK_FIRED)(ClockFired)
-
-
-PLUGINS: dict[str, Callable[[], Plugin]] = {
-    "activity": Activity,
-    "clocks": Clocks,
-    "messages": Messages,
-    "pings": Pings,
-    "tasks": Tasks,
-    "web-monitors": WebMonitors,
-}
+def default_plugins() -> dict[str, Callable[[], Plugin]]:
+    """What a server offers unless the operator says otherwise, by name."""
+    found: dict[str, Callable[[], Plugin]] = {
+        "activity": Activity,
+        "clocks": Clocks,
+        "messages": Messages,
+        "pings": Pings,
+        "tasks": Tasks,
+    }
+    if installed():
+        found |= {
+            "agent-monitors": AgentMonitors,
+            "decision-monitors": DecisionMonitors,
+        }
+    return dict(sorted(found.items()))

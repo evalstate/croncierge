@@ -32,7 +32,6 @@ from support import EVENT_NAMES, build_server, serve
 from croncierge import (
     AllowedWebhooks,
     Batch,
-    Croncierge,
     SourceUpdate,
     catalog,
     monitor,
@@ -208,10 +207,10 @@ def events_client(target, **options):
 
 
 async def test_release_feed_is_opt_in(tmp_path):
-    async with events_client(Croncierge(tmp_path / "agenda.db")) as client:
+    async with events_client(build_server(tmp_path / "agenda.db")) as client:
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
         with pytest.raises(ToolError):
-            await client.call_tool("get_monitor", {"name": "pypi/fastmcp"})
+            await client.call_tool("get_code_monitor", {"name": "pypi/fastmcp"})
 
 
 async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live_index):
@@ -222,7 +221,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
     async with events_client(server) as client, asyncio.timeout(10):
         await ready.wait()
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
-        result = await client.call_tool("get_monitor", {"name": "pypi/fastmcp"})
+        result = await client.call_tool("get_code_monitor", {"name": "pypi/fastmcp"})
         details = result.structured_content
         assert details is not None
         schema = details["events"]["pypi.release"]
@@ -231,7 +230,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
 
         subscription = subscribe_events(
             client,
-            "web-monitors",
+            "code-monitors",
             {**filters, "kinds": ["minor", "major"]},
             delivery="push",
         )
@@ -256,7 +255,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
             (["major"], {"5.0.0"}),
         ):
             args = filters if selection is None else {**filters, "kinds": selection}
-            result = await poll_events_mcp(client, "web-monitors", args, cursor=cursor)
+            result = await poll_events_mcp(client, "code-monitors", args, cursor=cursor)
             by_version = {
                 event.data["payload"]["version"]: event for event in result.events
             }
@@ -265,7 +264,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
             if selection == ["minor", "major"]:
                 assert pushed in result.events
             for version, event in by_version.items():
-                assert event.name == "web-monitors"
+                assert event.name == "code-monitors"
                 assert event.data["name"] == "pypi/fastmcp"
                 assert event.data["type"] == "pypi.release"
                 assert event.event_id == ids.setdefault(version, event.event_id)
@@ -278,7 +277,7 @@ async def test_release_push_matches_wire_poll_and_typed_discovery(tmp_path, live
 
     restarted = build_server(database, items=[feed], scheduler="local")
     async with events_client(restarted) as client:
-        replay = await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
+        replay = await poll_events_mcp(client, "code-monitors", filters, cursor=cursor)
     assert replay.truncated and not replay.events
 
 
@@ -288,7 +287,7 @@ async def test_publishing_to_release_feed_does_not_forge_release(tmp_path, live_
     async with events_client(server) as client, asyncio.timeout(10):
         await ready.wait()
         filters = {"monitors": ["pypi/fastmcp"]}
-        cursor = (await poll_events_mcp(client, "web-monitors", filters)).cursor
+        cursor = (await poll_events_mcp(client, "code-monitors", filters)).cursor
         message = {
             "from": "ci",
             "message": "FastMCP 99.0.0",
@@ -296,7 +295,7 @@ async def test_publishing_to_release_feed_does_not_forge_release(tmp_path, live_
         }
         await client.call_tool("post", {"channel": "fastmcp", **message})
         assert not (
-            await poll_events_mcp(client, "web-monitors", filters, cursor=cursor)
+            await poll_events_mcp(client, "code-monitors", filters, cursor=cursor)
         ).events
 
 
@@ -388,12 +387,12 @@ async def test_feed_reaches_persisted_signed_webhook_after_restart(
             target = origin + "/release"
             with pytest.raises(MCPError) as error:
                 await subscribe_webhook(
-                    host, "web-monitors", {}, url=target, secret=secret, ttl_ms=300_000
+                    host, "code-monitors", {}, url=target, secret=secret, ttl_ms=300_000
                 )
             assert error.value.error.code == INVALID_PARAMS
             lease = await subscribe_webhook(
                 host,
-                "web-monitors",
+                "code-monitors",
                 arguments,
                 url=target,
                 secret=secret,
@@ -407,7 +406,7 @@ async def test_feed_reaches_persisted_signed_webhook_after_restart(
         async with serve(app()):
             subscription_id, event = await incoming.get()
         assert subscription_id == lease.id
-        assert event["name"] == "web-monitors"
+        assert event["name"] == "code-monitors"
         assert event["eventId"]
         assert event["data"]["name"] == feed_name
         assert event["data"]["type"] == expected_type
@@ -423,7 +422,7 @@ async def test_release_poll_rejects_invalid_filter(tmp_path, live_index, argumen
         build_server(tmp_path / "agenda.db", items=[feed], scheduler="local")
     ) as client:
         with pytest.raises(MCPError):
-            await poll_events_mcp(client, "web-monitors", arguments)
+            await poll_events_mcp(client, "code-monitors", arguments)
 
 
 async def test_cli_enables_fastmcp_feed(tmp_path, monkeypatch, live_index):
@@ -446,7 +445,7 @@ async def test_cli_enables_fastmcp_feed(tmp_path, monkeypatch, live_index):
         events_client(base + "/mcp") as client,
     ):
         assert [event.name for event in await list_events(client)] == EVENT_NAMES
-        result = await client.call_tool("get_monitor", {"name": "pypi/fastmcp"})
+        result = await client.call_tool("get_code_monitor", {"name": "pypi/fastmcp"})
         assert result.structured_content is not None
         assert set(result.structured_content["events"]) == {"pypi.release"}
 

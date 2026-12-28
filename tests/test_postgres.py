@@ -214,7 +214,7 @@ monitor_types = [MonitorType("observation", Options, lambda config: Observation(
     filters = {"monitors": ["readings"]}
     async with Client(server, extensions=[EventsClientExtension()]) as subscriber:
         subscription = subscribe_events(
-            subscriber, "web-monitors", filters, delivery="push"
+            subscriber, "code-monitors", filters, delivery="push"
         )
         async with aclosing(aiter(subscription)) as stream, asyncio.timeout(15):
             pending = asyncio.create_task(anext(stream))
@@ -232,7 +232,9 @@ monitor_types = [MonitorType("observation", Options, lambda config: Observation(
             assert (await asyncio.to_thread(run.execute_in_process)).success
             event = await pending
             assert event.data["payload"]["message"] == "1"
-            cursor = (await poll_events_mcp(subscriber, "web-monitors", filters)).cursor
+            cursor = (
+                await poll_events_mcp(subscriber, "code-monitors", filters)
+            ).cursor
 
     with worker._transaction(write=True) as db:
         db.execute("UPDATE feed_polls SET checked=checked-16")
@@ -244,13 +246,13 @@ monitor_types = [MonitorType("observation", Options, lambda config: Observation(
         async with asyncio.timeout(5):
             while not (
                 result := await poll_events_mcp(
-                    subscriber, "web-monitors", filters, cursor=cursor
+                    subscriber, "code-monitors", filters, cursor=cursor
                 )
             ).events:
                 await asyncio.sleep(0.01)
         [new] = result.events
         assert new.data["payload"]["message"] == "2"
-        history = await restarted.list_events("web-monitors", "readings")
+        history = await restarted.list_events("code-monitors", "readings")
         assert [e.event_id for e in history.events] == [new.event_id]
         assert worker.position(worker.get("readings")) == "2"
 

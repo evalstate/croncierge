@@ -6,8 +6,15 @@ from contextlib import suppress
 
 import pytest
 from fastmcp import Client
+from support import build_server
 
-from croncierge import Croncierge, DagsterDeployment, SQLiteStore
+from croncierge import (
+    CodeMonitors,
+    Croncierge,
+    DagsterDeployment,
+    Messages,
+    SQLiteStore,
+)
 from croncierge._deployment import DeploymentSync
 from croncierge._embedded import EmbeddedDagster
 from croncierge._producers import declarations
@@ -52,7 +59,7 @@ async def test_verified_mcp_create_edit_pause_and_delete_in_external_dagster(
 
     monkeypatch.setattr(DagsterDeployment, "verify", verify)
     monkeypatch.setattr(DagsterDeployment, "refresh", refresh)
-    server = Croncierge(store=store, scheduler=remote)
+    server = build_server(store=store, scheduler=remote)
     async with Client(server) as client:
         await asyncio.wait_for(checked.wait(), 4)
         assert not reloads
@@ -64,7 +71,7 @@ async def test_verified_mcp_create_edit_pause_and_delete_in_external_dagster(
         assert receipt["check"]["location"] == "starting"
         await eventually(lambda: len(reloads) == 1)
         info = (
-            await client.call_tool("get_monitor", {"name": args["name"]})
+            await client.call_tool("get_code_monitor", {"name": args["name"]})
         ).structured_content
         assert info and "only-on-broker" not in str(info)
         check = info["check"]
@@ -73,19 +80,21 @@ async def test_verified_mcp_create_edit_pause_and_delete_in_external_dagster(
         assert check["trigger"] == check["job"] + "_schedule"
         await client.call_tool("create_channel", {"name": "another"})
         await client.call_tool(
-            "update_monitor", {"name": args["name"], "config": {"every": "30m"}}
+            "update_code_monitor", {"name": args["name"], "config": {"every": "30m"}}
         )
         await eventually(lambda: len(reloads) == 2)
         assert reloads[0].isdisjoint(reloads[1])
-        await client.call_tool("update_monitor", {"name": args["name"], "paused": True})
+        await client.call_tool(
+            "update_code_monitor", {"name": args["name"], "paused": True}
+        )
         await eventually(lambda: len(reloads) == 3)
         assert not visible
         await client.call_tool(
-            "update_monitor", {"name": args["name"], "paused": False}
+            "update_code_monitor", {"name": args["name"], "paused": False}
         )
         await eventually(lambda: len(reloads) == 4)
         assert visible
-        await client.call_tool("delete_monitor", {"name": args["name"]})
+        await client.call_tool("delete_code_monitor", {"name": args["name"]})
         await eventually(lambda: len(reloads) == 5)
         assert not visible
 
@@ -157,24 +166,32 @@ async def test_deployment_outage_never_blocks_broker_or_publishes_secrets(
         return True
 
     monkeypatch.setattr(DagsterDeployment, "verify", verify)
-    server = Croncierge(tmp_path / "offline.db", scheduler=deployment)
+    server = build_server(tmp_path / "offline.db", scheduler=deployment)
     async with Client(server):
-        await server.create_monitor(
+        await server.get_plugin(CodeMonitors).create_monitor(
             "releases", type="pypi", config={"package": "fastmcp"}
         )
         async with asyncio.timeout(5):
             while not (
-                (check := (await server.get_monitor("releases")).check)
+                (
+                    check := (
+                        await server.get_plugin(CodeMonitors).get_monitor("releases")
+                    ).check
+                )
                 and check.location == "retrying"
             ):
                 await asyncio.sleep(0.02)
-        inbox = await server.create_channel("inbox")
+        inbox = await server.get_plugin(Messages).create_channel("inbox")
         event = await inbox.publish("ready")
         assert (await inbox.list_events()).events == [event]
         recovered = True
         async with asyncio.timeout(5):
             while not (
-                (check := (await server.get_monitor("releases")).check)
+                (
+                    check := (
+                        await server.get_plugin(CodeMonitors).get_monitor("releases")
+                    ).check
+                )
                 and check.location == "ready"
             ):
                 await asyncio.sleep(0.02)

@@ -17,11 +17,17 @@ from fastmcp.server.auth import ssrf
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
 from support import build_server
 
-from croncierge import Monitor, MonitorError, WebMonitors
+from croncierge import (
+    AgentMonitors,
+    CodeMonitors,
+    DecisionMonitors,
+    Monitor,
+    MonitorError,
+)
 from croncierge.cli import main
 from croncierge.decision_monitors import decision_monitor_type
+from croncierge.monitor_plugins import LIMITS, worker_types
 from croncierge.site_checks import site_check_types
-from croncierge.web_monitors import LIMITS, worker_types
 
 ORIGIN = "https://status.example.com"
 URL = ORIGIN + "/health"
@@ -355,20 +361,26 @@ async def test_initial_match_survives_restart_and_cadence_change(tmp_path, upstr
             path, types=site_check_types(sites=[ORIGIN]), scheduler="local"
         )
         if initial:
-            await server.create_monitor(
+            await server.get_plugin(CodeMonitors).create_monitor(
                 "ready",
                 type="json",
                 config={"url": URL, "path": "/ready", "equals": True},
             )
         else:
-            await server.update_monitor("ready", config={"every": "1h"})
+            await server.get_plugin(CodeMonitors).update_monitor(
+                "ready", config={"every": "1h"}
+            )
         async with asyncio.timeout(5), Client(server):
             while (
-                not (check := (await server.get_monitor("ready")).check)
+                not (
+                    check := (
+                        await server.get_plugin(CodeMonitors).get_monitor("ready")
+                    ).check
+                )
                 or check.status != "ok"
             ):
                 await asyncio.sleep(0.01)
-            events = (await server.list_events("web-monitors", "ready")).events
+            events = (await server.list_events("code-monitors", "ready")).events
             assert [event.data.type for event in events] == (
                 ["json.matched"] if initial else []
             )
@@ -393,26 +405,28 @@ async def test_sqlite_restart_and_cadence_edit(tmp_path, upstream):
         await client.call_tool("create_uptime_monitor", {"name": "health", "url": URL})
         while True:
             details = (
-                await client.call_tool("get_monitor", {"name": "health"})
+                await client.call_tool("get_code_monitor", {"name": "health"})
             ).structured_content
             if details.get("check") and details["check"]["status"] == "ok":
                 break
             await asyncio.sleep(0.01)
-        cursor = (await poll_events_mcp(client, "web-monitors", args)).cursor
+        cursor = (await poll_events_mcp(client, "code-monitors", args)).cursor
     reopened = open_server()
-    await reopened.update_monitor("health", config={"every": "1h"})
+    await reopened.get_plugin(CodeMonitors).update_monitor(
+        "health", config={"every": "1h"}
+    )
     async with (
         asyncio.timeout(5),
         Client(reopened, extensions=[EventsClientExtension()]) as worker,
     ):
         subscription = subscribe_events(
-            worker, "web-monitors", args, cursor=cursor, delivery="push"
+            worker, "code-monitors", args, cursor=cursor, delivery="push"
         )
         async with aclosing(aiter(subscription)) as stream:
             event = await anext(stream)
         assert event.data["type"] == "uptime.down"
         assert event.data["payload"]["status_code"] == 503
-        history = await reopened.list_events("web-monitors", "health")
+        history = await reopened.list_events("code-monitors", "health")
         assert [item.event_id for item in history.events] == [event.event_id]
 
 
@@ -439,6 +453,7 @@ async def test_cli_can_limit_page_checks_to_some_sites(tmp_path, monkeypatch):
     other = "https://www.githubstatus.com"
     for sites in ([], ["--site", ORIGIN, "--site", other]):
         args = ["croncierge", "--db", str(tmp_path / "cli.db"), *sites]
+        args += ["--enable", "statuspage", "--enable", "uptime"]
         monkeypatch.setattr(sys, "argv", args)
         main()
     anywhere, limited = servers
@@ -447,10 +462,14 @@ async def test_cli_can_limit_page_checks_to_some_sites(tmp_path, monkeypatch):
         (limited, ORIGIN),
         (limited, other),
     ]:
-        await server.create_monitor("test", "statuspage", {"url": url}, preview=True)
+        await server.get_plugin(CodeMonitors).create_monitor(
+            "test", "statuspage", {"url": url}, preview=True
+        )
     elsewhere = {"url": "https://other.example.com"}
     with pytest.raises(ValueError, match="doesn't allow checks"):
-        await limited.create_monitor("test", "uptime", elsewhere, preview=True)
+        await limited.get_plugin(CodeMonitors).create_monitor(
+            "test", "uptime", elsewhere, preview=True
+        )
 
 
 @pytest.mark.parametrize(
@@ -624,16 +643,22 @@ async def test_article_cursor_survives_restart_and_every_edit(tmp_path, upstream
     for i in range(3):
         server = open_server()
         if i == 0:
-            await server.create_monitor("posts", type="articles", config={"url": URL})
+            await server.get_plugin(CodeMonitors).create_monitor(
+                "posts", type="articles", config={"url": URL}
+            )
         elif i == 1:
-            await server.update_monitor("posts", config={"every": "30m"})
+            await server.get_plugin(CodeMonitors).update_monitor(
+                "posts", config={"every": "30m"}
+            )
         async with asyncio.timeout(5), Client(server):
             while True:
-                check_status = (await server.get_monitor("posts")).check
+                check_status = (
+                    await server.get_plugin(CodeMonitors).get_monitor("posts")
+                ).check
                 if check_status and check_status.status == "ok":
                     break
                 await asyncio.sleep(0.01)
-            events = (await server.list_events("web-monitors", "posts")).events
+            events = (await server.list_events("code-monitors", "posts")).events
             assert [event.data.payload["url"] for event in events] == (
                 [ORIGIN + "/new"] if i == 1 else []
             )
@@ -987,10 +1012,9 @@ def test_checks_use_the_operators_limits():
         timeout=600,
         max_tokens=100_000,
     )
-    monitors = WebMonitors(
-        sites=[ORIGIN], min_every="5m", ai=ai, max_turns=50, max_page_text=90_000
-    )
-    kinds = {kind.name: kind for kind in monitors._types}
+    decisions = DecisionMonitors(ai=ai, sites=[ORIGIN], max_page_text=90_000)
+    agents = AgentMonitors(ai=ai, min_every="5m", max_turns=50)
+    kinds = {**decisions._types, **agents._types}
 
     def build(name, **config):
         return kinds[name].build(kinds[name].config_model(**config))

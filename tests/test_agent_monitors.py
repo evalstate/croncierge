@@ -12,7 +12,7 @@ import pytest
 from fastmcp import Client
 from support import build_server, due_polls, sent
 
-from croncierge import Croncierge, Monitor, MonitorError, SQLiteStore
+from croncierge import AgentMonitors, Croncierge, Monitor, MonitorError, SQLiteStore
 from croncierge._producers import check, resolve
 from croncierge.agent_monitors import AgentMonitorConfig, agent_monitor_type
 from croncierge.definitions import Definition
@@ -84,9 +84,9 @@ def local(monkeypatch):
 
     monkeypatch.setattr(models, "infer_model", fake)
 
-    def bind(*, max_turns=None, min_every=None, **settings):
+    def bind(kind=agent_monitor_type, *, max_turns=None, min_every=None, **settings):
         ai = Local(**{"generator": "local", "allow_external": True} | settings)
-        return agent_monitor_type(ai, max_turns=max_turns, min_every=min_every)
+        return kind(ai=ai, max_turns=max_turns, min_every=min_every)
 
     return bind, turns, replies
 
@@ -234,34 +234,39 @@ async def test_until_ends_without_asking_the_model(local):
 @pytest.mark.parametrize("worker", [False, True])
 async def test_finished_feed_turns_itself_off(tmp_path, local, worker):
     bind, _, replies = local
-    kind = bind()
+    agents = bind(AgentMonitors)
     path = tmp_path / "agents.db"
-    server = build_server(path, types=[kind], scheduler="local")
+    server = build_server(path, also=[agents], scheduler="local")
     replies.append(report("Open") if not worker else report())
     async with asyncio.timeout(10), Client(server) as client:
         await client.call_tool(
             "create_agent_monitor", {"name": "cfp", "task": TASK, "stop_n": 1}
         )
         while True:
-            detail = await server.get_monitor("cfp")
+            detail = await server.get_plugin(AgentMonitors).get_monitor("cfp")
             if detail.status == "completed" or (
                 detail.check and detail.check.status == "ok"
             ):
                 break
             await asyncio.sleep(0.01)
-        found = (await server.list_events("web-monitors", "cfp")).events
+        found = (await server.list_events("agent-monitors", "cfp")).events
     store = SQLiteStore(path)
     if worker:
         # Changing how it ends keeps the agent's memory. The server is closed, so
         # its own check can't take the reply meant for the worker.
         position = store.position(store.get("cfp"))
-        await server.update_monitor("cfp", config={"stop_at": "in 30d"})
+        await server.get_plugin(AgentMonitors).update_monitor(
+            "cfp", config={"stop_at": "in 30d"}
+        )
         assert position == store.position(store.get("cfp"))
         feed = store.get("cfp")
         store.schedule_polls([(feed, 3600)])
         replies.append(report("Open"))
         assert await check(
-            store, feed, store.position(feed), lambda f: resolve(f, [kind], ())
+            store,
+            feed,
+            store.position(feed),
+            lambda f: resolve(f, [*agents._types.values()], ()),
         )
         assert store.registered_polls() == []
     feed = store.get("cfp")
@@ -337,9 +342,9 @@ async def test_agent_failures_are_explained_without_provider_details(
 
 async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
     bind, _, replies = local
-    kind = bind(min_every="15m")
+    agents = bind(AgentMonitors, min_every="15m")
     path = tmp_path / "agents.db"
-    server = build_server(path, types=[kind], scheduler="local")
+    server = build_server(path, also=[agents], scheduler="local")
     replies.append(report("Storm watch"))
     async with asyncio.timeout(10), Client(server) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
@@ -350,7 +355,7 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
             )
         await client.call_tool("create_agent_monitor", {"name": "storms", "task": TASK})
         while not (
-            events := (await server.list_events("web-monitors", "storms")).events
+            events := (await server.list_events("agent-monitors", "storms")).events
         ):
             await asyncio.sleep(0.01)
         assert events[0].data.type == "monitor.reported"
@@ -362,7 +367,10 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
     store.schedule_polls([(feed, 3600)])
     replies.append(report(problem="Search is down."))
     assert not await check(
-        store, feed, store.position(feed), lambda f: resolve(f, [kind], ())
+        store,
+        feed,
+        store.position(feed),
+        lambda f: resolve(f, [*agents._types.values()], ()),
     )
     status = store.poll_status(feed)
     assert (
@@ -372,7 +380,10 @@ async def test_agent_delivers_over_mcp_and_shows_errors(tmp_path, local):
     )
     replies.append(report("Flood"))
     assert await check(
-        store, feed, store.position(feed), lambda f: resolve(f, [kind], ())
+        store,
+        feed,
+        store.position(feed),
+        lambda f: resolve(f, [*agents._types.values()], ()),
     )
     status = store.poll_status(feed)
     assert status and status.status == "ok" and status.error is None
@@ -418,7 +429,9 @@ async def test_agent_guide_example(tmp_path, local):
     [body] = re.findall(
         r"```json create_agent_monitor\n(.*?)```", page.read_text(), re.DOTALL
     )
-    server = build_server(tmp_path / "guide.db", types=[bind()], scheduler="local")
+    server = build_server(
+        tmp_path / "guide.db", also=[bind(AgentMonitors)], scheduler="local"
+    )
     async with Client(server) as client:
         result = await client.call_tool(
             "create_agent_monitor", json.loads(body) | {"preview": True}
@@ -438,7 +451,7 @@ async def test_dagster_ai_offers_agent_monitors(tmp_path, local, monkeypatch):
     offered = await tools("on.db")
     assert "model" in offered["create_agent_monitor"].input_schema["required"]
     assert "create_agent_monitor" not in await tools("off.db", plugins=[])
-    monkeypatch.setattr("croncierge.web_monitors.installed", lambda: False)
+    monkeypatch.setattr("croncierge._builtin.installed", lambda: False)
     assert "create_agent_monitor" not in await tools("plain.db")
 
 
@@ -447,7 +460,7 @@ async def test_saved_question_explains_the_replacement(tmp_path, local):
     config = {"url": "https://example.com/", "question": "Is it open?", "every": "5m"}
     SQLiteStore(path).create(Definition(name="old", type="ai", config=config))
     async with Client(Croncierge(path, scheduler="local")) as client:
-        result = await client.call_tool("get_monitor", {"name": "old"})
+        result = await client.call_tool("get_decision_monitor", {"name": "old"})
         assert result.structured_content["status"] == "unavailable"
         assert "create_decision_monitor" in result.structured_content["error"]
-        assert await client.call_tool("delete_monitor", {"name": "old"})
+        assert await client.call_tool("delete_decision_monitor", {"name": "old"})

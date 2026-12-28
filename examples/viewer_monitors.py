@@ -110,7 +110,7 @@ class Watches:
             )
         arguments = {"monitors": [name], "types": list(preview["events"])}
         subscription = subscribe_events(
-            self.worker.client, "web-monitors", arguments, delivery="push"
+            self.worker.client, "code-monitors", arguments, delivery="push"
         )
         key = uuid4().hex
         accepted = asyncio.Event()
@@ -193,7 +193,7 @@ class Watches:
 
     async def _matches(self, key):
         receipt = self.receipts[key]
-        current = await self.worker._call("get_monitor", {"name": receipt["name"]})
+        current = await self.worker._call("get_code_monitor", {"name": receipt["name"]})
         matches = all(
             current[k] == receipt[k]
             for k in (
@@ -218,7 +218,7 @@ class Watches:
                     receipt = self.receipts[key]
                     data = Event.model_validate(event.data)
                     if (
-                        event.name != "web-monitors"
+                        event.name != "code-monitors"
                         or data.name != receipt["name"]
                         or data.type not in receipt["events"]
                         or not await self._matches(key)
@@ -256,7 +256,7 @@ class Watches:
                 raise Conflict(
                     "Stopped listening. The monitor changed or could not be verified, so the viewer did not delete it."
                 )
-            result = await self.worker.client.call_tool("delete_monitor", params)
+            result = await self.worker.client.call_tool("delete_code_monitor", params)
             if not result.data:
                 raise Conflict("The monitor was not removed.")
         await self._cancel(key)

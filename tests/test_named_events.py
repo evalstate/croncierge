@@ -15,7 +15,7 @@ from fastmcp_events import (
 from mcp.shared.exceptions import MCPError
 from pydantic import BaseModel
 
-from croncierge import NamedEvent, WebMonitors, public_monitor
+from croncierge import CodeMonitors, NamedEvent, public_monitor
 from croncierge.definitions import Definition
 from croncierge.events import PluginEvents, event_schema, producer_event
 from croncierge.monitors import Batch, SourceUpdate, monitor
@@ -28,7 +28,7 @@ NOW = datetime(2026, 12, 22, tzinfo=UTC)
 async def connection():
     server = FastMCP("Feed event tests")
     events = PluginEvents()
-    model = events.offer(WebMonitors())
+    model = events.offer(CodeMonitors())
     assert model is not None
     server.add_extension(events)
 
@@ -43,7 +43,7 @@ async def connection():
 async def test_event_discovery_exposes_one_open_envelope(connection):
     client, _ = connection
     listing = await list_events(client)
-    assert [entry.name for entry in listing] == ["web-monitors"]
+    assert [entry.name for entry in listing] == ["code-monitors"]
     event = listing[0]
     assert set(event.delivery) == {"poll", "push"}
     schema = event.payload_schema
@@ -74,26 +74,26 @@ async def test_event_discovery_exposes_one_open_envelope(connection):
 async def test_rejects_invalid_subscription_arguments(connection, arguments):
     client, _ = connection
     with pytest.raises(MCPError):
-        await poll_events_mcp(client, "web-monitors", arguments)
+        await poll_events_mcp(client, "code-monitors", arguments)
 
 
 async def test_poll_explicit_wildcard_receives_multiple_types(connection):
     client, emit = connection
     arguments = {"all": True}
-    starting = await poll_events_mcp(client, "web-monitors", arguments)
+    starting = await poll_events_mcp(client, "code-monitors", arguments)
     assert not starting.events and starting.cursor is not None
     for feed_name, kind in [("clock", "clock.fired"), ("releases", "github.release")]:
         await emit(feed_name, kind, {})
 
     response = await poll_events_mcp(
-        client, "web-monitors", arguments, cursor=starting.cursor
+        client, "code-monitors", arguments, cursor=starting.cursor
     )
     assert [(event.data["name"], event.data["type"]) for event in response.events] == [
         ("clock", "clock.fired"),
         ("releases", "github.release"),
     ]
     followup = await poll_events_mcp(
-        client, "web-monitors", arguments, cursor=response.cursor
+        client, "code-monitors", arguments, cursor=response.cursor
     )
     assert not followup.events
 
@@ -107,7 +107,7 @@ async def test_poll_matches_any_value_within_each_filter_and_all_filter_dimensio
         "types": ["example.updated", "github.release"],
         "kinds": ["completed", "release"],
     }
-    starting = await poll_events_mcp(client, "web-monitors", arguments)
+    starting = await poll_events_mcp(client, "code-monitors", arguments)
     for feed_name, event_type, payload, event_id in [
         ("alpha", "example.updated", {"kind": "completed"}, "first"),
         ("Alpha", "github.release", {"kind": "release"}, "wrong-feed"),
@@ -119,7 +119,7 @@ async def test_poll_matches_any_value_within_each_filter_and_all_filter_dimensio
         await emit(feed_name, event_type, payload, event_id)
 
     response = await poll_events_mcp(
-        client, "web-monitors", arguments, cursor=starting.cursor
+        client, "code-monitors", arguments, cursor=starting.cursor
     )
     assert [event.event_id for event in response.events] == ["first", "second"]
 
@@ -127,7 +127,7 @@ async def test_poll_matches_any_value_within_each_filter_and_all_filter_dimensio
 async def test_live_push_can_subscribe_before_a_feed_exists(connection):
     client, emit = connection
     subscription = subscribe_events(
-        client, "web-monitors", {"monitors": ["later"]}, delivery="push"
+        client, "code-monitors", {"monitors": ["later"]}, delivery="push"
     )
     async with (
         asyncio.timeout(5),
@@ -143,7 +143,7 @@ async def test_live_push_can_subscribe_before_a_feed_exists(connection):
         await emit("later", "clock.fired", {"tick": 1}, "wanted")
         event = await incoming
     assert event.event_id == "wanted"
-    assert event.name == "web-monitors"
+    assert event.name == "code-monitors"
     assert event.data == {
         "name": "later",
         "type": "clock.fired",
@@ -318,10 +318,10 @@ async def test_poll_and_push_filter_named_types_from_the_same_producer(connectio
 
     client, emit = connection
     releases = {"monitors": ["repo"], "types": ["github.release"]}
-    release_start = await poll_events_mcp(client, "web-monitors", releases)
+    release_start = await poll_events_mcp(client, "code-monitors", releases)
     subscription = subscribe_events(
         client,
-        "web-monitors",
+        "code-monitors",
         {"monitors": ["repo"], "types": ["github.issue"]},
         delivery="push",
     )
@@ -340,7 +340,7 @@ async def test_poll_and_push_filter_named_types_from_the_same_producer(connectio
             await emit(event.name, event.type, event.payload, key)
         issue = await incoming
         release_result = await poll_events_mcp(
-            client, "web-monitors", releases, cursor=release_start.cursor
+            client, "code-monitors", releases, cursor=release_start.cursor
         )
 
     assert issue.event_id == "issue"

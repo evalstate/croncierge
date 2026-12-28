@@ -18,9 +18,9 @@ const ICONS = {
 
 // The groups in the sidebar, and what one name in each is called.
 const ORDER = ["messages", "tasks", "clocks"];
-const ONE = { messages: "Channel", tasks: "Board", clocks: "Clock", "web-monitors": "Monitor" };
+const ONE = { messages: "Channel", tasks: "Board", clocks: "Clock", "decision-monitors": "Monitor", "agent-monitors": "Monitor", "code-monitors": "Monitor" };
 // What a subscription to each one calls its list of names.
-const NAMES = { messages: "channels", tasks: "boards", pings: "pings", clocks: "clocks", "web-monitors": "monitors" };
+const NAMES = { messages: "channels", tasks: "boards", pings: "pings", clocks: "clocks", "decision-monitors": "monitors", "agent-monitors": "monitors", "code-monitors": "monitors" };
 const MANY = 10; // A group with more names than this starts collapsed.
 const folds = new Map(); // Group to whether it is collapsed.
 // The small label beside a name. Others show their type as it is.
@@ -32,7 +32,7 @@ const label = (name, group) => (group === "messages" ? `#${name}` : name);
 function grouped() {
   const names = [...new Set(shown.names.map(({ group }) => group))];
   // Plugins someone else built come after these, and outside sources come last.
-  const place = (name) => (name === "web-monitors" ? 9 : ORDER.indexOf(name) + 1 || 8);
+  const place = (name) => (name.endsWith("-monitors") ? 9 : ORDER.indexOf(name) + 1 || 8);
   names.sort((a, b) => place(a) - place(b) || a.localeCompare(b));
   return names.map((name) => ({
     name,
@@ -230,7 +230,7 @@ function draw() {
         label: label(each.name, name),
         on,
         change: on ? { group: "", stream: "" } : { group: name, stream: each.name },
-        total: each.status !== "active" ? each.status : name === "web-monitors" ? kindOf(each.kind) : "",
+        total: each.status !== "active" ? each.status : name.endsWith("-monitors") ? kindOf(each.kind) : "",
       };
     });
     sidebar(list, choices, show);

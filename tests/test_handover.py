@@ -7,7 +7,7 @@ import pytest
 from fastmcp import Client
 from support import Message, build_server
 
-from croncierge import Batch, Channel, monitor
+from croncierge import Batch, Channel, Clocks, monitor
 from croncierge.definitions import Definition
 from croncierge.events import Event
 from croncierge.sqlite import SQLiteStore
@@ -41,7 +41,7 @@ async def test_a_server_hands_over_what_was_sent_while_it_was_off(tmp_path):
     assert store.waiting()
     server = build_server(tmp_path / "broker.db", scheduler="dagster")
     async with Client(server):
-        history = await events(server, "web-monitors", "fast", 2)
+        history = await events(server, "code-monitors", "fast", 2)
         assert [e.data.payload["version"] for e in history.events] == ["1", "2"]
         assert not store.waiting()
         assert not store.recent(now=datetime.now(UTC), limit=10)
@@ -50,7 +50,7 @@ async def test_a_server_hands_over_what_was_sent_while_it_was_off(tmp_path):
 async def test_recent_events_have_pages_and_belong_to_one_clock(tmp_path):
     server = build_server(tmp_path / "broker.db", scheduler="local")
     async with Client(server):
-        await server.create_clock("tick", "every 1s")
+        await server.get_plugin(Clocks).create_clock("tick", "every 1s")
         first = await events(server, "clocks", "tick", 1, limit=1)
         if first.next_cursor is None:
             await events(server, "clocks", "tick", 2)
@@ -61,8 +61,8 @@ async def test_recent_events_have_pages_and_belong_to_one_clock(tmp_path):
         assert rest.events and rest.next_cursor is None
 
         # Someone else can take the name without inheriting its events.
-        await server.delete_clock("tick")
-        await server.create_clock("tick", "in 1h")
+        await server.get_plugin(Clocks).delete_clock("tick")
+        await server.get_plugin(Clocks).create_clock("tick", "in 1h")
         assert not (await server.list_events("clocks", "tick")).events
         with pytest.raises(ValueError, match="Use a cursor"):
             await server.list_events("clocks", "tick", after=first.next_cursor)
@@ -93,8 +93,8 @@ async def test_activity_pages_through_saved_and_passing_events(tmp_path):
             await client.call_tool(
                 "post", {"channel": "general", "message": f"m{number}", "from": "ada"}
             )
-            await events(server, "web-monitors", "numbers", number + 1)
-        await events(server, "web-monitors", "numbers", 4)
+            await events(server, "code-monitors", "numbers", number + 1)
+        await events(server, "code-monitors", "numbers", 4)
 
         whole = (await show())["events"]
         assert {e["summary"] for e in whole} == {
@@ -114,9 +114,9 @@ async def test_activity_pages_through_saved_and_passing_events(tmp_path):
 
         one = await show(event_id=whole[0]["event_id"])
         assert [e["event_id"] for e in one["events"]] == [whole[0]["event_id"]]
-        only = await show(plugin="web-monitors", name="numbers")
+        only = await show(plugin="code-monitors", name="numbers")
         assert [e["summary"] for e in only["events"]] == ["n4", "n3", "n2", "n1"]
-        assert {e["group"] for e in only["events"]} == {"web-monitors"}
+        assert {e["group"] for e in only["events"]} == {"code-monitors"}
 
 
 def test_a_monitor_that_ended_is_listed_for_a_day(tmp_path):

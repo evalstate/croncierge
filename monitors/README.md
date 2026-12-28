@@ -1,6 +1,6 @@
 # Code monitors
 
-These are the [web monitors](../docs/web-monitors.mdx) that come with Croncierge and use ordinary Python. An agent [connected to a server](../docs/quickstart.mdx) can create any of them from a prompt.
+These are the [web monitors](../docs/web-monitors.mdx) that come with Croncierge and use ordinary Python. An agent [connected to a server](../docs/quickstart.mdx) can create any that are turned on from a prompt.
 
 > Subscribe to Croncierge’s PyPI monitor for FastMCP. Send me the version number and a link for each new release.
 
@@ -20,7 +20,7 @@ These are the [web monitors](../docs/web-monitors.mdx) that come with Croncierge
 
 **Service incidents** · `atlassian`, `claude`, `cloudflare`, `discord`, `docker`, `figma`, `github`, `hashicorp`, `netlify`, `npm`, `openai`, `python`, `reddit`, `render`, `supabase`, `vercel`
 
-The last three need an account or a data source that’s connected to the server. All the others work on a server started with `uvx croncierge`.
+The last three need an account or a data source that’s connected to the server. `uvx croncierge --enable pypi` turns one of the others on, and `uvx croncierge --help` lists the names.
 
 Two more kinds of web monitor use an AI model. A [decision monitor](../docs/monitors/decision.mdx) answers a yes-or-no question about one page, and an [agent monitor](../docs/monitors/agent.mdx) searches the web.
 

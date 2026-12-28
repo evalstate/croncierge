@@ -11,7 +11,7 @@ from fastmcp.exceptions import ToolError
 from pydantic import BaseModel
 from support import Message, build_server, sent
 
-from croncierge import Batch, Monitor, MonitorType
+from croncierge import Batch, CodeMonitors, Monitor, MonitorType
 from croncierge._producers import check, resolve
 from croncierge.definitions import Definition
 from croncierge.events import Event, Published
@@ -165,7 +165,9 @@ async def test_running_feeds_stop_at_either_condition(tmp_path):
         for name in ("three", "soon"):
             while True:
                 try:
-                    if (await server.get_monitor(name)).status == "completed":
+                    if (
+                        await server.get_plugin(CodeMonitors).get_monitor(name)
+                    ).status == "completed":
                         break
                 except ToolError:
                     pytest.fail("A feed that ended must stay listed.")
@@ -176,11 +178,11 @@ async def test_running_feeds_stop_at_either_condition(tmp_path):
         assert own.structured_content["config"] == {"stop_at": 5}
         with pytest.raises(ToolError, match="inside config"):
             await client.call_tool(
-                "update_monitor", {"name": "own", "stop_at": "in 1h"}
+                "update_code_monitor", {"name": "own", "stop_at": "in 1h"}
             )
-        three = await server.list_events("web-monitors", "three")
+        three = await server.list_events("code-monitors", "three")
         assert [e.data.payload["message"] for e in three.events] == ["1", "2", "3"]
-        assert (await server.list_events("web-monitors", "soon")).events
+        assert (await server.list_events("code-monitors", "soon")).events
 
 
 async def test_worker_check_ends_the_feed(store):

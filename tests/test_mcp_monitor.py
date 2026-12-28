@@ -19,7 +19,7 @@ from fastmcp_events import (
 from pydantic import BaseModel
 from support import build_server, serve
 
-from croncierge import MCPMonitor, SQLiteStore
+from croncierge import CodeMonitors, MCPMonitor, SQLiteStore
 from croncierge.messages import MESSAGE_EVENT
 
 FORWARDED = "io.croncierge/forwarded"
@@ -169,8 +169,8 @@ async def test_mcp_feed_projects_upstream_push_to_two_local_clients(tmp_path):
         ):
             requested, _ = await upstream.active.get()
             assert requested is None
-            left, cursor = await listen(first, "web-monitors", OUTGOING, stack, tasks)
-            right, _ = await listen(second, "web-monitors", OUTGOING, stack, tasks)
+            left, cursor = await listen(first, "code-monitors", OUTGOING, stack, tasks)
+            right, _ = await listen(second, "code-monitors", OUTGOING, stack, tasks)
 
             await upstream.emit("omitted-private-id", ready=False)
             await upstream.emit(
@@ -198,7 +198,7 @@ async def test_mcp_feed_projects_upstream_push_to_two_local_clients(tmp_path):
             assert first_event.meta[FORWARDED] is True
             assert "private" not in first_event.meta
             [polled] = (
-                await poll_events_mcp(first, "web-monitors", OUTGOING, cursor=cursor)
+                await poll_events_mcp(first, "code-monitors", OUTGOING, cursor=cursor)
             ).events
             assert polled.event_id == first_event.event_id
             assert upstream.connections == 1
@@ -235,7 +235,7 @@ async def test_mcp_feed_resumes_from_sqlite_and_repeats_an_event_id_on_retry(
             after_skip = await wait_checkpoint(first_store)
             assert after_skip != active
             incoming, downstream_cursor = await listen(
-                host, "web-monitors", OUTGOING, stack, tasks
+                host, "code-monitors", OUTGOING, stack, tasks
             )
             await upstream.emit("committed-private-id", branch="already-seen")
             original = await incoming
@@ -253,12 +253,14 @@ async def test_mcp_feed_resumes_from_sqlite_and_repeats_an_event_id_on_retry(
         ):
             requested, _ = await upstream.active.get()
             assert requested == committed
-            while len((await restarted.list_events("web-monitors", SOURCE)).events) < 2:
+            while (
+                len((await restarted.list_events("code-monitors", SOURCE)).events) < 2
+            ):
                 await asyncio.sleep(0.01)
             resumed = checkpoint(reopened)
             assert resumed != committed
             replay = await poll_events_mcp(
-                host, "web-monitors", OUTGOING, cursor=downstream_cursor
+                host, "code-monitors", OUTGOING, cursor=downstream_cursor
             )
             assert replay.truncated
             assert [
@@ -272,7 +274,7 @@ async def test_mcp_feed_resumes_from_sqlite_and_repeats_an_event_id_on_retry(
             await wait_checkpoint(reopened, old=resumed)
             while not (
                 again := await poll_events_mcp(
-                    host, "web-monitors", OUTGOING, cursor=replay.cursor
+                    host, "code-monitors", OUTGOING, cursor=replay.cursor
                 )
             ).events:
                 await asyncio.sleep(0.01)
@@ -316,7 +318,7 @@ async def test_bad_relay_transform_does_not_emit_or_advance_checkpoint(
             ):
                 await upstream.active.get()
                 subscribe_cursor = (
-                    await poll_events_mcp(host, "web-monitors", OUTGOING)
+                    await poll_events_mcp(host, "code-monitors", OUTGOING)
                 ).cursor
                 await upstream.emit("ignored", ready=False)
                 committed = await wait_checkpoint(store)
@@ -326,7 +328,7 @@ async def test_bad_relay_transform_does_not_emit_or_advance_checkpoint(
                 assert resumed == checkpoint(store) == committed
                 assert not (
                     await poll_events_mcp(
-                        host, "web-monitors", OUTGOING, cursor=subscribe_cursor
+                        host, "code-monitors", OUTGOING, cursor=subscribe_cursor
                     )
                 ).events
     assert diagnostic in caplog.text
@@ -354,5 +356,5 @@ class Relay(MCPMonitor):
 monitors = [Relay("relayed", client=lambda: Client("http://127.0.0.1:1"), event="x")]
 """)
     server = build_server(tmp_path / "server.db", module=module)
-    [found] = await server.list_monitors()
+    [found] = await server.get_plugin(CodeMonitors).list_monitors()
     assert found.name == "relayed"

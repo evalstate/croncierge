@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastmcp import Client, FastMCP
 from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
+from support import forget
 
 from croncierge import Messages
 from croncierge.definitions import Definition
@@ -96,7 +97,7 @@ async def test_poll_resumes_after_reopen_across_deleted_and_expired_entries(tmp_
     assert not start.events and start.cursor is not None
 
     deleted = store.publish("reviews", "deleted", now=now)
-    assert store.delete_event("reviews", deleted.event_id)
+    forget(store, deleted)
     store.publish("short-lived", "expired", now=now - timedelta(days=1))
     wanted = [
         store.publish("updates", message, now=now).event_id
