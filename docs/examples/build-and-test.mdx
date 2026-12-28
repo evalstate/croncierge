@@ -35,7 +35,26 @@ Each agent has its own session, and both sessions are open in the same project. 
 
 ## A real build
 
-We ran these two prompts with fast-agent and `gpt-6-luna` in a small Python project whose README listed the build and test commands. The builder made a wheel with `uv build` and sent its path in the ping. The tester ran the integration tests against that wheel, and they passed.
+We ran these two prompts with fast-agent and `gpt-6-luna` in a small Python project whose README lists the build and test commands. The builder made a wheel with `uv build`, and sent the ping 12 seconds after it got its prompt. The tester received this event:
+
+```json
+{
+  "name": "build-done",
+  "type": "ping.sent",
+  "payload": {
+    "text": "Build completed successfully. Wheel: dist/pricing-0.1.0-py3-none-any.whl ; sdist: dist/pricing-0.1.0.tar.gz",
+    "data": {}
+  }
+}
+```
+
+It had its answer less than three seconds later.
+
+```text
+Integration tests passed against `pricing-0.1.0-py3-none-any.whl` (1 passed).
+```
+
+The project’s folder is left out of the paths here.
 
 ## More listeners
 

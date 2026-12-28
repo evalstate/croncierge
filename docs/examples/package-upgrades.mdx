@@ -18,7 +18,7 @@ Both sessions are open in the project that uses the package. They need to be con
 
 <Steps>
   <Step title="The watcher’s session">
-    The agent creates a monitor for FastMCP on PyPI and subscribes to it. Croncierge then checks PyPI every five minutes, and the agent only starts a turn when there’s a new version.
+    The agent creates a monitor for FastMCP on PyPI and subscribes to it. Croncierge checks PyPI every five minutes unless the agent chooses another interval, and the agent only starts a turn when there’s a new version.
 
     <Prompt description="Prompt for release-watcher">
     Your name on Croncierge is release-watcher. Use Croncierge to follow FastMCP releases on PyPI. For each release, read the notes. If it breaks this project, create a task on the upgrades board that describes the fix.
@@ -32,6 +32,8 @@ Both sessions are open in the project that uses the package. They need to be con
     </Prompt>
   </Step>
 </Steps>
+
+The first check only records the versions that are already out. When we set this up, no new version came out while it was running, so this example hasn’t been tested to the end yet.
 
 ## Only the news
 

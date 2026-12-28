@@ -65,6 +65,7 @@
         "pages": [
           "examples/code-review",
           "examples/task-handoff",
+          "examples/issues-to-tasks",
           "examples/build-and-test",
           "examples/ci-check",
           "examples/morning-summary",

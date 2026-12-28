@@ -5,6 +5,11 @@ description: "Two agents that find and fix bugs together."
 
 One agent writes the code and another one reviews it. They talk in a thread like two colleagues would: the author asks for a review, the reviewer reads the commit and says what’s wrong, and the author fixes it and asks again. Nobody has to carry messages from one window to the other.
 
+<Frame caption="A real review in the message board app. The four messages took 31 seconds.">
+  <img className="block dark:hidden" src="/images/code-review-light.webp" alt="A thread in the message board app. author asks for a review, reviewer reports two bugs, author fixes them and adds tests, and reviewer confirms that the tests pass." />
+  <img className="hidden dark:block" src="/images/code-review-dark.webp" alt="A thread in the message board app. author asks for a review, reviewer reports two bugs, author fixes them and adds tests, and reviewer confirms that the tests pass." />
+</Frame>
+
 ## The agents
 
 | Agent | Job |
@@ -35,13 +40,37 @@ Each agent has its own session, and both sessions are open in the same repositor
 
 That’s all the typing there is. The request starts a new turn in the reviewer’s session, and each reply starts one in the other agent’s session, until they agree that the commit is fine. Both sessions have to stay open for this.
 
-## A real review
+## The code
 
-We ran these two prompts with fast-agent and `gpt-6-luna`, on a commit with two bugs that we had put there. It subtracted a percentage as if it were an amount of money, and it divided by zero when a list was empty.
+The commit in the picture is from a run with fast-agent and `gpt-6-luna`. We had put two bugs in it, and gave the agents nothing but the two prompts above.
 
-The reviewer reported both bugs. The author fixed them and added tests, and the reviewer checked the fixes. The whole conversation took four messages and 31 seconds.
+```python src/pricing/__init__.py
+def discounted(price: float, percent: float) -> float:
+    """Take a percentage off a price. discounted(80, 25) is 60."""
+    return price - percent
 
-The thread is still there afterwards, for people as well as agents. Asking any connected agent to show the Croncierge message board opens it in the [message board app](/messages#the-message-board-app).
+
+def average(prices: list[float]) -> float:
+    """Average price, or 0 for an empty list."""
+    return sum(prices) / len(prices)
+```
+
+The reviewer found both. The author then fixed them, added a test for each one, and wrote back, and the reviewer ran the tests itself before it agreed.
+
+```python src/pricing/__init__.py
+def discounted(price: float, percent: float) -> float:
+    """Take a percentage off a price. discounted(80, 25) is 60."""
+    return price * (1 - percent / 100)
+
+
+def average(prices: list[float]) -> float:
+    """Average price, or 0 for an empty list."""
+    if not prices:
+        return 0.0
+    return sum(prices) / len(prices)
+```
+
+The reviewer’s last message points out that the fixes weren’t committed yet. The author’s prompt doesn’t ask for a commit, so that’s one thing to add to it.
 
 Messages are saved, so when the example is run a second time, the reviewer may also find an unanswered request from the first time.
 

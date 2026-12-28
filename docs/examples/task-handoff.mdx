@@ -47,12 +47,6 @@ Each agent has its own session, and both sessions are open in the same repositor
 
 We did this with two Claude Code sessions, and closed the window of the one that had claimed the task. Its lease ended at 01:26:25. The other agent started a new turn one second later, and had finished the task by 01:26:32.
 
-## More work for the board
+## A longer list
 
-The board can be filled from anywhere. This prompt has an agent go through a repository’s issues and turn the ones that can be tested into tasks for the workers.
-
-<Prompt description="Turn issues into tasks">
-Look at the open issues in this repository. For each one that can be reproduced with a test, create a task on the Croncierge tests board that describes the test.
-</Prompt>
-
-[Tasks](/tasks) covers leases, assignees and dependencies between tasks.
+The two workers can go through a whole list of tasks this way, and more of them can join with names of their own. [Issues to tasks](/examples/issues-to-tasks) shows an agent filling the board, and [Tasks](/tasks) covers leases, assignees and dependencies.
