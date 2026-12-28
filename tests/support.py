@@ -22,20 +22,13 @@ from croncierge import (
     DecisionMonitors,
     Messages,
 )
+from croncierge._ai import installed
 from croncierge._builtin import default_plugins
 from croncierge._producers import check, worker_source
 from croncierge.definitions import CODE_MONITORS, MONITORS
 
 # What a server advertises with every plugin on.
-EVENT_NAMES = [
-    "agent-monitors",
-    "clocks",
-    "code-monitors",
-    "decision-monitors",
-    "messages",
-    "pings",
-    "tasks",
-]
+EVENT_NAMES = sorted({*default_plugins(), "code-monitors"} - {"activity"})
 
 
 def due_polls(store, now=None):
@@ -85,7 +78,6 @@ def build_server(
     made = {
         "messages": lambda: Messages([i for i in items if isinstance(i, Channel)]),
         "clocks": lambda: Clocks([i for i in items if isinstance(i, Clock)]),
-        "decision-monitors": lambda: DecisionMonitors(sites=sites),
         "code-monitors": lambda: CodeMonitors(
             [i for i in items if not isinstance(i, (Channel, Clock))],
             types=[*(n for n in CODE_MONITORS if n not in own), *types],
@@ -93,6 +85,9 @@ def build_server(
             sites=sites,
         ),
     }
+    # As in the default list, these need Dagster AI.
+    if installed():
+        made["decision-monitors"] = lambda: DecisionMonitors(sites=sites)
     if not monitors:
         off = {*off, *MONITORS}
     off = {*off, *(each.name for each in also)}

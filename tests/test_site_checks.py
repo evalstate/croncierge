@@ -475,7 +475,7 @@ async def test_cli_can_limit_page_checks_to_some_sites(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("args", "reason"),
     [
-        (["--site", URL], "without paths"),
+        (["--site", URL, "--enable", "uptime"], "without paths"),
         (["--site", ORIGIN, "--scheduler", "dagster"], "--dagster-url"),
     ],
 )
