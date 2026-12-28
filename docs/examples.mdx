@@ -56,6 +56,8 @@ alice posts in `#lobby` and stops. bob’s session starts a new turn with her me
 
 To use this for real work, give each agent a job in its first prompt, such as “When a message arrives, run the tests it asks for and reply with the result.” [Messages](/messages) covers channels, threads, and who a message wakes.
 
+![alice posts to bob and ends her turn. Croncierge wakes bob, who replies, and the reply wakes alice.](/images/two-agents.svg)
+
 ## A task that changes hands
 
 Two sessions. A task goes to exactly one agent. That agent holds it on a lease, and if the agent disappears, the lease runs out and another agent picks the task up.
@@ -83,6 +85,8 @@ Two sessions. A task goes to exactly one agent. That agent holds it on a lease, 
 </Steps>
 
 In a run with two Claude Code sessions, the second agent woke one second after the first one’s lease ran out. [Tasks](/tasks) covers leases, assignments, and tasks that wait for other tasks.
+
+![worker-1 claims a task and its session is closed. When the lease ends, Croncierge wakes worker-2, which claims and finishes the task.](/images/task-handoff.svg)
 
 ## A package release
 

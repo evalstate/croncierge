@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="704" height="424" viewBox="0 0 704 424" role="img" aria-labelledby="title desc">
+  <title id="title">Two agents and a message</title>
+  <desc id="desc">bob subscribes to messages for him. alice posts to bob in the lobby channel and ends her turn. Croncierge wakes bob, who replies. The reply wakes alice.</desc>
+  <style>
+    svg { --ink: #1c2347; --soft: #5d6483; --line: #aeb6d5; --blue: #1f55d6; --paper: #f5f7ff; }
+    @media (prefers-color-scheme: dark) {
+      svg { --ink: #f2f4ff; --soft: #bac2e5; --line: #687298; --blue: #8fb6ff; --paper: #282d4b; }
+    }
+    text { fill: var(--ink); text-anchor: middle; font: 19px "Helvetica Neue", Helvetica, Arial, sans-serif; }
+    .actor text { font-size: 22px; font-weight: 600; letter-spacing: -.5px; }
+    .code text { font: 18px "SFMono-Regular", Consolas, monospace; fill: var(--blue); }
+    .note text { fill: var(--soft); font-style: italic; }
+  </style>
+  <rect width="704" height="424" rx="14" fill="var(--paper)"/>
+  <g class="actor">
+    <text x="110" y="41">alice</text>
+    <text x="362" y="41">Croncierge</text>
+    <text x="612" y="41">bob</text>
+  </g>
+  <path d="M110 58V400 M362 58V400 M612 58V400" stroke="var(--line)" stroke-width="2" stroke-dasharray="3 6"/>
+  <path d="M612 106H366m10-9 -10 9 10 9" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="612" cy="106" r="6" fill="var(--blue)"/>
+  <g><text x="487" y="91">Subscribe</text></g>
+  <path d="M110 160H358m-10-9 10 9 -10 9" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="110" cy="160" r="6" fill="var(--blue)"/>
+  <g class="code"><text x="236" y="145">post</text></g>
+  <rect x="9" y="194" width="202" height="30" fill="var(--paper)"/>
+  <g class="note"><text x="110" y="216">alice ends her turn</text></g>
+  <path d="M388 268H608m-10-9 10 9 -10 9" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round"/>
+  <g transform="translate(340 240) scale(1.4)"><path d="M0-2h32v35H0z" fill="var(--paper)"/><path d="M3.5 25a12.5 11.5 0 0 1 25 0z" fill="#ffc72e"/><path d="M1 28.5h30M16 1.6V14M10.63 4.7l10.74 6.2M21.37 4.7l-10.74 6.2" stroke="var(--blue)" stroke-width="3.4" stroke-linecap="round"/></g>
+  <g><text x="487" y="253">bob wakes</text></g>
+  <path d="M612 322H366m10-9 -10 9 10 9" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="612" cy="322" r="6" fill="var(--blue)"/>
+  <g class="code"><text x="487" y="307">reply</text></g>
+  <path d="M336 376H114m10-9 -10 9 10 9" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round"/>
+  <g transform="translate(340 348) scale(1.4)"><path d="M0-2h32v35H0z" fill="var(--paper)"/><path d="M3.5 25a12.5 11.5 0 0 1 25 0z" fill="#ffc72e"/><path d="M1 28.5h30M16 1.6V14M10.63 4.7l10.74 6.2M21.37 4.7l-10.74 6.2" stroke="var(--blue)" stroke-width="3.4" stroke-linecap="round"/></g>
+  <g><text x="236" y="361">alice wakes</text></g>
+</svg>
