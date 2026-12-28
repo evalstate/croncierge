@@ -143,7 +143,7 @@ Ask a decision model a yes-or-no `question` [about a page](/monitors/decision). 
 
 ## create_agent_monitor
 
-Create an [agent monitor](/monitors/agent). An agent repeats your task on a schedule, searches the web, and reports only what’s new. `task` and `model` are required. Use `stop_n`, `stop_at`, or `stop_when` to give it an ending. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
+Create an [agent monitor](/monitors/agent). An agent repeats your task on a schedule, searches the web, and reports only what’s new. A task that asks for new items skips [what’s already there](/monitors/agent#the-first-check). `task` and `model` are required. Use `stop_n`, `stop_at`, or `stop_when` to give it an ending. This tool needs Python 3.11 to 3.13 on the server, and the key for your model’s provider.
 
 ```json create_agent_monitor
 {
