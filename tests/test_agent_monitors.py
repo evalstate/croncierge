@@ -3,7 +3,6 @@
 import asyncio
 import json
 import re
-import sys
 from collections import deque
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
@@ -13,7 +12,7 @@ import pytest
 from fastmcp import Client
 from support import build_server, sent
 
-from croncierge import Monitor, MonitorError, SQLiteStore, cli, create_server
+from croncierge import Monitor, MonitorError, SQLiteStore, create_server
 from croncierge._ai import PROVIDER_KEYS
 from croncierge._producers import check
 from croncierge.agent_monitors import AgentMonitorConfig, agent_monitor_type
@@ -396,12 +395,11 @@ def test_operator_policy(local):
 
 async def test_only_the_operator_sets_turns(local):
     bind, turns, replies = local
-    # An earlier version saved the client's own number.
-    saved = {"max_turns": 12, "agent_retries": 5}
     for operator, used in ((None, 8), (3, 3), (15, 15)):
         kind = bind(max_turns=operator)
-        assert not saved.keys() & kind.config_model.model_json_schema()["properties"]
-        feed = kind.build(kind.config_model(task=TASK, **saved))
+        with pytest.raises(ValueError, match="max_turns"):
+            kind.config_model(task=TASK, max_turns=12)
+        feed = kind.build(kind.config_model(task=TASK))
         turns.clear()
         replies.extend(["radar"] * used)
         with pytest.raises(MonitorError, match="turn or tool limit"):
@@ -451,21 +449,23 @@ async def test_saved_question_explains_the_replacement(tmp_path, local):
 
 
 @pytest.mark.parametrize("extra", [False, True])
-def test_cli_passes_provider_keys_only_with_dagster_ai(monkeypatch, extra):
-    seen = {}
-
-    class Fake:
-        def __init__(self, *args, **kwargs):
-            seen.update(kwargs)
-
-        def run(self, **kwargs):
-            pass
-
-    monkeypatch.setattr(cli, "Croncierge", Fake)
-    monkeypatch.setattr(cli, "installed_ai", lambda: extra)
+def test_embedded_workers_get_provider_keys_only_with_dagster_ai(
+    tmp_path, monkeypatch, extra
+):
+    monkeypatch.setattr("croncierge._ai.installed", lambda: extra)
     for key in PROVIDER_KEYS:
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
-    monkeypatch.setattr(sys, "argv", ["croncierge"])
-    cli.main()
-    assert seen["dagster_env"] == ({"ANTHROPIC_API_KEY": "key"} if extra else None)
+    monkeypatch.setenv("OPENAI_API_KEY", "ambient")
+
+    def workers(name, **settings):
+        server = create_server(tmp_path / name, **settings)
+        assert server._broker.embedded
+        env = server._broker.embedded._environment()
+        return {key: env[key] for key in PROVIDER_KEYS if key in env}
+
+    found = {"ANTHROPIC_API_KEY": "key", "OPENAI_API_KEY": "ambient"} if extra else {}
+    assert workers("default.db") == found
+    chosen = {"OPENAI_API_KEY": "chosen"}
+    assert workers("own.db", dagster_env=chosen) == found | chosen
+    assert workers("off.db", plugins=[]) == {}

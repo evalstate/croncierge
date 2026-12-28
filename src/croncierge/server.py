@@ -15,6 +15,7 @@ from fastmcp.server.auth import AuthProvider
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
 from . import _splash
+from ._ai import provider_keys
 from ._builtin import PLUGINS, Clocks
 from ._creation import creation_tools
 from ._embedded import ui_port
@@ -295,7 +296,7 @@ class Croncierge(FastMCP):
                 plugins = [item for item in plugins if not item._keeps_records]
         web = next((item for item in plugins if isinstance(item, WebMonitors)), None)
         if web and scheduler == "embedded":
-            dagster_env = {**(dagster_env or {}), **web._worker_env}
+            dagster_env = provider_keys() | (dagster_env or {}) | web._worker_env
         self._loaded = web._loaded if web else frozenset()
         self._broker = Broker(
             self,

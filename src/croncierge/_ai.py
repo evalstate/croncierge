@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from importlib import import_module
 from importlib.util import find_spec
@@ -11,12 +12,19 @@ from pydantic import BaseModel, create_model
 
 Config = TypeVar("Config", bound=BaseModel)
 
-# The CLI passes these to embedded workers. Name any other key with --monitor-env.
+# Embedded workers get these. Pass any other key with --monitor-env or dagster_env.
 PROVIDER_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TYPESAFE_API_KEY")
 
 
 def installed() -> bool:
     return find_spec("dagster_ai") is not None
+
+
+def provider_keys() -> dict[str, str]:
+    """Each monitor names its own model, so workers need every key that is set."""
+    if not installed():
+        return {}
+    return {key: os.environ[key] for key in PROVIDER_KEYS if key in os.environ}
 
 
 def bind(ai: Any, role: str, model: str) -> tuple[Any, Any]:

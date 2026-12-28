@@ -13,8 +13,6 @@ from pathlib import Path
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 
 from . import _listen
-from ._ai import PROVIDER_KEYS
-from ._ai import installed as installed_ai
 from ._builtin import PLUGINS
 from ._location import DagsterDeployment
 from .catalog import public_monitor, public_sources, resolve_source
@@ -278,9 +276,6 @@ def main() -> None:
             if key not in os.environ:
                 parser.error(f"Missing environment variable {key}.")
             dagster_env[key] = os.environ[key]
-        if installed_ai():
-            # Each monitor names its own model, so workers need every key.
-            dagster_env |= {k: os.environ[k] for k in PROVIDER_KEYS if k in os.environ}
     else:
         if args.monitor_env:
             parser.error(
