@@ -1,6 +1,6 @@
 // The live picture on the welcome page. News arrives from outside, the bell rings, and the
-// agents that follow that kind of news wake up. Then they message each other: each note goes to
-// the bell, and little bells deliver it.
+// agents that follow that kind of news wake up. Then they message each other: each letter goes
+// to the bell, and the bell sends it on to whoever it's for.
 (() => {
   const SHEET = "/images/agents.webp";
   // Where each painted piece is in the sheet: x, y, width, height.
@@ -122,9 +122,9 @@
     // Somebody who is still in the air finishes that jump first.
     if (a.hop > 1.1) a.hop = 0;
   };
-  // Two or three agents talk, and Croncierge carries every note.
+  // Two or three agents talk, and Croncierge carries every letter.
   function talk(from) {
-    // Most notes go to agents that are up. The others wake somebody.
+    // Most letters go to agents that are up. The others wake somebody.
     const free = agents.filter((a) => a !== from && !a.chat), up = free.filter((a) => a.on);
     const list = up.length && random() < 0.6 ? up : free;
     if (!list.length) return;
@@ -312,7 +312,7 @@
       if (age < c.out) {
         trail(spot(c.from), door(), k, rgb, 1);
         const [x, y] = along(spot(c.from), door(), k), size = ease(age / 0.15) * (1 - 0.5 * ease((k - 0.8) / 0.2));
-        if (size > 0.02) bubble(x, y, small * size, rgb, 1);
+        if (size > 0.02) envelope(x, y, small * size, rgb, Math.sin(age * 9) * 0.1);
         continue;
       }
       const q = ease((age - c.out) / (c.last - c.out)), after = age - c.last;
@@ -322,7 +322,7 @@
         if (size < 0.02) continue;
         const [x, y] = along(door(), spot(to), q);
         if (after > 0) {
-          // It rings over the head of whoever the note is for.
+          // It chimes over the head of whoever it's for.
           g.strokeStyle = `rgb(${rgb})`;
           g.lineWidth = 2;
           for (const late of [0, 0.16]) {
@@ -334,8 +334,8 @@
             g.stroke();
           }
         }
-        bubble(x + 11 * size, y + 8 * size, size * 0.72, rgb, 1);
-        sprite("bell", x, y + 11 * size, 27 * size, 1, after > 0 ? Math.sin(after * 38) * 0.32 * Math.exp(-after * 3) : Math.sin(age * 11) * 0.12);
+        const bounce = after > 0 ? Math.abs(Math.sin(after * 9)) * Math.exp(-after * 4) * 7 * small : 0;
+        envelope(x, y - bounce, size, rgb, after > 0 ? Math.sin(after * 30) * 0.2 * Math.exp(-after * 5) : Math.sin(age * 9) * 0.1);
       }
       // Whoever answers next is typing.
       if (after > 0.6 && !c.over && c.turn + 1 < c.turns) for (const a of c.to) if (!words.some((w) => w.who === a)) typing(a);
@@ -354,7 +354,7 @@
     g.globalAlpha = 1;
   }
 
-  // The way a note has come, in the same cells as the sky.
+  // The way a letter has come, in the same cells as the sky.
   function trail(from, to, k, rgb, alpha) {
     const steps = Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / (cell * 1.6)) + 4;
     g.fillStyle = `rgb(${rgb})`;
@@ -364,24 +364,31 @@
       g.fillRect(Math.floor(x / cell) * cell + cell * 0.16, Math.floor(y / cell) * cell + cell * 0.16, cell * 0.84, cell * 0.84);
     }
   }
-  // A small speech bubble with three dots, on its way to somebody.
-  function bubble(x, y, size, rgb, alpha) {
-    const w = 19 * size, h = 13 * size;
-    g.globalAlpha = alpha;
-    g.fillStyle = `rgb(${rgb})`;
-    g.strokeStyle = night ? "#202021" : "#fff";
+  // A white envelope, lightly shaded in the color of the conversation.
+  function envelope(x, y, size, rgb, turn) {
+    const w = 25, h = 17, tint = (k) => `rgb(${rgb.map((v) => Math.round(255 + (v - 255) * k))})`, ink = `rgb(${rgb.map((v) => Math.round(v * 0.62))})`;
+    g.save();
+    g.globalAlpha = 1;
+    g.translate(x, y);
+    g.rotate(turn);
+    g.scale(size, size);
+    g.lineJoin = g.lineCap = "round";
+    g.beginPath();
+    g.roundRect(-w / 2, -h / 2, w, h, 2.5);
+    g.fillStyle = tint(0.36);
+    g.fill();
+    g.strokeStyle = ink;
     g.lineWidth = 1.5;
-    g.beginPath();
-    g.roundRect(x - w / 2, y - h / 2, w, h, 4 * size);
     g.stroke();
-    g.fill();
+    // The flap is a little whiter than the body.
     g.beginPath();
-    g.moveTo(x - 4 * size, y + h / 2 - 1);
-    g.lineTo(x - 3 * size, y + h / 2 + 4 * size);
-    g.lineTo(x + 2 * size, y + h / 2 - 1);
+    g.moveTo(-w / 2 + 1, -h / 2 + 1);
+    g.lineTo(0, 2);
+    g.lineTo(w / 2 - 1, -h / 2 + 1);
+    g.fillStyle = "#fff";
     g.fill();
-    g.fillStyle = "#0f3f57";
-    for (let i = -1; i < 2; i++) g.fillRect(x + i * 4.6 * size - 1.1 * size, y - 1.1 * size, 2.2 * size, 2.2 * size);
+    g.stroke();
+    g.restore();
   }
   function typing(a) {
     g.fillStyle = night ? "#f4f4f5" : "#3f3f46";
