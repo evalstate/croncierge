@@ -17,7 +17,7 @@ from . import _library, _listen
 from ._builtin import default_plugins
 from ._location import DagsterDeployment
 from .catalog import public_monitor, public_sources, resolve_source
-from .definitions import CODE_MONITORS
+from .definitions import CODE_MONITORS, Producer
 from .monitor_plugins import CodeMonitors, DecisionMonitors
 from .postgres import PostgresStore
 from .server import Croncierge
@@ -122,7 +122,7 @@ def main() -> None:
             action="append",
             default=[],
             metavar="FILE",
-            help="Python file or module with a plugin of your own. Repeat for more.",
+            help="Python file or module with plugins or monitors of your own. Repeat for more.",
         )
     listen = commands.add_parser(
         "listen",
@@ -187,9 +187,9 @@ def main() -> None:
         "--webhook-dir",
         help="Persistent directory for encrypted webhook leases. Required for webhooks with --postgres.",
     )
+    # The old name of --plugin for a file with monitors.
     parser.add_argument(
-        "--monitor-module",
-        help="Trusted Python module or .py file exporting monitors or monitor_types.",
+        "--monitor-module", action="append", dest="plugin", help=argparse.SUPPRESS
     )
     parser.add_argument(
         "--monitor",
@@ -320,7 +320,7 @@ def main() -> None:
             else WebhookDelivery(store=leases, max_ttl=LEASE)
         )
     try:
-        monitors = [public_monitor(name) for name in args.monitor]
+        monitors: list[Producer] = [public_monitor(name) for name in args.monitor]
         if len({resolve_source(each.name).id for each in monitors}) != len(monitors):
             parser.error("Pass each --monitor ID only once.")
     except ValueError as exc:
@@ -329,17 +329,20 @@ def main() -> None:
         plugins.pop(name, None)
     if args.site and "decision-monitors" in plugins:
         plugins["decision-monitors"] = lambda: DecisionMonitors(sites=args.site)
-    if monitors or args.enable or args.monitor_module:
+    try:
+        loaded = [_library.load(source) for source in args.plugin]
+    except ValueError as exc:
+        parser.error(str(exc))
+    own = [plugin for each in loaded for plugin in each.plugins]
+    monitors += [monitor for each in loaded for monitor in each.monitors]
+    types = [*dict.fromkeys(args.enable), *(t for each in loaded for t in each.types)]
+    if monitors or types:
         plugins["code-monitors"] = lambda: CodeMonitors(
-            monitors,
-            types=list(dict.fromkeys(args.enable)),
-            module=args.monitor_module,
-            sites=args.site,
+            monitors, types=types, sites=args.site
         )
     if args.site and not {"code-monitors", "decision-monitors"} & plugins.keys():
         parser.error("--site needs decision monitors or code monitors.")
     try:
-        own = [each for source in args.plugin for each in _library.load(source)]
         if len({each.name for each in own}) < len(own):
             raise ValueError("Two of your plugins have the same name.")
         # One with the name of a built-in plugin takes its place.

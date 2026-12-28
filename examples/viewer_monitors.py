@@ -92,7 +92,9 @@ class Watches:
         model = RainConfig if kind == "rain" else PUBLIC_TYPES[kind]
         settings = model.model_validate(data["config"])
         config = settings.model_dump(mode="json")
-        expected = {**data, "config": config}
+        # The server saves this type as rain and calls it weather.
+        shown = "weather" if kind == "rain" else kind
+        expected = {**data, "type": shown, "config": config}
         tool = creation_tool_name(kind)
         params = {"name": name, **config}
         # Preview resolves the exact event types without starting the producer.

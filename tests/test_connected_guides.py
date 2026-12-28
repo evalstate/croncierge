@@ -125,7 +125,7 @@ def offline_providers(tmp_path, monkeypatch):
     ("guide", "filename", "event_type", "payload"),
     [
         (
-            "stocks",
+            "stock",
             None,
             "stock.percent",
             {

@@ -266,7 +266,7 @@ async def test_status_uses_independent_update_ids_and_keeps_raw_text_out(monkeyp
             ),
         ],
     )
-    source = public_monitor("status/github")
+    source = public_monitor("statuspage/github")
     baseline = await source.read(None)
     assert baseline is not None and not baseline.events
 
@@ -334,7 +334,7 @@ async def test_usgs_valid_empty_baseline_ordering_milliseconds_and_identity_dedu
             ),
         ],
     )
-    source = public_monitor("earthquakes/4.5")
+    source = public_monitor("earthquake/4.5")
     baseline = await source.read(None)
     assert baseline is not None and not baseline.events
     with pytest.raises(ValueError, match="Incomplete USGS"):

@@ -28,8 +28,8 @@ from croncierge import (
 from croncierge.cli import main
 
 UV = "github/astral-sh/uv"
-STATUS = "status/github"
-CATALOG_SAMPLE = {"pypi/fastmcp", UV, STATUS, "earthquakes/4.5"}
+STATUS = "statuspage/github"
+CATALOG_SAMPLE = {"pypi/fastmcp", UV, STATUS, "earthquake/4.5"}
 
 
 @pytest.fixture(autouse=True)

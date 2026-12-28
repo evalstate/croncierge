@@ -116,9 +116,10 @@ async def test_dagster_rain_restart_and_origin_safety(tmp_path, monkeypatch):
             db.execute("UPDATE feed_polls SET checked=0,retry_after=0")
 
     async with Client(server), asyncio.timeout(8):
-        await server.get_plugin(CodeMonitors).create_monitor(
-            "umbrella", type="rain", config=SEATTLE
+        created = await server.get_plugin(CodeMonitors).create_monitor(
+            "umbrella", type="weather", config=SEATTLE
         )
+        assert created.type == "weather"
         await wait_due(store, "umbrella")
         assert await run_due(store) == (1, 1)
         feed = store.get("umbrella")

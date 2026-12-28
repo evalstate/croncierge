@@ -80,7 +80,7 @@ The cursor holds whether the price was low at the last check, so a price that st
 
 ```bash
 export PRODUCT_PRICES="$PWD/prices.json"
-uvx croncierge --monitor-module ./prices.py
+uvx croncierge --plugin ./prices.py
 ```
 
 An agent can then set up an alert from a prompt like this one.

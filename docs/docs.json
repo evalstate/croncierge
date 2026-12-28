@@ -118,6 +118,22 @@
   },
   "redirects": [
     {
+      "source": "/monitors/incidents",
+      "destination": "/monitors/statuspage"
+    },
+    {
+      "source": "/monitors/rain",
+      "destination": "/monitors/weather"
+    },
+    {
+      "source": "/monitors/stocks",
+      "destination": "/monitors/stock"
+    },
+    {
+      "source": "/monitors/earthquakes",
+      "destination": "/monitors/earthquake"
+    },
+    {
       "source": "/examples",
       "destination": "/examples/code-review"
     },

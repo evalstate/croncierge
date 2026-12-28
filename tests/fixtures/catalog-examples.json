@@ -84,7 +84,7 @@
       }
     ]
   },
-  "incidents": {
+  "statuspage": {
     "url": "https://www.githubstatus.com/api/v2/incidents.json",
     "baseline": {
       "incidents": []
@@ -105,7 +105,7 @@
       ]
     }
   },
-  "earthquakes": {
+  "earthquake": {
     "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson",
     "baseline": {
       "type": "FeatureCollection",

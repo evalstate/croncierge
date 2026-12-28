@@ -184,7 +184,7 @@ Follows [published GitHub releases](/monitors/github) for a public repository. T
 
 ### create_earthquake_monitor
 
-Follows [USGS earthquake reports](/monitors/earthquakes). The default minimum magnitude is 4.5 and the default interval is two minutes.
+Follows [USGS earthquake reports](/monitors/earthquake). The default minimum magnitude is 4.5 and the default interval is two minutes.
 
 ```json create_earthquake_monitor
 {
@@ -196,7 +196,7 @@ Follows [USGS earthquake reports](/monitors/earthquakes). The default minimum ma
 
 ### create_weather_monitor
 
-Checks a [US rain forecast](/monitors/rain) for `today` or `tomorrow`. By default, it checks tomorrow’s forecast every hour for a chance of at least 50%.
+Checks a [US rain forecast](/monitors/weather) for `today` or `tomorrow`. By default, it checks tomorrow’s forecast every hour for a chance of at least 50%.
 
 ```json create_weather_monitor
 {
@@ -249,7 +249,7 @@ Reports when a [field in a JSON document](/monitors/web#compare-a-json-field) re
 
 ### create_statuspage_monitor
 
-Follows [incidents and their updates](/monitors/incidents) for a listed `service`, or for any site on Statuspage with its `url`. The default interval is two minutes.
+Follows [incidents and their updates](/monitors/statuspage) for a listed `service`, or for any site on Statuspage with its `url`. The default interval is two minutes.
 
 ```json create_statuspage_monitor
 {
@@ -265,7 +265,7 @@ These tools need something from the person running the server. Their pages expla
 
 | Tool | What it needs |
 | --- | --- |
-| [`create_stock_monitor`](/monitors/stocks) | A `symbol`, and one of `above`, `below` or `percent` |
+| [`create_stock_monitor`](/monitors/stock) | A `symbol`, and one of `above`, `below` or `percent` |
 | [`create_x_monitor`](/monitors/x) | A `username` without the `@` |
 
 [Configurable monitor types](/monitors/code#configurable-types) add tools of their own. A type called `wheels`, for example, adds `create_wheels_monitor`.

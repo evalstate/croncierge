@@ -8,13 +8,15 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
 
 from ._registrations import Registration
-from .definitions import Definition, Producer
+from .definitions import CODE_MONITORS, Definition, Producer
 from .events import event_schema
 from .monitors import Check, Handle, Monitor
 
 if TYPE_CHECKING:
     from .broker import Broker
 
+# What agents and --enable call a type that is saved under another name.
+_TYPES = {kind: name for name, kind in CODE_MONITORS.items()}
 Status = Literal["active", "paused", "completed", "unavailable"]
 Limit = Annotated[int, Field(ge=1, le=100)]
 Offset = Annotated[int, Field(ge=0)]
@@ -65,7 +67,7 @@ def summarize(broker: Broker, feed: Definition) -> Summary:
         status = "paused"
     return Summary(
         name=feed.name,
-        type=feed.type,
+        type=_TYPES.get(feed.type, feed.type),
         status=status,
         retention=None
         if broker.plugin_name(feed) in broker.log.unsaved

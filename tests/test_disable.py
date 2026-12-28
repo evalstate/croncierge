@@ -304,6 +304,54 @@ def test_a_plugin_file_works_from_the_command_line(tmp_path, monkeypatch, capsys
     assert "FileNotFoundError" in capsys.readouterr().err
 
 
+MONITORS = """
+from pydantic import BaseModel
+from croncierge import Monitor, MonitorType, Plugin
+class Found(BaseModel): pass
+class Settings(BaseModel):
+    '''Watch the shelves.'''
+class Source(Monitor):
+    event_models = {"found": Found}
+    async def poll(self, cursor): return None
+monitors = [Source("shelf", every=600)]
+monitor_types = [MonitorType("shelves", Settings, lambda _: Source("x", every=600))]
+"""
+
+
+@pytest.mark.parametrize("flag", ["--plugin", "--monitor-module"])
+def test_one_flag_loads_plugins_and_monitors(tmp_path, monkeypatch, capsys, flag):
+    both = tmp_path / "both.py"
+    both.write_text(MONITORS + "reviews = Plugin('reviews')\n")
+    second = tmp_path / "second.py"
+    second.write_text(MONITORS.replace("shel", "bel"))
+    servers = []
+    monkeypatch.setattr(Croncierge, "run", lambda self, **_: servers.append(self))
+
+    def run(*args):
+        monkeypatch.setattr("sys.argv", ["croncierge", *args])
+        main()
+
+    start = ["--db", str(tmp_path / "b.db"), "--enable", "pypi"]
+    run(*start, flag, str(both), "--plugin", str(second))
+    [server] = servers
+    assert "reviews" in server._broker.plugins
+    assert server._broker.installed.keys() == {"shelf", "belf"}
+    assert {"shelves", "belves", "pypi"} <= server._broker.models.keys()
+
+    run("plugins", "--plugin", str(both))
+    shown = capsys.readouterr().out
+    assert "Watch the shelves." in shown and "Starts with the server" in shown
+
+    both.write_text("monitors = ['shelf']")
+    with pytest.raises(SystemExit):
+        run(*start, flag, str(both))
+    assert "must be a Monitor or MCPMonitor" in capsys.readouterr().err
+    both.write_text("nothing = 1")
+    with pytest.raises(SystemExit):
+        run(*start, flag, str(both))
+    assert "no list called monitors or monitor_types" in capsys.readouterr().err
+
+
 def test_every_plugin_is_described():
     assert ABOUT.keys() == {*default_plugins(), *CODE_MONITORS} | {
         "agent-monitors",

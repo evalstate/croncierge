@@ -387,7 +387,7 @@ def site_check_types(
         config: UptimeConfig | JSONConfig | StatuspageConfig | ArticlesConfig,
     ) -> Monitor:
         if isinstance(config, StatuspageConfig) and config.service:
-            source = resolve_source(f"status/{config.service}")
+            source = resolve_source(f"statuspage/{config.service}")
             return source.producer(
                 name="statuspage", seconds=interval_seconds(config.every)
             )
