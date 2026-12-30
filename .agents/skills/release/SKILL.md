@@ -35,7 +35,8 @@ the direct link to that item with one line on what approving it does.
    loosenings, new defaults, new capabilities, and dependency changes. Compare
    `pyproject.toml` and the public `__all__` with `v<prev>`, since a dropped dependency
    or export can break users without a PR saying so. Each tightening, new default, or
-   removal gets a sentence in the notes with what to do about it. Recommend a patch or
+   removal goes to the maintainer with what to do about it. Step 5 says which ones belong
+   in the notes. Recommend a patch or
    minor version; the maintainer decides.
 
 3. **Check everything.** CI must be green on the commit being released:
@@ -61,11 +62,21 @@ the direct link to that item with one line on what approving it does.
    `gh release list --limit 60` here and in `PrefectHQ/fastmcp` to avoid repeats.
 
 5. **Write the notes** in a file outside the repository, with no heading, because the
-   release title is the heading. A patch gets a sentence or two. A minor release gets a
-   few paragraphs that lead with what users can now do, one runnable example, and a
-   **Before upgrading** list when anything from step 2 needs action. Leave out how the
-   release was made: test runs, retries, reverts, and review rounds. When people other
-   than the maintainer contributed, thank them and include the count.
+   release title is the heading. Before drafting, read the published notes of several
+   FastMCP point releases, such as v3.1.0, v3.3.0 and v3.4.0, and match their length.
+
+   A patch gets a sentence or two. A minor release gets one or two short paragraphs,
+   about 60 to 150 words in total. The first sentence names the version and says what the
+   main feature does. The rest lists the other changes with their API names. State each
+   change plainly, in the third person. Leave out code blocks, sample data, scenarios that
+   motivate a feature, and claims about how good or important it is. The docs hold the
+   examples, so link to them.
+
+   Add a **Before upgrading** list when a change from step 2 will break setups people
+   already run. While the project has few users, tell the maintainer about smaller changes
+   and leave them out of the notes. Leave out how the release was made: test runs, retries,
+   reverts, and review rounds. When people other than the maintainer contributed, thank
+   them and include the count.
 
    Get sign-off on the title and notes together before creating anything on GitHub.
 
