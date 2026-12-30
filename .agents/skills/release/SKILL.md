@@ -36,8 +36,7 @@ the direct link to that item with one line on what approving it does.
    `pyproject.toml` and the public `__all__` with `v<prev>`, since a dropped dependency
    or export can break users without a PR saying so. Each tightening, new default, or
    removal goes to the maintainer with what to do about it. Step 5 says which ones belong
-   in the notes. Recommend a patch or
-   minor version; the maintainer decides.
+   in the notes. Recommend a patch or minor version; the maintainer decides.
 
 3. **Check everything.** CI must be green on the commit being released:
    `gh run list --branch main --limit 5`. Then test the package a user will get, from
