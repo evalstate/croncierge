@@ -8,8 +8,8 @@ description: Cut a Croncierge release end to end. Use when the maintainer says "
 A Croncierge release is a GitHub release on `main` titled `v<version>: <pun>`. A prerelease
 such as `v0.2.0a1` is titled with its tag alone and gets no pun. Publishing
 it creates the tag and runs `publish.yml`, which builds `croncierge`, verifies it, and
-uploads it to PyPI through the `pypi` environment. The version is
-set in `pyproject.toml`, and the workflow rejects a tag that doesn't match it.
+uploads it to PyPI through the `pypi` environment. The version
+comes from the tag, so there is nothing to bump.
 PyPI files are immutable, so a bad release gets a follow-up patch, never a re-tag.
 
 Agents prepare the release and stop at a draft. The maintainer picks the title, signs
@@ -101,11 +101,7 @@ the direct link to that item with one line on what approving it does.
 
    Get sign-off on the title and notes together before creating anything on GitHub.
 
-6. **Set the version.** `uv version <new>` updates `pyproject.toml` and `uv.lock`. Land
-   that through a PR and wait for `main` to pass. Skip this when `main` already has the
-   version being released.
-
-7. **Draft the release.** After sign-off (for the first release, drop
+6. **Draft the release.** After sign-off (for the first release, drop
    `--notes-start-tag`):
 
    ```bash
@@ -118,7 +114,7 @@ the direct link to that item with one line on what approving it does.
    recreate it if a later change has to be included. Check that the compare link at the
    bottom reads `v<prev>...v<new>`, then send the maintainer the draft's link.
 
-8. **Watch the publish run** once the maintainer publishes, and send its link if the
+7. **Watch the publish run** once the maintainer publishes, and send its link if the
    `pypi` environment is waiting for approval.
 
    ```bash
@@ -131,8 +127,8 @@ the direct link to that item with one line on what approving it does.
 
 ## Gotchas
 
-- Prereleases upload to PyPI like any release. Give them a PEP 440 version such as
-  `0.2.0a1`, pass `--prerelease`, and keep the notes short.
+- Prereleases upload to PyPI like any release. Tag them with a PEP 440 version such
+  as `v0.2.0a1`, pass `--prerelease`, and keep the notes short.
 - The workflow only publishes commits that are already on `main`.
 - Without `--notes-start-tag`, a prerelease tag can become the start of the change list
   and silently shorten it.
