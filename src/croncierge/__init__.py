@@ -1,4 +1,4 @@
-"""What wakes agents up: messages, tasks, clocks and monitors of the web."""
+"""What wakes agents up: messages, tasks, clocks, and monitors of the web."""
 
 from ._location import DagsterDeployment
 from .activity import Activity

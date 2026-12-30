@@ -3,7 +3,7 @@ title: "New articles"
 description: "New links in an RSS feed or sitemap."
 ---
 
-The article monitor reports new entries in an RSS feed, an Atom feed or a sitemap. This command starts a server that has it.
+The article monitor reports new entries in an RSS feed, an Atom feed, or a sitemap. This command starts a server that has it.
 
 ```bash
 uvx croncierge --enable articles
@@ -40,6 +40,6 @@ Each new post sends an `article.published` event with its `url` and `title`. The
 
 ## Supported feeds
 
-Croncierge reads RSS 2.0, Atom and flat XML sitemaps from any public HTTPS site, unless the server [limits the sites](/monitors/web#limit-the-sites). It needs the address of the feed itself, which is often linked from the bottom of a site. A sitemap that only lists other sitemaps won’t work.
+Croncierge reads RSS 2.0, Atom, and flat XML sitemaps from any public HTTPS site, unless the server [limits the sites](/monitors/web#limit-the-sites). It needs the address of the feed itself, which is often linked from the bottom of a site. A sitemap that only lists other sitemaps won’t work.
 
 A feed can have up to 2 MiB of XML and 4,096 entries. One check reports up to 256 new entries, and the rest follow on later checks if they’re still in the feed. Entries are recognized by their `guid` or `id`, or by their link if they have neither, so a post with an edited title isn’t reported again.

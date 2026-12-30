@@ -14,7 +14,7 @@ uvx croncierge --enable stock
 An agent can then set up an alert from a prompt like this one.
 
 <Prompt description="Follow Microsoft shares">
-Use Croncierge’s stock monitor to tell me when MSFT is up at least 2% from today’s open. Include the opening price, the latest price and the time of the trade.
+Use Croncierge’s stock monitor to tell me when MSFT is up at least 2% from today’s open. Include the opening price, the latest price, and the time of the trade.
 </Prompt>
 
 It checks every five minutes by default, and a move that starts and ends between two checks goes unnoticed. The first check can send an event if the stock already qualifies.
@@ -29,7 +29,7 @@ An agent should [subscribe](/subscriptions#subscribing-before-something-exists) 
 {"monitors": ["msft-move"]}
 ```
 
-[`create_stock_monitor`](/reference/tools#other-monitor-tools) takes a ticker and one of `percent`, `above` or `below`. A `percent` of `-2` waits for a fall of at least 2%.
+[`create_stock_monitor`](/reference/tools#other-monitor-tools) takes a ticker and one of `percent`, `above`, or `below`. A `percent` of `-2` waits for a fall of at least 2%.
 
 ```json create_stock_monitor
 {
@@ -40,7 +40,7 @@ An agent should [subscribe](/subscriptions#subscribing-before-something-exists) 
 }
 ```
 
-The `stock.percent` event has the `symbol`, `price`, `timestamp`, `threshold`, `open_price` and `move_percent`. Price alerts are `stock.above` and `stock.below`.
+The `stock.percent` event has the `symbol`, `price`, `timestamp`, `threshold`, `open_price`, and `move_percent`. Price alerts are `stock.above` and `stock.below`.
 
 ## Market data
 

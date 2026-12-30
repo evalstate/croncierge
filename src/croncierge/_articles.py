@@ -1,4 +1,4 @@
-"""Read a single RSS, Atom or flat sitemap snapshot without fetching any links."""
+"""Read a single RSS, Atom, or flat sitemap snapshot without fetching any links."""
 
 from collections.abc import Callable
 from hashlib import sha256
@@ -48,7 +48,7 @@ def _entries(body: bytes) -> tuple[str, list[ET.Element]]:
     if root.tag in {_MAP + "urlset", "urlset"}:
         namespace = _MAP if root.tag.startswith(_MAP) else ""
         return namespace, root.findall(namespace + "url")
-    raise ValueError("Use RSS 2.0, Atom or a flat sitemap urlset.")
+    raise ValueError("Use RSS 2.0, Atom, or a flat sitemap urlset.")
 
 
 def _entry(kind: str, item: ET.Element) -> tuple[str, str, str | None]:

@@ -1,4 +1,4 @@
-"""The timer must wake on edits, run without readers and recover from errors."""
+"""The timer must wake on edits, run without readers, and recover from errors."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta

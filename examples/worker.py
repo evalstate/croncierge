@@ -1,4 +1,4 @@
-"""The host owns the subscription, checks the callback and selects a fixed tool."""
+"""The host owns the subscription, checks the callback, and selects a fixed tool."""
 
 import asyncio
 import json

@@ -1,4 +1,4 @@
-"""Watch everything a server does: its events, subscriptions and clients."""
+"""Watch everything a server does: its events, subscriptions, and clients."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ class Seen(BaseModel):
     """One event. Long text in payload is cut unless you ask for the event itself."""
 
     event_id: str
-    name: str = Field(description="The channel, board, clock or monitor.")
+    name: str = Field(description="The channel, board, clock, or monitor.")
     group: str = Field(description="The plugin it belongs to.")
     type: str
     timestamp: AwareDatetime
@@ -48,7 +48,7 @@ class Seen(BaseModel):
 
 class Watched(BaseModel):
     name: str
-    kind: str = Field(description="What it follows, such as pypi, agent or decision.")
+    kind: str = Field(description="What it follows, such as pypi, agent, or decision.")
     group: str = Field(description="The plugin it belongs to.")
     type: str
     status: str
@@ -98,7 +98,7 @@ class Activity(Plugin):
         limit: Annotated[int, Field(ge=1, le=200)] = 50,
     ) -> ToolResult:
         """Show a person everything that happens on this server, as an app they can leave
-        open: every event as it arrives and who it went to, each channel, board, clock
+        open: every event as it arrives and who it went to, each channel, board, clock,
         and monitor, and the clients that are subscribed. Use this when someone asks what
         is going on or why an agent was or wasn't woken. Watching wakes nobody and marks
         nothing as read. The result's text lists the same, for hosts that don't display

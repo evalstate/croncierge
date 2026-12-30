@@ -93,7 +93,7 @@ class DecisionMonitorConfig(_WebConfig):
     @model_validator(mode="after")
     def something_to_check(self) -> Self:
         if self.question is None and self.links is None:
-            raise ValueError("Supply a question, links or both.")
+            raise ValueError("Supply a question, links, or both.")
         if self.question is not None and self.model is None:
             raise ValueError("Name the model that answers the question.")
         return self
@@ -382,7 +382,7 @@ def decision_monitor_type(
 
     Any public HTTPS page works unless sites lists the origins to allow. Pass a Dagster
     AI client to set a default in decision_model, limit the choice with
-    allowed_models or change any other setting, such as fallbacks.
+    allowed_models, or change any other setting, such as fallbacks.
 
     A check fails if its page is larger than max_page_bytes, has more characters of text
     than max_page_text or more matching links than max_links. It asks about at most

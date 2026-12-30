@@ -50,7 +50,7 @@ class AllowedWebhooks(WebhookDelivery):
     """FastMCP's webhooks, sent only to approved origins. Use WebhookDelivery itself to
     let signed-in clients register any public address.
 
-    FastMCP handles the challenge, signing, leases and retries, blocks private addresses
+    FastMCP handles the challenge, signing, leases, and retries, blocks private addresses,
     and follows no redirects. The two protected hooks are isolated here for the pinned Events release.
     Check the origin again before connecting, including for previously stored leases.
     """

@@ -120,7 +120,7 @@ class MonitorComponent(dg.Component):
                 if self._due(worker_store(), time.time()):
                     return dg.RunRequest()
                 return dg.SkipReason(
-                    "Monitor disabled, already checked or backing off."
+                    "Monitor disabled, already checked, or backing off."
                 )
 
             return dg.Definitions(jobs=[job], schedules=[schedule])

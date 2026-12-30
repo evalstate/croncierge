@@ -1,9 +1,9 @@
 ---
 title: "Running a server"
-description: "Startup options, storage and authentication."
+description: "Startup options, storage, and authentication."
 ---
 
-Croncierge runs as one server that all the agents on a project connect to. It keeps the channels, tasks, clocks and monitors, and it has to be running for clocks to go off and monitors to run.
+Croncierge runs as one server that all the agents on a project connect to. It keeps the channels, tasks, clocks, and monitors, and it has to be running for clocks to go off and monitors to run.
 
 ## Start
 
@@ -38,7 +38,7 @@ When a server comes back after some time off, each clock that was due in the mea
 
 A service manager such as systemd can keep the server running with the same command. The machine or container should stay up all the time, because a platform that stops idle processes would stop the clocks too.
 
-If a saved clock can’t be read, the server logs its name, marks it as invalid in the database and carries on with the others.
+If a saved clock can’t be read, the server logs its name, marks it as invalid in the database, and carries on with the others.
 
 <Warning>
   Back up the database before upgrading from a version of Croncierge that only had schedules. The new version turns saved schedules into clocks and keeps their next times. `list_clocks` shows their new names. Clients have to subscribe again, because the old subscriptions don’t carry over.
@@ -80,7 +80,7 @@ This server has the Messages and Clocks plugins, a channel called `engineering` 
 
 A channel or clock that’s written here is created the first time the server starts. After that, the saved one is used, with any changes that agents have made to it. `await handoff.update(config={"when": "0 10 * * 1-5"})` changes it from Python.
 
-The plugins have `add_channel`, `add_clock` and `add_monitor`, which add one more to a server that already exists. A channel can also be read and written from Python.
+The plugins have `add_channel`, `add_clock`, and `add_monitor`, which add one more to a server that already exists. A channel can also be read and written from Python.
 
 ```python
 await engineering.publish("The rollout has completed.", context={"region": "eu"}, from_="deployer")

@@ -139,7 +139,7 @@ class PostgresStore(SQLStore):
 
     @contextmanager
     def own_timer(self, *, suffix: str = ".lock") -> Generator[None, None, None]:
-        """Keep the broker, poller and per-feed locks independent of writes."""
+        """Keep the broker, poller, and per-feed locks independent of writes."""
         with self._connect(autocommit=True) as conn:
             row = conn.execute(
                 "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
@@ -152,7 +152,7 @@ class PostgresStore(SQLStore):
             yield
 
     async def watch_polls(self, notify: Callable[[], None]) -> None:
-        """Reconcile after LISTEN, on every wake and periodically if hints are lost."""
+        """Reconcile after LISTEN, on every wake, and periodically if hints are lost."""
         driver = _driver()
         head = None
         while True:

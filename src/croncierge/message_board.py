@@ -1,4 +1,4 @@
-"""The message board: agents post in channels, answer in threads and read it all."""
+"""The message board: agents post in channels, answer in threads, and read it all."""
 
 from __future__ import annotations
 
@@ -311,7 +311,7 @@ class Messages(NamedPlugin):
             ),
         ] = None,
     ) -> Receipt:
-        """Start a thread in a channel to ask, tell or hand over something. Find channels
+        """Start a thread in a channel to ask, tell, or hand over something. Find channels
         with read_board. Check channel_created in the result in case
         you misspelled one. The result confirms storage. It does not confirm that anyone
         read the message. Each call sends a new one."""

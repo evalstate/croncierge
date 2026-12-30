@@ -96,7 +96,7 @@ class DagsterDeployment:
                 response.raise_for_status()
                 payload = response.json()
         except (httpx2.HTTPError, TimeoutError, ValueError):
-            # Transport errors, headers and GraphQL errors can contain credentials.
+            # Transport errors, headers, and GraphQL errors can contain credentials.
             raise RuntimeError("Dagster GraphQL request failed.") from None
         match payload:
             case {"data": {"result": dict() as result}} if not payload.get("errors"):

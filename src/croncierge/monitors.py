@@ -1,4 +1,4 @@
-"""Channels, clocks and monitors declared in Python, with periodic checks and
+"""Channels, clocks, and monitors declared in Python, with periodic checks and
 upstream MCP push streams."""
 
 from __future__ import annotations
@@ -99,7 +99,7 @@ Poll = Callable[[str | None], Coroutine[Any, Any, Batch | None]]
 
 
 class Handle:
-    """One channel, clock or monitor, declared in Python or looked up by name."""
+    """One channel, clock, or monitor, declared in Python or looked up by name."""
 
     if TYPE_CHECKING:
         _owner: Croncierge
@@ -108,7 +108,7 @@ class Handle:
 
     def _bind(self, server: Croncierge, name: str, identity: str | None = None) -> None:
         # Outside the dataclass and Pydantic fields: never serialize a server
-        # into a declaration, a cursor or an MCP result.
+        # into a declaration, a cursor, or an MCP result.
         object.__setattr__(self, "_owner", server)
         object.__setattr__(self, "_feed_name", name)
         object.__setattr__(self, "_feed_id", identity)

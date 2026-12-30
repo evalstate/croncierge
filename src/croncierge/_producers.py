@@ -59,7 +59,7 @@ def declarations(
     except Exception as error:  # noqa: BLE001 - never include configuration secrets
         raise ValueError(
             f"Cannot load the operator's monitor module ({type(error).__name__}). "
-            "Check the module, its dependencies and its environment."
+            "Check the module, its dependencies, and its environment."
         ) from None
     if not (types or monitors) or not (
         all(isinstance(item, MonitorType) for item in types)
@@ -105,7 +105,7 @@ async def check(
     cursor: str | None,
     build: Callable[[Definition], Monitor] = worker_source,
 ) -> bool:
-    """One read. Commit the events, checkpoint and backoff in one transaction."""
+    """One read. Commit the events, checkpoint, and backoff in one transaction."""
     items = {}
     position = cursor
     retry_after = 0.0

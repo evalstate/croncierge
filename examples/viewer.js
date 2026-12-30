@@ -123,7 +123,7 @@ function log(reset = false) {
     ? records
     : records.filter((r) => !["next", "account"].includes(r.stage));
   const ids = new Set(visible.map((row) => String(row.id)));
-  // Keep each existing node, including its focus, text selection and open state.
+  // Keep each existing node, including its focus, text selection, and open state.
   for (const row of Array.from(list.children)) if (!ids.has(row.dataset.id)) row.remove();
   const last = Number(list.lastElementChild?.dataset.id || 0);
   for (const row of visible) if (row.id > last) list.append(renderRow(row));

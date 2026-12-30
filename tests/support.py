@@ -70,7 +70,7 @@ def build_server(
     also=(),
     **options,
 ):
-    """A server that starts with these channels, clocks and monitors. It has every
+    """A server that starts with these channels, clocks, and monitors. It has every
     built-in plugin and type of code monitor except those in off, and any others in
     also, which can replace one. Without monitors, it has none of the plugins for them."""
     # Those that need no key.

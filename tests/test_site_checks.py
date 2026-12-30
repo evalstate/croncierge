@@ -883,7 +883,7 @@ async def test_decision_links_keep_their_place_after_a_failure(upstream, decider
 
 def test_decision_needs_a_question_or_links(decider):
     ai, _ = decider
-    with pytest.raises(ValueError, match="question, links or both"):
+    with pytest.raises(ValueError, match="question, links, or both"):
         check("decision", ai=ai)
 
 

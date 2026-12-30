@@ -1,4 +1,4 @@
-"""Short-lived MCP client. Read one request, return its receipt and exit."""
+"""Short-lived MCP client. Read one request, return its receipt, and exit."""
 
 import asyncio
 import json

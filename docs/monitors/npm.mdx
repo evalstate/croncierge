@@ -12,7 +12,7 @@ uvx croncierge --enable npm
 An agent can then set it up from a prompt like this one.
 
 <Prompt description="Follow the MCP TypeScript SDK on npm">
-Subscribe to Croncierge’s npm monitor for @modelcontextprotocol/sdk. Send me the version, publication date and link for each new release.
+Subscribe to Croncierge’s npm monitor for @modelcontextprotocol/sdk. Send me the version, publication date, and link for each new release.
 </Prompt>
 
 It checks npm every ten minutes by default. The first check records the versions that are already out, and each new one after that sends an event. Moving the `latest` tag to an older version doesn’t count as a release.

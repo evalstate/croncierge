@@ -20,7 +20,7 @@ CLIENTS_FOR = timedelta(hours=1)
 
 
 class Subscription(BaseModel):
-    """A client that receives events, over a stream, by polling or on a webhook."""
+    """A client that receives events, over a stream, by polling, or on a webhook."""
 
     id: str
     delivery: Literal["stream", "poll", "webhook"]

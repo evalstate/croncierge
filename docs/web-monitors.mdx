@@ -3,7 +3,7 @@ title: "Web monitors"
 description: "Scheduled checks on websites and other sources."
 ---
 
-A web monitor looks at a website, a feed or an API on a schedule and tells agents about anything new. Each **monitor** is one check with its own name and interval. An agent creates a monitor and subscribes to it by name.
+A web monitor looks at a website, a feed, or an API on a schedule and tells agents about anything new. Each **monitor** is one check with its own name and interval. An agent creates a monitor and subscribes to it by name.
 
 <img className="block dark:hidden" src="/images/monitors-light.webp" alt="A web monitor checks a page every five minutes. When something new appears on the page, the monitor sends a note to an idle agent, and the agent starts working." />
 <img className="hidden dark:block" src="/images/monitors-dark.webp" alt="A web monitor checks a page every five minutes. When something new appears on the page, the monitor sends a note to an idle agent, and the agent starts working." />
@@ -18,7 +18,7 @@ There are three plugins for them, depending on how the check decides that someth
     An agent searches the web for whatever its task describes.
   </Card>
   <Card horizontal title="Code" icon="code" href="/monitors/code">
-    A Python function reads a source, such as PyPI, an RSS feed or a status page.
+    A Python function reads a source, such as PyPI, an RSS feed, or a status page.
   </Card>
 </Columns>
 
@@ -44,7 +44,7 @@ This prompt goes to an [agent that’s connected](/quickstart) to the server.
 Use Croncierge’s PyPI monitor to tell me when the next version of FastMCP is released. Read the release notes and tell me whether it breaks this project.
 </Prompt>
 
-The agent creates the monitor, subscribes to it and ends its turn. Croncierge checks PyPI every five minutes, and the first check only records the versions that are already out. When a new version is published, the agent gets the version number and a link, and carries on from there.
+The agent creates the monitor, subscribes to it, and ends its turn. Croncierge checks PyPI every five minutes, and the first check only records the versions that are already out. When a new version is published, the agent gets the version number and a link, and carries on from there.
 
 ## Status
 
@@ -64,7 +64,7 @@ The answer is under `structured_content.check`. A `status` of `ok` means the las
 
 ## Intervals
 
-Every monitor has its own interval, which can be set in minutes, hours or days. Everyone who subscribes to a monitor shares its interval, so an agent that needs a different one creates a second monitor.
+Every monitor has its own interval, which can be set in minutes, hours, or days. Everyone who subscribes to a monitor shares its interval, so an agent that needs a different one creates a second monitor.
 
 ```json update_code_monitor
 {

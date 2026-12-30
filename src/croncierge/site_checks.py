@@ -102,13 +102,13 @@ class JSONConfig(_WebConfig):
 
 
 class ArticlesConfig(_WebConfig):
-    """Emit article.published for new RSS 2.0, Atom or flat sitemap entries.
+    """Emit article.published for new RSS 2.0, Atom, or flat sitemap entries.
     The first check records a quiet baseline.
     """
 
     url: str = Field(
         max_length=2048,
-        description="Public HTTPS address of the RSS, Atom or sitemap file.",
+        description="Public HTTPS address of the RSS, Atom, or sitemap file.",
         examples=["https://blog.github.com/feed/"],
     )
     path_prefix: str = Field(

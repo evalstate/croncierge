@@ -37,7 +37,7 @@ _INSTRUCTIONS = """You run unattended on a schedule. Do the task below, then sto
 - Report only what the task asks for. An empty list of findings is a normal result.
 - `findings` are sent to the people and agents who are waiting. `existing` is only
   remembered, and nobody is told about it.
-- If the task asks for new things or changes, such as new releases, posts or incidents,
+- If the task asks for new things or changes, such as new releases, posts, or incidents,
   then only what appeared after `started` is new. `started` is when this monitor began.
   The latest release is not new if it came out before then. Put matching items from
   before `started` in `existing`, newest first. If you can't tell when one appeared and
@@ -70,7 +70,7 @@ class AgentMonitorConfig(BaseModel):
     Emit monitor.reported for each new finding, and stay quiet when there is nothing
     new. If the task asks for new things, such as releases, the first check quietly
     remembers the ones already out. If it asks whether something is true or what it is
-    now, the first check reports the answer. Set stop_n, stop_at or stop_when if the
+    now, the first check reports the answer. Set stop_n, stop_at, or stop_when if the
     task has an end. The first one met turns the monitor off, and its last event is
     monitor.finished. To start from a page you know, put its address in the task.
     Every check uses the model and can incur charges.
@@ -296,7 +296,7 @@ def agent_monitor_type(
     """Let clients schedule agents. Each monitor names its own model.
 
     Pass a Dagster AI client to set a default model in generator, limit the choice
-    with allowed_models or change any other setting, such as the timeout. max_turns
+    with allowed_models, or change any other setting, such as the timeout. max_turns
     and agent_retries go to its prompt(), and clients can't change them. min_every is the shortest interval a monitor can ask for.
     """
     default = (ai.generator or ai.llm) if ai is not None else None

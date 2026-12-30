@@ -5,7 +5,7 @@ const events = new Map(); // Event ID to event. It only grows until it holds the
 const bottom = new Map(); // Name or group, or "" for all, to where older events start.
 const whole = new Map(); // Events someone opened, with their whole payload.
 const drawn = new Set();
-let shown = null; // The latest names, subscriptions and clients.
+let shown = null; // The latest names, subscriptions, and clients.
 let newest = null; // The time of the last event when the app opened. Anything later is new here.
 let reads = 0;
 

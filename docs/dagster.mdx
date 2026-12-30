@@ -8,7 +8,7 @@ keywords: ["Dagster", "polling monitors", "PostgreSQL"]
 
 ## The Dagster UI
 
-Dagster has a web page that lists every check, with its status, duration and logs. It starts with the server if Dagster’s web server is installed too. This server also lets agents create [PyPI monitors](/monitors/pypi), so there’s something to list.
+Dagster has a web page that lists every check, with its status, duration, and logs. It starts with the server if Dagster’s web server is installed too. This server also lets agents create [PyPI monitors](/monitors/pypi), so there’s something to list.
 
 ```bash
 uvx --with dagster-webserver croncierge --enable pypi
@@ -45,7 +45,7 @@ uvx fastmcp call \
 
 ## Schedules
 
-Dagster runs most monitors at round times. A five-minute monitor runs at 12:00, 12:05, 12:10 and so on, and an hourly one runs on the hour, in UTC. Intervals that don’t divide evenly into an hour or a day, such as three days, are counted from the last check. Every monitor also runs once as soon as it’s created.
+Dagster runs most monitors at round times. A five-minute monitor runs at 12:00, 12:05, 12:10, and so on, and an hourly one runs on the hour, in UTC. Intervals that don’t divide evenly into an hour or a day, such as three days, are counted from the last check. Every monitor also runs once as soon as it’s created.
 
 A check can start late if many are waiting. If one fails, the monitor keeps its place and tries again at the next interval. While the server is off, there are no checks. After a restart, a monitor can only find changes that its source still lists.
 
