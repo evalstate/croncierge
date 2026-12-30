@@ -7,7 +7,7 @@ from rich.console import Console, Group
 from rich.table import Table
 from rich.text import Text
 
-DOCS = "https://croncierge.mintlify.site"
+DOCS = "https://docs.croncierge.ai"
 
 BELL = """\
                   ⢀⢀⢀⢄⢄⢄⢄⢀⢀⢀

@@ -27,10 +27,10 @@ Both `dev docs` and `dev demo` accept `--no-open` to print the local URL without
 
 ## Contribute a monitor
 
-If you have a source in mind, start with the [list of monitors](monitors/README.md) and the [wheel example](https://croncierge.mintlify.site/monitors/code#writing-a-code-monitor). You can try your monitor from a single Python file without editing the broker.
+If you have a source in mind, start with the [list of monitors](monitors/README.md) and the [wheel example](https://docs.croncierge.ai/monitors/code#writing-a-code-monitor). You can try your monitor from a single Python file without editing the broker.
 
-1. Subclass `Monitor`, declare the payload models in `event_models`, and implement `async def poll(self, cursor)`. Return a `Batch` with the new cursor and a stable key for each change. [Test the cursor](https://croncierge.mintlify.site/testing#a-code-monitor) with local data, including the first read, a repeat, a change, a failed read, and a restart.
-2. Export `monitors` for a fixed source or [`monitor_types`](https://croncierge.mintlify.site/monitors/code#configurable-types) for a configurable one. A `MonitorType` pairs a Pydantic settings model with a factory. Croncierge generates an MCP creation tool for each type and a Dagster job for each active polling monitor. Keep credentials and raw upstream responses out of event payloads.
+1. Subclass `Monitor`, declare the payload models in `event_models`, and implement `async def poll(self, cursor)`. Return a `Batch` with the new cursor and a stable key for each change. [Test the cursor](https://docs.croncierge.ai/testing#a-code-monitor) with local data, including the first read, a repeat, a change, a failed read, and a restart.
+2. Export `monitors` for a fixed source or [`monitor_types`](https://docs.croncierge.ai/monitors/code#configurable-types) for a configurable one. A `MonitorType` pairs a Pydantic settings model with a factory. Croncierge generates an MCP creation tool for each type and a Dagster job for each active polling monitor. Keep credentials and raw upstream responses out of event payloads.
 3. Run `uv run --locked croncierge --plugin ./wheels.py` with your file. Check the tool and event schemas, then verify that an MCP subscriber receives the expected fields. See the [custom type tests](tests/test_custom_types.py) and [guide tests](tests/test_docs.py) for examples.
 
 Include a short guide with your contribution. Show how to enable the source, subscribe, and recognize a callback. Explain what counts as a change, how often the monitor checks, and what a subscriber could miss during an outage. Mention credentials, rate limits, and costs where applicable.
@@ -53,4 +53,4 @@ uvx --isolated pypi-attestations verify pypi \
   --repository https://github.com/jlowin/croncierge pypi:croncierge-0.1.0.tar.gz
 ```
 
-Before recommending installation by package name, start the verified version from an empty directory with `uvx --isolated --from 'croncierge==0.1.0' croncierge` (substitute the release version). Connect an independent MCP client, book and receive a callback, and check the installed [monitors](monitors/README.md) and [topic messages](https://croncierge.mintlify.site/messages). Keep development commands such as `dev docs` and `dev demo` tied to the checkout.
+Before recommending installation by package name, start the verified version from an empty directory with `uvx --isolated --from 'croncierge==0.1.0' croncierge` (substitute the release version). Connect an independent MCP client, book and receive a callback, and check the installed [monitors](monitors/README.md) and [topic messages](https://docs.croncierge.ai/messages). Keep development commands such as `dev docs` and `dev demo` tied to the checkout.
