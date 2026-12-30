@@ -27,7 +27,7 @@ postgres = ["psycopg[binary]>=3.2,<4"]
 
 [project.urls]
 Source = "https://github.com/jlowin/croncierge"
-Documentation = "https://croncierge.mintlify.site"
+Documentation = "https://docs.croncierge.ai"
 Issues = "https://github.com/jlowin/croncierge/issues"
 Changelog = "https://github.com/jlowin/croncierge/releases"
 
