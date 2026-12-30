@@ -4,16 +4,11 @@ from __future__ import annotations
 
 import re
 from importlib import import_module
-from importlib.util import find_spec
 from typing import Annotated, Any, TypeVar
 
 from pydantic import BaseModel, create_model
 
 Config = TypeVar("Config", bound=BaseModel)
-
-
-def installed() -> bool:
-    return find_spec("dagster_ai") is not None
 
 
 def bind(ai: Any, role: str, model: str) -> tuple[Any, Any]:
@@ -32,19 +27,20 @@ def bind(ai: Any, role: str, model: str) -> tuple[Any, Any]:
     return client, adapter
 
 
-def explain(error: Exception, model: str) -> str:
+def explain(error: Exception) -> str:
     """Say what went wrong with a model, in Dagster AI's own words."""
     errors = import_module("dagster_ai.types")
     if not isinstance(error, errors.ContextError):
         # Anything else can contain request details, such as an API key.
         return f"The model or a tool failed ({type(error).__name__})."
-    key = isinstance(error, errors.ConfigurationError) and missing_key(model)
-    return f"Dagster AI: {error}." + (f" {key}" if key else "")
+    # A decision's error starts with its request ID, which means nothing to an agent.
+    reason = re.sub(r"^[0-9a-f]{12} ", "", str(error))
+    return f"Dagster AI: {reason}."
 
 
 def missing_key(model: str) -> str | None:
     """Name the environment variable this model needs, if it isn't set here.
-    Dagster AI leaves it out of its error."""
+    Dagster AI only says so once a check runs."""
     try:
         import_module("pydantic_ai.models").infer_model(model)
     except import_module("pydantic_ai.exceptions").UserError as error:

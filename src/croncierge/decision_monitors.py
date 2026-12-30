@@ -245,7 +245,7 @@ async def _answer(ai: Any, config: DecisionMonitorConfig, evidence: str) -> bool
             nullable=True,
         )
     except Exception as error:  # noqa: BLE001 - explain() protects provider errors
-        raise MonitorError(explain(error, config.model or "")) from None
+        raise MonitorError(explain(error)) from None
 
 
 def _decider(ai: Any, model: str, threshold: float | None = None) -> Any:

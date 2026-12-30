@@ -118,8 +118,6 @@ def show(defaults: list[str], sources: list[str]) -> None:
             "\nAgent and decision monitors need an API key for the provider of each "
             "model, such as ANTHROPIC_API_KEY."
         )
-    else:
-        print("\nAgent and decision monitors need Python 3.11 to 3.13.")
 
 
 def _line(name: str, about: str, env: tuple[str, ...] = ()) -> None:

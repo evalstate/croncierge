@@ -8,8 +8,8 @@ description: Cut a Croncierge release end to end. Use when the maintainer says "
 A Croncierge release is a GitHub release on `main` titled `v<version>: <pun>`. A prerelease
 such as `v0.2.0a1` is titled with its tag alone and gets no pun. Publishing
 it creates the tag and runs `publish.yml`, which builds `croncierge`, verifies it, and
-uploads it to PyPI through the `pypi` environment. The version is
-set in `pyproject.toml`, and the workflow rejects a tag that doesn't match it.
+uploads it to PyPI through the `pypi` environment. The version
+comes from the tag, so there is nothing to bump.
 PyPI files are immutable, so a bad release gets a follow-up patch, never a re-tag.
 
 Agents prepare the release and stop at a draft. The maintainer picks the title, signs
@@ -57,8 +57,8 @@ the direct link to that item with one line on what approving it does.
    loosenings, new defaults, new capabilities, and dependency changes. Compare
    `pyproject.toml` and the public `__all__` with `v<prev>`, since a dropped dependency
    or export can break users without a PR saying so. Each tightening, new default, or
-   removal gets a sentence in the notes with what to do about it. Recommend a patch or
-   minor version; the maintainer decides.
+   removal goes to the maintainer with what to do about it. Step 5 says which ones belong
+   in the notes. Recommend a patch or minor version; the maintainer decides.
 
 3. **Check everything.** CI must be green on the commit being released:
    `gh run list --branch main --limit 5`. Then test the package a user will get, from
@@ -83,19 +83,25 @@ the direct link to that item with one line on what approving it does.
    `gh release list --limit 60` here and in `PrefectHQ/fastmcp` to avoid repeats.
 
 5. **Write the notes** in a file outside the repository, with no heading, because the
-   release title is the heading. A patch gets a sentence or two. A minor release gets a
-   few paragraphs that lead with what users can now do, one runnable example, and a
-   **Before upgrading** list when anything from step 2 needs action. Leave out how the
-   release was made: test runs, retries, reverts, and review rounds. When people other
-   than the maintainer contributed, thank them and include the count.
+   release title is the heading. Before drafting, read the published notes of several
+   FastMCP point releases, such as v3.1.0, v3.3.0 and v3.4.0, and match their length.
+
+   A patch gets a sentence or two. A minor release gets one or two short paragraphs,
+   about 60 to 150 words in total. The first sentence names the version and says what the
+   main feature does. The rest lists the other changes with their API names. State each
+   change plainly, in the third person. Leave out code blocks, sample data, scenarios that
+   motivate a feature, and claims about how good or important it is. The docs hold the
+   examples, so link to them.
+
+   Add a **Before upgrading** list when a change from step 2 will break setups people
+   already run. While the project has few users, tell the maintainer about smaller changes
+   and leave them out of the notes. Leave out how the release was made: test runs, retries,
+   reverts, and review rounds. When people other than the maintainer contributed, thank
+   them and include the count.
 
    Get sign-off on the title and notes together before creating anything on GitHub.
 
-6. **Set the version.** `uv version <new>` updates `pyproject.toml` and `uv.lock`. Land
-   that through a PR and wait for `main` to pass. Skip this when `main` already has the
-   version being released.
-
-7. **Draft the release.** After sign-off (for the first release, drop
+6. **Draft the release.** After sign-off (for the first release, drop
    `--notes-start-tag`):
 
    ```bash
@@ -108,7 +114,7 @@ the direct link to that item with one line on what approving it does.
    recreate it if a later change has to be included. Check that the compare link at the
    bottom reads `v<prev>...v<new>`, then send the maintainer the draft's link.
 
-8. **Watch the publish run** once the maintainer publishes, and send its link if the
+7. **Watch the publish run** once the maintainer publishes, and send its link if the
    `pypi` environment is waiting for approval.
 
    ```bash
@@ -121,8 +127,8 @@ the direct link to that item with one line on what approving it does.
 
 ## Gotchas
 
-- Prereleases upload to PyPI like any release. Give them a PEP 440 version such as
-  `0.2.0a1`, pass `--prerelease`, and keep the notes short.
+- Prereleases upload to PyPI like any release. Tag them with a PEP 440 version such
+  as `v0.2.0a1`, pass `--prerelease`, and keep the notes short.
 - The workflow only publishes commits that are already on `main`.
 - Without `--notes-start-tag`, a prerelease tag can become the start of the change list
   and silently shorten it.

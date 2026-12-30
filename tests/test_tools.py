@@ -9,8 +9,6 @@ from fastmcp.exceptions import ToolError
 from fastmcp_events import EventsClientExtension, list_events
 from support import EVENT_NAMES, build_server
 
-from croncierge._ai import installed
-
 
 @pytest.fixture
 async def client(tmp_path):
@@ -41,7 +39,6 @@ async def test_standalone_tool_surface(client):
         f"{verb}_{kind}_monitor{'s' if verb == 'list' else ''}"
         for verb in ("create", "list", "get", "update", "delete")
         for kind in ("agent", "decision")
-        if installed()
     }
     assert set(tools) == monitors | {
         "list_clocks",

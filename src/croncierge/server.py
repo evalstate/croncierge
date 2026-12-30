@@ -100,8 +100,7 @@ class Croncierge(FastMCP):
 
     plugins lists exactly what this server offers, such as [Messages(), Tasks()].
     Leave it out for messages, tasks, clocks, pings, activity, decision monitors and
-    agent monitors, and use add_plugin to add one to those. Decision and agent monitors
-    need Python 3.11 to 3.13.
+    agent monitors, and use add_plugin to add one to those.
     """
 
     def __init__(

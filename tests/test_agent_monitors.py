@@ -35,10 +35,10 @@ def test_agent_configuration():
 
 @pytest.fixture
 def local(monkeypatch):
-    sdk = pytest.importorskip("dagster_ai")
-    models = pytest.importorskip("pydantic_ai.models")
-    function = pytest.importorskip("pydantic_ai.models.function")
-    messages = pytest.importorskip("pydantic_ai.messages")
+    sdk = import_module("dagster_ai")
+    models = import_module("pydantic_ai.models")
+    function = import_module("pydantic_ai.models.function")
+    messages = import_module("pydantic_ai.messages")
 
     class Local(sdk.AI):
         def adapters(self):
@@ -310,7 +310,7 @@ def test_operator_can_set_a_default_and_limit_models(local):
     bind, _, _ = local
     kind = bind(allowed_models=["local"])
     assert kind.config_model(task=TASK).model == "local"
-    with pytest.raises(ValueError, match="denied"):
+    with pytest.raises(ValueError, match="not in allowed_models"):
         kind.build(agent(task=TASK, model="other"))
     assert "model" in bind(generator=None).config_model.model_json_schema()["required"]
 
@@ -442,7 +442,7 @@ async def test_agent_guide_example(tmp_path, local):
     }
 
 
-async def test_dagster_ai_offers_agent_monitors(tmp_path, local, monkeypatch):
+async def test_agent_monitors_are_on_by_default(tmp_path, local):
     async def tools(name, **settings):
         server = Croncierge(tmp_path / name, scheduler="local", **settings)
         async with Client(server) as client:
@@ -451,8 +451,6 @@ async def test_dagster_ai_offers_agent_monitors(tmp_path, local, monkeypatch):
     offered = await tools("on.db")
     assert "model" in offered["create_agent_monitor"].input_schema["required"]
     assert "create_agent_monitor" not in await tools("off.db", plugins=[])
-    monkeypatch.setattr("croncierge._builtin.installed", lambda: False)
-    assert "create_agent_monitor" not in await tools("plain.db")
 
 
 async def test_saved_question_explains_the_replacement(tmp_path, local):

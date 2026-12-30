@@ -11,7 +11,6 @@ from test_plugins import call, sent, store, until  # noqa: F401
 from test_postgres import dsn  # noqa: F401
 
 from croncierge import Clocks, CodeMonitors, Croncierge, Messages, Tasks
-from croncierge._ai import installed
 from croncierge._builtin import default_plugins
 from croncierge._library import ABOUT
 from croncierge.broker import datetime as real_datetime
@@ -53,10 +52,9 @@ OWNED = {
         {"code-monitors"},
     ),
 }
-if installed():
-    for kind in ("agent", "decision"):
-        names = {f"{verb}_{kind}_monitor" for verb in ("create", "get", "delete")}
-        OWNED[f"{kind}-monitors"] = (names, {f"{kind}-monitors"})
+for kind in ("agent", "decision"):
+    names = {f"{verb}_{kind}_monitor" for verb in ("create", "get", "delete")}
+    OWNED[f"{kind}-monitors"] = (names, {f"{kind}-monitors"})
 
 
 def without(*names):

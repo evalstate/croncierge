@@ -1,6 +1,6 @@
 [project]
 name = "croncierge"
-version = "0.1.0a2"
+dynamic = ["version"]
 description = "Wake-up calls for agents."
 readme = "PYPI.md"
 license = "Apache-2.0"
@@ -9,8 +9,7 @@ requires-python = ">=3.11"
 dependencies = [
     "fastmcp[events]==4.2.11",
     "dagster>=1.13.33,<1.14",
-    # Dagster AI does not support Python 3.14 yet. Monitors that use a model are off there.
-    "dagster-ai[typesafe]>=0.1.0,<0.2; python_version < '3.14'",
+    "dagster-ai[typesafe]>=0.2.0,<0.3",
     "httpx2>=2.18,<3",
     "packaging>=24.2",
     "cronsim>=2.9,<3",
@@ -35,8 +34,21 @@ Changelog = "https://github.com/jlowin/croncierge/releases"
 croncierge = "croncierge.cli:main"
 
 [build-system]
-requires = ["uv_build>=0.9,<0.14"]
-build-backend = "uv_build"
+requires = ["hatchling", "uv-dynamic-versioning>=0.7.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "uv-dynamic-versioning"
+
+[tool.uv-dynamic-versioning]
+vcs = "git"
+style = "pep440"
+bump = true
+# For a checkout without the release tags, such as a shallow clone in CI.
+fallback-version = "0.0.0"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "PYPI.md"]
 
 [dependency-groups]
 browser = [

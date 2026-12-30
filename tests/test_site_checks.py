@@ -247,7 +247,6 @@ async def test_ordinary_addresses_are_requested_as_written(
 
 
 async def test_articles_and_links_keep_their_query(upstream):
-    pytest.importorskip("dagster_ai")
     item = ORIGIN + "/item?id="
     feed = check("articles", path_prefix="/item")
     upstream.extend([rss(item + "1"), rss(item + "1", item + "2")])
@@ -289,7 +288,7 @@ async def test_custom_statuspage(upstream):
 
 
 async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
-    dagster_ai = pytest.importorskip("dagster_ai")
+    dagster_ai = import_module("dagster_ai")
     monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
     with pytest.raises(ValueError, match="model"):
         check("decision", question="Is there an incident?")
@@ -339,7 +338,7 @@ async def test_dagster_ai_decisions_with_offline_adapter(upstream, monkeypatch):
             allowed_models=["fixture"],
             allow_external=False,
         )
-        with pytest.raises(ValueError, match="denied"):
+        with pytest.raises(ValueError, match="not in allowed_models"):
             check("decision", ai=ai, question="Is it?", model="typesafe:jev-latest")
         return check("decision", ai=ai, question="Is there an incident?")
 
@@ -733,7 +732,7 @@ def listing(*posts, extra=""):
 
 @pytest.fixture
 def decider():
-    dagster_ai = pytest.importorskip("dagster_ai")
+    dagster_ai = import_module("dagster_ai")
     asked = []
 
     class Offline(dagster_ai.DecisionAdapter):
@@ -807,10 +806,9 @@ async def test_decision_asks_only_about_new_links(upstream, decider):
 
 
 async def test_ordinary_language_model_answers(upstream, monkeypatch):
-    pytest.importorskip("dagster_ai")
-    models = pytest.importorskip("pydantic_ai.models")
-    function = pytest.importorskip("pydantic_ai.models.function")
-    messages = pytest.importorskip("pydantic_ai.messages")
+    models = import_module("pydantic_ai.models")
+    function = import_module("pydantic_ai.models.function")
+    messages = import_module("pydantic_ai.messages")
 
     def reply(history, info):
         # An ordinary model estimates how likely a yes is.
@@ -842,16 +840,16 @@ async def test_ordinary_language_model_answers(upstream, monkeypatch):
     ],
 )
 async def test_missing_key_is_named(upstream, monkeypatch, model, key):
-    pytest.importorskip("dagster_ai")
     monkeypatch.delenv(key, raising=False)
     upstream.append("outage")
     feed = check("decision", question="Is it down?", model=model)
-    with pytest.raises(MonitorError, match=f"Set {key} where the checks run"):
+    with pytest.raises(
+        MonitorError, match=f"^Dagster AI: decide: {model}: set {key} on"
+    ):
         await feed.read(None)
 
 
 def test_links_alone_need_no_model():
-    pytest.importorskip("dagster_ai")
     feed = check("decision", url=BLOG, links="/blog/")
     assert feed.timeout == 60
     with pytest.raises(ValueError, match="Name the model"):
@@ -982,7 +980,6 @@ async def test_redirect_stays_within_the_operators_sites(upstream, decider):
 
 
 async def test_links_are_found_where_the_page_moved(upstream):
-    pytest.importorskip("dagster_ai")
     feed = check("decision", url=BLOG, links="/blog/")
     upstream.append(listing("one"))
     first = await feed.read(None)
@@ -1058,7 +1055,6 @@ def test_sites_limit_what_decision_monitors_read(decider):
 
 
 def test_checks_use_the_operators_limits():
-    pytest.importorskip("dagster_ai")
     ai = import_module("dagster_ai").AI(
         decision_model="openai:gpt-6-luna",
         fallbacks={"decide": "typesafe:jev-latest"},

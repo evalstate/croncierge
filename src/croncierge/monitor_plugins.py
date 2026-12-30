@@ -10,7 +10,7 @@ from typing import Annotated, Any, ClassVar, TypeVar
 
 from pydantic import Field
 
-from ._ai import installed, missing_key, reads_keys
+from ._ai import missing_key, reads_keys
 from ._details import Details, Limit, Offset, Status, Summary
 from ._named import DELETES, READS, NamedPlugin
 from ._producers import declarations
@@ -194,7 +194,6 @@ class DecisionMonitors(_ModelMonitors):
             max_new_links: How many new links to ask the model about in one check. The
                 rest wait for the next one.
         """
-        _needs_dagster_ai(ai)
         super().__init__(
             "A yes or no about a page you can name: create_decision_monitor.", ai
         )
@@ -253,7 +252,6 @@ class AgentMonitors(_ModelMonitors):
             max_turns: Dagster AI's max_turns for every monitor.
             agent_retries: Dagster AI's agent_retries for every monitor.
         """
-        _needs_dagster_ai(ai)
         super().__init__(
             "News you would have to search for: create_agent_monitor sends an agent to "
             "find it. Prefer another tool when one fits, since each check runs a model.",
@@ -357,14 +355,6 @@ class CodeMonitors(MonitorPlugin):
         )
 
 
-def _needs_dagster_ai(ai: Any) -> None:
-    if ai is None and not installed():
-        raise ValueError(
-            "Decision and agent monitors need Dagster AI, which works on Python 3.11 to "
-            "3.13."
-        )
-
-
 def _a(what: str) -> str:
     return f"an {what}" if what[0] in "aeiou" else f"a {what}"
 
@@ -400,8 +390,6 @@ def worker_types() -> tuple[MonitorType[Any], ...]:
     """Every included type on a team's own Dagster workers, with the limits set there."""
     limits = {"sites": None} | json.loads(os.getenv(LIMITS) or "{}")
     checks = _included(limits["sites"])
-    if not installed():
-        return checks
     return (
         *checks,
         decision_monitor_type(
