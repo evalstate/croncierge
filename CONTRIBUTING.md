@@ -1,6 +1,6 @@
 # Contributing to Croncierge
 
-From a checkout, use [uv](https://docs.astral.sh/uv/getting-started/installation/) to run the checks. Croncierge supports Python 3.11 and later. CI runs on 3.14. The lockfile pins FastMCP 4.2.11 and its experimental Events API.
+From a checkout, use [uv](https://docs.astral.sh/uv/getting-started/installation/) to run the checks. Croncierge supports Python 3.11 and later. CI runs on 3.11 and 3.14. The lockfile pins FastMCP 4.2.11 and its experimental Events API.
 
 ```bash
 uv run --locked ruff format --check .

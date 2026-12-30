@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field
 from support import Message, build_server
 
 from croncierge import CodeMonitors, MonitorType, monitor
-from croncierge._ai import installed
 from croncierge._creation import creation_tool_name
 
 
@@ -40,7 +39,7 @@ async def test_discovery_comes_from_this_servers_models(tmp_path):
     async with Client(left) as custom, Client(right) as standard:
         tools = {t.name: t for t in await custom.list_tools()}
         others = {t.name: t for t in await standard.list_tools()}
-        assert len(others) == 41 + 10 * installed()
+        assert len(others) == 51
         assert set(tools) - set(others) == {"create_observations_monitor"}
         assert set(tools) > set(others)
         assert {

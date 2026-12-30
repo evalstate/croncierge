@@ -48,10 +48,10 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.12"
+          python-version: "3.11"
           enable-cache: true
-      - name: Test with Dagster AI, which needs Python below 3.14
-        run: uv run --locked --python 3.12 pytest -q
+      - name: Test on Python 3.11, the oldest supported version
+        run: uv run --locked --python 3.11 pytest -q
 
   dagster:
     name: Embedded Dagster

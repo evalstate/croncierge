@@ -1,6 +1,6 @@
 [project]
 name = "croncierge"
-version = "0.1.0a2"
+version = "0.2.0"
 description = "Wake-up calls for agents."
 readme = "PYPI.md"
 license = "Apache-2.0"
@@ -9,8 +9,7 @@ requires-python = ">=3.11"
 dependencies = [
     "fastmcp[events]==4.2.11",
     "dagster>=1.13.33,<1.14",
-    # Dagster AI does not support Python 3.14 yet. Monitors that use a model are off there.
-    "dagster-ai[typesafe]>=0.1.0,<0.2; python_version < '3.14'",
+    "dagster-ai[typesafe]>=0.2.0,<0.3",
     "httpx2>=2.18,<3",
     "packaging>=24.2",
     "cronsim>=2.9,<3",

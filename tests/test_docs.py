@@ -38,7 +38,6 @@ from croncierge import (
     public_sources,
     weather,
 )
-from croncierge._ai import installed
 from croncierge._http import PublicMonitor
 from croncierge.broker import Broker
 from croncierge.definitions import Definition
@@ -82,10 +81,6 @@ async def test_tool_reference_examples_work_through_mcp(tmp_path, monkeypatch):
     shared = [name for name in tools if "code_monitor" in name]
     for kind in ("agent", "decision"):
         tools |= {name.replace("code", kind): tools[name] for name in shared}
-    if not installed():
-        # Dagster AI needs Python below 3.14.
-        gone = re.compile("_(agent|decision)_monitor")
-        tools = {name: args for name, args in tools.items() if not gone.search(name)}
     async with Client(build_server(tmp_path / "demo.db")) as client:
         assert set(tools) == {tool.name for tool in await client.list_tools()}
         for name, args in tools.items():

@@ -82,11 +82,11 @@ There are two sorts of model to choose from. A decision model such as `typesafe:
 
 ## Server setup
 
-The server needs an API key for the model’s provider. [Dagster AI](https://pypi.org/project/dagster-ai/), which makes the calls, runs on Python 3.11 to 3.13.
+The server needs an API key for the model’s provider. [Dagster AI](https://pypi.org/project/dagster-ai/) makes the calls.
 
 ```bash
 export OPENAI_API_KEY=...
-uvx --python 3.12 croncierge
+uvx croncierge
 ```
 
 Decision monitors are on by default, and `--disable decision-monitors` turns them off.

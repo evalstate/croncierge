@@ -87,11 +87,11 @@ The agent decides whether something is new, so it sometimes repeats a finding in
 
 ## Server setup
 
-The server needs an API key for the model’s provider. [Dagster AI](https://pypi.org/project/dagster-ai/), which runs the agent, works on Python 3.11 to 3.13.
+The server needs an API key for the model’s provider. [Dagster AI](https://pypi.org/project/dagster-ai/) runs the agent.
 
 ```bash
 export ANTHROPIC_API_KEY=...
-uvx --python 3.12 croncierge
+uvx croncierge
 ```
 
 Agent monitors are on by default, and `--disable agent-monitors` turns them off.

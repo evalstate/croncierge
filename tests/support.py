@@ -22,7 +22,6 @@ from croncierge import (
     DecisionMonitors,
     Messages,
 )
-from croncierge._ai import installed
 from croncierge._builtin import default_plugins
 from croncierge._producers import check, worker_source
 from croncierge.definitions import CODE_MONITORS, MONITORS
@@ -87,9 +86,7 @@ def build_server(
             sites=sites,
         ),
     }
-    # As in the default list, these need Dagster AI.
-    if installed():
-        made["decision-monitors"] = lambda: DecisionMonitors(sites=sites)
+    made["decision-monitors"] = lambda: DecisionMonitors(sites=sites)
     if not monitors:
         off = {*off, *MONITORS}
     off = {*off, *(each.name for each in also)}

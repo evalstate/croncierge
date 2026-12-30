@@ -283,7 +283,7 @@ class _Agent(PublicMonitor):
                 **self.limits,
             )
         except Exception as error:  # noqa: BLE001 - explain() protects provider errors
-            raise MonitorError(explain(error, self.config.model)) from None
+            raise MonitorError(explain(error)) from None
 
 
 def agent_monitor_type(

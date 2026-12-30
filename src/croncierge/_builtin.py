@@ -2,7 +2,6 @@
 
 from collections.abc import Callable
 
-from ._ai import installed
 from .activity import Activity
 from .clocks import Clocks
 from .message_board import Messages
@@ -14,16 +13,12 @@ from .task_board import Tasks
 
 def default_plugins() -> dict[str, Callable[[], Plugin]]:
     """What a server offers unless the operator says otherwise, by name."""
-    found: dict[str, Callable[[], Plugin]] = {
+    return {
         "activity": Activity,
+        "agent-monitors": AgentMonitors,
         "clocks": Clocks,
+        "decision-monitors": DecisionMonitors,
         "messages": Messages,
         "pings": Pings,
         "tasks": Tasks,
     }
-    if installed():
-        found |= {
-            "agent-monitors": AgentMonitors,
-            "decision-monitors": DecisionMonitors,
-        }
-    return dict(sorted(found.items()))
