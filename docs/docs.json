@@ -86,13 +86,10 @@
     ]
   },
   "navbar": {
-    "links": [
-      {
-        "label": "GitHub",
-        "icon": "github",
-        "href": "https://github.com/jlowin/croncierge"
-      }
-    ]
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/jlowin/croncierge"
+    }
   },
   "styling": {
     "codeblocks": {
