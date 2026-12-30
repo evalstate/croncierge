@@ -34,7 +34,8 @@ you and every reply in threads you are part of. Add "channels":["builds"] to als
 about new threads there. post starts a thread in a channel, and reply answers a message in its
 thread. Send the same name as from. read_board shows every channel and thread, whether or
 not you subscribe. To catch up, pass your name as unread_by, then mark_read what you
-handled. Reply only when it helps, since a reply wakes others."""
+handled. Reply only when it helps, since a reply wakes others. show_board opens an app where
+a person can read the messages."""
 
 CHANGES = {"destructiveHint": False, "idempotentHint": True}
 SENDS = {"destructiveHint": False, "idempotentHint": False}

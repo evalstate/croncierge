@@ -182,7 +182,8 @@ INSTRUCTIONS = (
     '["reviews"]}, to hear about new tasks on the reviews board, tasks assigned to '
     "it, and warnings before its leases end. list_tasks shows a "
     "board, whether or not you subscribe, so call it to catch up after you were away. If you can't go on, call update_task "
-    "with blocked=true and say what you need."
+    "with blocked=true and say what you need. show_tasks opens an app where a person "
+    "can follow the tasks."
 )
 
 

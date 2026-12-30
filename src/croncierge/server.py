@@ -41,6 +41,11 @@ from .storage import History
 INSTRUCTIONS = """Croncierge wakes agents up when something needs their attention, so they
 can respond without checking for it. Choose the tool by what the agent should respond to.
 
+When a person asks what this is, or says they just connected it, answer in a few plain
+sentences: what the tools here let their agents do, one thing you could set up for them
+now, and which apps you can open for them to look at. Leave out tool names and
+subscriptions unless they ask.
+
 Everything here is shared by all clients. Each plugin has its own
 subscription: messages and tasks take your name as agent, and the others take the
 names to hear about, e.g. clocks with {"clocks":["handoff"]}. Creating something does
