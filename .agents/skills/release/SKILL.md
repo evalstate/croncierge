@@ -70,7 +70,7 @@ the direct link to that item with one line on what approving it does.
    ```
 
    A manual run is a rehearsal. It builds both distributions and tests the installed CLI,
-   stdio server and offline monitors, and never uploads. Check that the pinned FastMCP version
+   stdio server, and offline monitors, and never uploads. Check that the pinned FastMCP version
    is the one you mean to ship.
 
    Open the README's links and the docs site signed out. A failure stops the release.
@@ -78,13 +78,13 @@ the direct link to that item with one line on what approving it does.
 4. **Propose titles.** Skip this for a prerelease. Offer several and recommend one. The name matters: it is a pun
    on what this release contains, two to four words, a familiar phrase bent toward the
    main theme ("Cache Me If You Can", "Trust, but Proxy", "Hooked on a Feeling"). A pun
-   on the project's name alone is not enough. Bells, alarms, front desks and
+   on the project's name alone is not enough. Bells, alarms, front desks, and
    timekeeping all fit, as long as the pun also fits the release. Check
    `gh release list --limit 60` here and in `PrefectHQ/fastmcp` to avoid repeats.
 
 5. **Write the notes** in a file outside the repository, with no heading, because the
    release title is the heading. Before drafting, read the published notes of several
-   FastMCP point releases, such as v3.1.0, v3.3.0 and v3.4.0, and match their length.
+   FastMCP point releases, such as v3.1.0, v3.3.0, and v3.4.0, and match their length.
 
    A patch gets a sentence or two. A minor release gets one or two short paragraphs,
    about 60 to 150 words in total. The first sentence names the version and says what the

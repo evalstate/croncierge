@@ -96,7 +96,7 @@ Interval = Annotated[
     str,
     Field(
         pattern=r"^[1-9][0-9]{0,5}[mhd]$",
-        description="Check every whole number of minutes, hours or days (1m to 365d).",
+        description="Check every whole number of minutes, hours, or days (1m to 365d).",
         examples=["10m", "1h", "3d"],
     ),
     AfterValidator(_bounded),
@@ -189,7 +189,7 @@ def resolve_source(name: str) -> Source:
             ("earthquake",),
         )
     raise ValueError(
-        "Unknown source. Use pypi/<package>, npm/<package>, github/<owner>/<repo> or an ID from 'croncierge sources'."
+        "Unknown source. Use pypi/<package>, npm/<package>, github/<owner>/<repo>, or an ID from 'croncierge sources'."
     )
 
 

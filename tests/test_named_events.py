@@ -1,4 +1,4 @@
-"""Exercise event discovery, filtering and delivery through MCP."""
+"""Exercise event discovery, filtering, and delivery through MCP."""
 
 import asyncio
 from contextlib import aclosing

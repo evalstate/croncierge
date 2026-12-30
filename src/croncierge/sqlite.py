@@ -1,4 +1,4 @@
-"""Saved settings, producer checkpoints and one ordered event log for SQLite and PostgreSQL."""
+"""Saved settings, producer checkpoints, and one ordered event log for SQLite and PostgreSQL."""
 
 from __future__ import annotations
 
@@ -315,7 +315,7 @@ def _legacy_schedule(db: Transaction, schedule: Schedule) -> Definition:
     )
 
 
-# Tables keep the names they were created with. A feed is a channel, clock, board or
+# Tables keep the names they were created with. A feed is a channel, clock, board, or
 # monitor, and an amenity is a plugin.
 _SCHEMA = """
         CREATE TABLE IF NOT EXISTS feeds (
@@ -418,7 +418,7 @@ class SQLStore(ABC):
                         and previous.checkpoint_config != feed.checkpoint_config
                     ):
                         raise ValueError(f"{feed.name} conflicts with something saved.")
-                    # Preserve current settings, progress, deadlines and any pause
+                    # Preserve current settings, progress, deadlines, and any pause
                     # across restarts.
                     config = (
                         feed.config if feed.type == "installed" else previous.config
@@ -745,7 +745,7 @@ class SQLStore(ABC):
             ):
                 return False
             if poll_retry_after is not None:
-                # One atomic acknowledgement covers the check, cursor and all events.
+                # One atomic acknowledgement covers the check, cursor, and all events.
                 stamp = now.timestamp()
                 if not db.execute(
                     """UPDATE feed_polls SET checked=?,retry_after=?,

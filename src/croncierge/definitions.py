@@ -1,4 +1,4 @@
-"""Saved channels, clocks and monitors, and the types of monitor a server offers."""
+"""Saved channels, clocks, and monitors, and the types of monitor a server offers."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ class ClockConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     when: str = Field(
-        description="A delay (in 20m), an interval (every 5m), an ISO time or five-field cron.",
+        description="A delay (in 20m), an interval (every 5m), an ISO time, or five-field cron.",
         examples=["in 20m", "every 1h", "2028-06-12T09:00", "0 9 * * 1-5"],
     )
     timezone: str | None = Field(
@@ -179,7 +179,7 @@ class CatalogConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     source: str = Field(
-        description="Public source ID, such as pypi/<package>, npm/<package> or github/<owner>/<repo>.",
+        description="Public source ID, such as pypi/<package>, npm/<package>, or github/<owner>/<repo>.",
         examples=["statuspage/github", "earthquake/4.5", "pypi/fastmcp"],
     )
     every: Interval | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -470,7 +470,7 @@ class Definition(BaseModel):
         stops = (stop_n, stop_at)
         if all(v is None for v in (config, paused, snooze_until, retention, *stops)):
             raise ValueError(
-                "Supply config, paused, snooze_until, retention, stop_n or stop_at."
+                "Supply config, paused, snooze_until, retention, stop_n, or stop_at."
             )
         if self.completed_at:
             raise ValueError("This has completed. Create a new one.")

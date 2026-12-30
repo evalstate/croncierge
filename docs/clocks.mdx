@@ -33,7 +33,7 @@ Setting `preview` to `true` returns the next three times without creating a cloc
 
 ## Delays and dates
 
-Delays use a whole number and a unit, which can be `s`, `m`, `h` or `d`. Words work too, as in `in 20 minutes`. The longest delay is 366 days. This clock goes off after a minute, and `context` holds extra data that comes back with the note.
+Delays use a whole number and a unit, which can be `s`, `m`, `h`, or `d`. Words work too, as in `in 20 minutes`. The longest delay is 366 days. This clock goes off after a minute, and `context` holds extra data that comes back with the note.
 
 ```json create_clock
 {
@@ -60,7 +60,7 @@ Dates have to be in the future. When clocks go forward in spring, some local tim
 
 ## Intervals
 
-`start` and `stop_at` set the first and last time of an interval, and both are included. They can be dates or delays. This clock goes off at 9:00, 9:10 and 9:20.
+`start` and `stop_at` set the first and last time of an interval, and both are included. They can be dates or delays. This clock goes off at 9:00, 9:10, and 9:20.
 
 ```json create_clock
 {
@@ -79,7 +79,7 @@ A clock is `completed` after its last event and disappears a day later.
 
 ## Cron rules
 
-A cron rule has five fields, for the minute, hour, day of the month, month and day of the week. It always needs a `timezone`, and it can have a `start` and a `stop_at` too. This clock goes off at nine on weekday mornings in New York.
+A cron rule has five fields, for the minute, hour, day of the month, month, and day of the week. It always needs a `timezone`, and it can have a `start` and a `stop_at` too. This clock goes off at nine on weekday mornings in New York.
 
 ```json create_clock
 {

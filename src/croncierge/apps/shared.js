@@ -181,7 +181,7 @@ function clock(iso) {
   return node;
 }
 
-// Agents often write Markdown. Show its code, bold text and links, and leave the rest.
+// Agents often write Markdown. Show its code, bold text, and links, and leave the rest.
 function prose(text) {
   const node = el("div", "prose");
   const marks = /```[^\n`]*\n([\s\S]*?)\n?```\n?|`([^`\n]+)`|\*\*([^*\n]+)\*\*|https?:\/\/[^\s<>"'`]+/g;
@@ -206,7 +206,7 @@ function prose(text) {
   return node;
 }
 
-// Keep each unchanged node, with its focus, selected text and open details.
+// Keep each unchanged node, with its focus, selected text, and open details.
 function reconcile(parent, items, draw) {
   const old = new Map([...parent.children].map((node) => [node.dataset.key, node]));
   let place = parent.firstElementChild;

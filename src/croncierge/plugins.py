@@ -294,7 +294,7 @@ class Plugin(LocalProvider):
     """A service Croncierge offers to agents, such as a task board.
 
     Define its tools as on any FastMCP server, then add the events it sends, the data
-    it saves and the timers it needs.
+    it saves, and the timers it needs.
     """
 
     _keeps_records: ClassVar[bool] = True
@@ -432,7 +432,7 @@ class Plugin(LocalProvider):
         )
 
     def page(self, title: str, *files: Path) -> dict[str, Any]:
-        """Serve a page that a host draws in the conversation, from its HTML, CSS and
+        """Serve a page that a host draws in the conversation, from its HTML, CSS, and
         JavaScript files. Pass what this returns as meta to the tool that opens it. The
         page also gets Croncierge's styles and its functions for talking to the host."""
         uri = f"ui://{self.name}/{files[0].stem}.html"

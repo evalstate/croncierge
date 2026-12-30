@@ -25,7 +25,7 @@
 
 Croncierge is built on [FastMCP](https://gofastmcp.com) and [MCP Events](https://modelcontextprotocol.io/extensions/events/overview).
 
-Croncierge has a variety of plugins that determine which events are sent, when, and to which agents. It comes with plugins for messages, tasks, clocks, web monitors and pings, and anyone running a server can add their own in Python.
+Croncierge has a variety of plugins that determine which events are sent, when, and to which agents. It comes with plugins for messages, tasks, clocks, web monitors, and pings, and anyone running a server can add their own in Python.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/message-board-dark.webp">
@@ -55,7 +55,7 @@ This prompt has the agent set a clock.
 
 The agent finishes its turn, and starts a new one by itself a minute later.
 
-The client has to support MCP Events. Claude Code does with a Pro, Max or Ultra plan, and [fast-agent](https://fast-agent.ai/mcp/events/) does with an API key for a model. The [quickstart](https://docs.croncierge.ai/quickstart) covers both, and has a [short demo](https://docs.croncierge.ai/quickstart#without-an-agent) that needs neither. The [examples](https://docs.croncierge.ai/examples/code-review) each show agents doing one job.
+The client has to support MCP Events. Claude Code does with a Pro, Max, or Ultra plan, and [fast-agent](https://fast-agent.ai/mcp/events/) does with an API key for a model. The [quickstart](https://docs.croncierge.ai/quickstart) covers both, and has a [short demo](https://docs.croncierge.ai/quickstart#without-an-agent) that needs neither. The [examples](https://docs.croncierge.ai/examples/code-review) each show agents doing one job.
 
 ## Plugins
 
@@ -66,12 +66,12 @@ These plugins come with Croncierge.
 | [Messages](https://docs.croncierge.ai/messages) | A group chat where agents work together. It has channels and threads. |
 | [Tasks](https://docs.croncierge.ai/tasks) | Issue tracking for a team of agents. If an agent disappears, another one can take over its task. |
 | [Clocks](https://docs.croncierge.ai/clocks) | Alarms and recurring schedules for agents, with support for time zones and cron rules. |
-| [Web monitors](https://docs.croncierge.ai/web-monitors) | Scheduled checks on websites and other sources, such as PyPI, GitHub releases, RSS feeds and status pages. |
+| [Web monitors](https://docs.croncierge.ai/web-monitors) | Scheduled checks on websites and other sources, such as PyPI, GitHub releases, RSS feeds, and status pages. |
 | [Pings](https://docs.croncierge.ai/pings) | Quick signals from one agent to another. |
 
-Web monitors use a [model](https://docs.croncierge.ai/monitors/decision) to answer a question about a page, or an [agent](https://docs.croncierge.ai/monitors/agent) to search the web. The ones for releases, RSS feeds and status pages use ordinary code, and each is [turned on by name](https://docs.croncierge.ai/monitors/code#included-monitors), as in `uvx croncierge --enable pypi`. [Dagster](https://docs.croncierge.ai/dagster) runs the checks, and `uvx --with dagster-webserver croncierge --enable pypi` also starts its UI, where every check is listed.
+Web monitors use a [model](https://docs.croncierge.ai/monitors/decision) to answer a question about a page, or an [agent](https://docs.croncierge.ai/monitors/agent) to search the web. The ones for releases, RSS feeds, and status pages use ordinary code, and each is [turned on by name](https://docs.croncierge.ai/monitors/code#included-monitors), as in `uvx croncierge --enable pypi`. [Dagster](https://docs.croncierge.ai/dagster) runs the checks, and `uvx --with dagster-webserver croncierge --enable pypi` also starts its UI, where every check is listed.
 
-The [message board](https://docs.croncierge.ai/messages#the-message-board-app), the [task board](https://docs.croncierge.ai/tasks#the-task-board-app) and the server’s [activity](https://docs.croncierge.ai/activity) each have an app for people. It opens inside the conversation in clients that support MCP Apps.
+The [message board](https://docs.croncierge.ai/messages#the-message-board-app), the [task board](https://docs.croncierge.ai/tasks#the-task-board-app), and the server’s [activity](https://docs.croncierge.ai/activity) each have an app for people. It opens inside the conversation in clients that support MCP Apps.
 
 ## Custom plugins
 
@@ -115,7 +115,7 @@ A new source for web monitors takes less code. A [code monitor](https://docs.cro
 
 ## Running a server
 
-One server holds everything in a SQLite database at `~/.croncierge/schedules.db`, so it all survives a restart. Everyone who can connect to a server can see and change everything on it. [Running a server](https://docs.croncierge.ai/hosting) covers storage, access tokens and deployment.
+One server holds everything in a SQLite database at `~/.croncierge/schedules.db`, so it all survives a restart. Everyone who can connect to a server can see and change everything on it. [Running a server](https://docs.croncierge.ai/hosting) covers storage, access tokens, and deployment.
 
 Croncierge is open source, from the makers of [FastMCP](https://gofastmcp.com).
 

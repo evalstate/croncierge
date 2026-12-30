@@ -1,4 +1,4 @@
-"""What the plugins for channels, clocks and monitors share: things saved by name."""
+"""What the plugins for channels, clocks, and monitors share: things saved by name."""
 
 from __future__ import annotations
 

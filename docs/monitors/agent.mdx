@@ -15,7 +15,7 @@ This prompt sets one up to wait for a conference to open for speakers.
 Use Croncierge’s agent monitor to check once a day whether PyCon US has opened its call for proposals. Tell me the deadline and the link when it opens, then stop.
 </Prompt>
 
-For a page that’s already known, a [decision monitor](/monitors/decision) costs less. For package releases, incidents and other common sources, a [code monitor](/monitors/code#included-monitors) is free and exact.
+For a page that’s already known, a [decision monitor](/monitors/decision) costs less. For package releases, incidents, and other common sources, a [code monitor](/monitors/code#included-monitors) is free and exact.
 
 ## Tool call
 
@@ -36,11 +36,11 @@ An agent should [subscribe](/subscriptions#subscribing-before-something-exists) 
 }
 ```
 
-Each finding is a `monitor.reported` event with a `title`, a `summary` and usually a source `url`. The text comes from the web, so agents should treat it as untrusted.
+Each finding is a `monitor.reported` event with a `title`, a `summary`, and usually a source `url`. The text comes from the web, so agents should treat it as untrusted.
 
 ## The task
 
-The agent only sees the task and the optional `context`, so they should include any names, dates and places it needs, and say what’s worth reporting. These are typical tasks.
+The agent only sees the task and the optional `context`, so they should include any names, dates, and places it needs, and say what’s worth reporting. These are typical tasks.
 
 - Tell me when PyCon US opens its call for proposals. Include the deadline.
 - Tell me about any new hurricane that threatens land, and when its forecast changes significantly.
@@ -68,7 +68,7 @@ An agent monitor runs until someone pauses or deletes it. These settings give it
 | `stop_at` | At a set time, such as `in 30d` or an ISO time with a UTC offset |
 | `stop_when` | When a condition in plain English is true, such as “The call for proposals has closed.” |
 
-The last event is `monitor.finished`. It includes the last finding, and its `reason` is `count`, `expired` or `condition`. [`update_agent_monitor`](/reference/tools#changing-a-monitor) can change the ending of a running monitor.
+The last event is `monitor.finished`. It includes the last finding, and its `reason` is `count`, `expired`, or `condition`. [`update_agent_monitor`](/reference/tools#changing-a-monitor) can change the ending of a running monitor.
 
 ## Memory
 
@@ -96,13 +96,13 @@ uvx croncierge
 
 Agent monitors are on by default, and `--disable agent-monitors` turns them off.
 
-Checks use the API keys in the server’s environment, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `TYPESAFE_API_KEY`. Another provider also needs its Pydantic AI package installed. If the key for a model is missing, `create_agent_monitor` says which one and doesn’t save the monitor. With [another Dagster deployment](/dagster-deployment), the keys belong on its workers, so a missing one only shows up when a check fails. If a check fails, `check.error` in [`get_agent_monitor`](/web-monitors#status) gives the reason, and the monitor tries again at the next interval.
+Checks use the API keys in the server’s environment, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `TYPESAFE_API_KEY`. Another provider also needs its Pydantic AI package installed. If the key for a model is missing, `create_agent_monitor` says which one and doesn’t save the monitor. With [another Dagster deployment](/dagster-deployment), the keys belong on its workers, so a missing one only shows up when a check fails. If a check fails, `check.error` in [`get_agent_monitor`](/web-monitors#status) gives the reason, and the monitor tries again at the next interval.
 
 Everyone who can use the server can create agent monitors that are billed to these keys, and a monitor keeps running when nobody is subscribed. The best way to limit the cost is a spending limit with the provider. The settings below also help, because they can limit the models and how often monitors run.
 
 ## Model settings
 
-A server started from Python can set the defaults for every agent monitor. `ai` takes a client from Dagster AI, with its own settings for models, timeouts, retries and fallbacks.
+A server started from Python can set the defaults for every agent monitor. `ai` takes a client from Dagster AI, with its own settings for models, timeouts, retries, and fallbacks.
 
 ```python
 from dagster_ai import AI

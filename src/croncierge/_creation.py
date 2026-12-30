@@ -1,4 +1,4 @@
-"""Give agents a tool to create each type of clock, channel and monitor."""
+"""Give agents a tool to create each type of clock, channel, and monitor."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ class _Options(BaseModel):
 
     name: Topic = Field(
         description="A name you choose. Subscribe and read events with it. "
-        "Use letters, digits, _, ., / and -."
+        "Use letters, digits, _, ., /, and -."
     )
     preview: bool = Field(
         False, description="Validate without saving or starting anything."
@@ -53,7 +53,8 @@ class _Options(BaseModel):
 
 class _ChannelOptions(_Options):
     retention: Retention | None = Field(
-        None, description="How long to keep messages, in s, m, h or d. Defaults to 30d."
+        None,
+        description="How long to keep messages, in s, m, h, or d. Defaults to 30d.",
     )
 
 

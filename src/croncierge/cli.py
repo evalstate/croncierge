@@ -103,7 +103,7 @@ def main() -> None:
     plugins = default_plugins()
     parser = argparse.ArgumentParser(
         prog="croncierge",
-        description="Run Croncierge at http://127.0.0.1:8765/mcp with messages, tasks, clocks, pings, decision monitors and agent monitors.",
+        description="Run Croncierge at http://127.0.0.1:8765/mcp with messages, tasks, clocks, pings, decision monitors, and agent monitors.",
         epilog="Connect your agent to the running server. In a second terminal, 'croncierge listen' prints every event that the server sends.",
         allow_abbrev=False,
     )
@@ -196,7 +196,7 @@ def main() -> None:
         action="append",
         default=[],
         metavar="ID",
-        help="Start watching pypi/<package>, npm/<package>, github/<owner>/<repo> or another ID from croncierge sources. Repeat for more.",
+        help="Start watching pypi/<package>, npm/<package>, github/<owner>/<repo>, or another ID from croncierge sources. Repeat for more.",
     )
     parser.add_argument(
         "--site",
@@ -240,7 +240,7 @@ def main() -> None:
         return
     if args.command == "sources":
         print(
-            "Use pypi/<package>, npm/<package> or github/<owner>/<repo> for public releases."
+            "Use pypi/<package>, npm/<package>, or github/<owner>/<repo> for public releases."
         )
         print("Examples and fixed sources (default intervals):")
         for info in public_sources():

@@ -17,7 +17,7 @@ from examples.worker import Conflict, Worker
 
 _PUSH_TIMEOUT = 10
 
-# Keep the browser out of custom, authenticated and arbitrary-URL monitors.
+# Keep the browser out of custom, authenticated, and arbitrary-URL monitors.
 TARGETS = {
     "pypi": ("package",),
     "github": ("repository",),

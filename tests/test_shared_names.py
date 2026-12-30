@@ -1,4 +1,4 @@
-"""Channels, task boards and clocks can have the same name."""
+"""Channels, task boards, and clocks can have the same name."""
 
 import json
 import os

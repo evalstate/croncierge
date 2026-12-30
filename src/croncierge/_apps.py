@@ -9,7 +9,7 @@ SHARED = Path(__file__).parent / "apps"
 
 
 def build_page(title: str, files: Sequence[Path]) -> str:
-    """Join an app's HTML, styles and script with the ones every app shares."""
+    """Join an app's HTML, styles, and script with the ones every app shares."""
 
     def read(kind: str) -> str:
         found = [SHARED / f"shared{kind}", *(f for f in files if f.suffix == kind)]

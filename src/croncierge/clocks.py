@@ -54,7 +54,7 @@ class Clocks(NamedPlugin):
         context: Context | None = None,
         preview: bool = False,
     ) -> Details:
-        """Start a clock, with when as "in 20m", "every 5m", an ISO time or cron."""
+        """Start a clock, with when as "in 20m", "every 5m", an ISO time, or cron."""
         config = {
             "when": when,
             "timezone": timezone,
@@ -74,7 +74,7 @@ class Clocks(NamedPlugin):
         return await self._list(status, limit, offset)
 
     async def get_clock(self, name: Topic) -> Details:
-        """Show a clock's settings, its next times and the subscription to make."""
+        """Show a clock's settings, its next times, and the subscription to make."""
         return await self._get(name)
 
     async def update_clock(
@@ -84,7 +84,7 @@ class Clocks(NamedPlugin):
         paused: bool | None = None,
         snooze_until: str | None = None,
     ) -> Details:
-        """Change, pause, resume or snooze a clock. Pass only what changes in config,
+        """Change, pause, resume, or snooze a clock. Pass only what changes in config,
         such as {"when":"every 10m"}. A new time recomputes the ones after it. Snooze to
         a delay like 'in 1h' or an ISO time, then the clock goes on as before."""
         return await self._update(

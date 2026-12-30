@@ -70,14 +70,14 @@ class MonitorPlugin(NamedPlugin):
             self.get_monitor,
             name=f"get_{name}",
             description=f"Show {_a(what)}'s settings, how its checks are going, what its "
-            "events contain and the subscription to make.",
+            "events contain, and the subscription to make.",
             annotations=READS,
             output_schema=None,
         )
         self.tool(
             self.update_monitor,
             name=f"update_{name}",
-            description=f"Change, pause or resume {_a(what)}. Pass only what changes in "
+            description=f"Change, pause, or resume {_a(what)}. Pass only what changes in "
             'config, such as {"every":"10m"}. ' + self._stops,
             annotations=None,
             output_schema=None,
@@ -102,7 +102,7 @@ class MonitorPlugin(NamedPlugin):
         return await self._list(status, limit, offset)
 
     async def get_monitor(self, name: Topic) -> Details:
-        """Show a monitor's settings, how its checks are going, what its events contain
+        """Show a monitor's settings, how its checks are going, what its events contain,
         and the subscription to make."""
         return await self._get(name)
 
@@ -114,7 +114,7 @@ class MonitorPlugin(NamedPlugin):
         stop_n: EventCount | None = None,
         stop_at: str | None = None,
     ) -> Details:
-        """Change, pause or resume a monitor. Pass only what changes in config."""
+        """Change, pause, or resume a monitor. Pass only what changes in config."""
         return await self._update(
             name, config=config, paused=paused, stop_n=stop_n, stop_at=stop_at
         )
@@ -182,7 +182,7 @@ class DecisionMonitors(_ModelMonitors):
         """
         Args:
             ai: A Dagster AI client, dagster_ai.AI(...), with your own settings, such as
-                models, timeout, retries, fallbacks, threshold and max_tokens. Your own
+                models, timeout, retries, fallbacks, threshold, and max_tokens. Your own
                 Dagster deployment doesn't get these settings. Put them in a module that
                 its workers import.
             sites: The only sites to read, such as https://news.ycombinator.com. By
@@ -245,7 +245,7 @@ class AgentMonitors(_ModelMonitors):
         """
         Args:
             ai: A Dagster AI client, dagster_ai.AI(...), with your own settings, such as
-                models, timeout, retries and max_tokens. Your own Dagster deployment
+                models, timeout, retries, and max_tokens. Your own Dagster deployment
                 doesn't get these settings. Put them in a module that its workers import.
             min_every: The shortest interval between a monitor's checks. By default it's
                 up to whoever creates the monitor.

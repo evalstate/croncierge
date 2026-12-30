@@ -1,6 +1,6 @@
 ---
 title: "Writing a plugin"
-description: "New tools, events and rules, written in Python."
+description: "New tools, events, and rules, written in Python."
 ---
 
 A **plugin** is a Python file that adds tools and events to a Croncierge server. It can save data and run timers too, and Croncierge takes care of storing everything and getting the events to agents. The built-in plugins work the same way. The one for [tasks](https://github.com/jlowin/croncierge/blob/main/src/croncierge/task_board.py) is a good example of a large one.
@@ -136,7 +136,7 @@ A plugin saves its data as records, which are Pydantic models. They’re stored 
 
 Everything in a transaction is saved together, including events and timers. If the code raises an error, nothing is saved. Only one transaction can write at a time, which is why two agents can’t reserve the same place. Transactions should be short, and tools that use them should be ordinary functions. `transaction(write=False)` is for reading only.
 
-A new field in a model needs a default, so that older records can still be loaded. Renaming a model, a timer or the plugin leaves the data that was saved under the old name behind.
+A new field in a model needs a default, so that older records can still be loaded. Renaming a model, a timer, or the plugin leaves the data that was saved under the old name behind.
 
 ## Using another plugin
 
@@ -256,7 +256,7 @@ server = Croncierge(
 )
 ```
 
-This server has no pings and no activity app. It starts with a channel, a clock and a PyPI monitor. Agents can add monitors for PyPI and for [new articles](/monitors/articles), and `sites` limits [which sites](/monitors/web#limit-the-sites) those can read. `DecisionMonitors` and `AgentMonitors` have [settings for the model](/monitors/agent#model-settings).
+This server has no pings and no activity app. It starts with a channel, a clock, and a PyPI monitor. Agents can add monitors for PyPI and for [new articles](/monitors/articles), and `sites` limits [which sites](/monitors/web#limit-the-sites) those can read. `DecisionMonitors` and `AgentMonitors` have [settings for the model](/monitors/agent#model-settings).
 
 `server.get_plugin(Messages)` returns a plugin of a server that already exists. Each plugin has a method for every one of its tools, such as `create_channel` and `post`.
 

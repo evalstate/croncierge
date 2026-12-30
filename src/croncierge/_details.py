@@ -1,4 +1,4 @@
-"""What the server says about each channel, clock and monitor."""
+"""What the server says about each channel, clock, and monitor."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Channels, threads and the subscriptions that follow them, through MCP."""
+"""Channels, threads, and the subscriptions that follow them, through MCP."""
 
 import os
 from datetime import UTC, datetime, timedelta
@@ -179,7 +179,7 @@ async def test_thread_subscription_follows_only_that_thread(client):
 
 
 def outline(page):
-    """Each thread's message, reply count and the replies shown."""
+    """Each thread's message, reply count, and the replies shown."""
     return [
         (
             thread["message"]["message"],

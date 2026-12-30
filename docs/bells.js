@@ -9,7 +9,7 @@ uniform vec2 size;      // canvas in pixels
 uniform float cell;     // one dither pixel
 uniform float dark;     // 1 on a dark page
 uniform vec2 fade;      // where rings dissolve: bottom edge, other edges
-uniform vec3 bell[5];   // x, y and radius in canvas heights
+uniform vec3 bell[5];   // x, y, and radius in canvas heights
 uniform float age[5];   // seconds since each bell last rang
 
 const float PI = 3.14159265;

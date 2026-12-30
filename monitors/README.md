@@ -39,7 +39,7 @@ A new source takes one Python file, and [Code monitor](https://docs.croncierge.a
 
 | Source | Starting point |
 | --- | --- |
-| A site, file or API that has to be checked | [`Monitor`](https://docs.croncierge.ai/monitors/code#writing-a-code-monitor) |
+| A site, file, or API that has to be checked | [`Monitor`](https://docs.croncierge.ai/monitors/code#writing-a-code-monitor) |
 | Events from another MCP server | [`MCPMonitor`](https://docs.croncierge.ai/monitors/code#events-from-another-mcp-server) |
 | A script or service that already knows about the change | [A message in a channel](https://docs.croncierge.ai/messages#posting-from-a-script) |
 

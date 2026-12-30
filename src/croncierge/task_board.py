@@ -350,8 +350,8 @@ def _build(tasks: Plugin, default: int | None) -> None:
         ] = None,
     ) -> Task:
         """Report progress on a task you hold, which renews your lease and wakes nobody.
-        Call it between steps of long work. The creator, the assignee and the holder can
-        also change what blocks the task, who should do it and its labels."""
+        Call it between steps of long work. The creator, the assignee, and the holder can
+        also change what blocks the task, who should do it, and its labels."""
         with tasks.transaction() as tx:
             task = unfinished(tx, task_id)
             settings = (blocked, assignee, blocked_by, labels)
@@ -474,7 +474,7 @@ def _build(tasks: Plugin, default: int | None) -> None:
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> list[Task]:
         """See the tasks on one board or all of them, oldest first, with who holds each
-        one, what blocks it and its latest update. Find work with status="ready"."""
+        one, what blocks it, and its latest update. Find work with status="ready"."""
         with tasks.transaction(write=False) as tx:
             if task_id is not None:
                 found = tx.get(TaskRecord, task_id)

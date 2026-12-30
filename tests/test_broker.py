@@ -1,4 +1,4 @@
-"""Exercise message delivery, aggregation and history over MCP."""
+"""Exercise message delivery, aggregation, and history over MCP."""
 
 import asyncio
 import json

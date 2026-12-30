@@ -25,7 +25,7 @@ These three steps start a Croncierge server, connect an agent to it, and have th
         CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
         ```
 
-        MCP Events is in public beta in Claude Code. It needs version 2.1.345 or later, and a claude.ai sign-in with a Pro, Max or Ultra plan. Claude Code’s docs have the [full requirements](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server).
+        MCP Events is in public beta in Claude Code. It needs version 2.1.345 or later, and a claude.ai sign-in with a Pro, Max, or Ultra plan. Claude Code’s docs have the [full requirements](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server).
       </Tab>
       <Tab title="fast-agent">
         ```bash
@@ -48,7 +48,7 @@ These three steps start a Croncierge server, connect an agent to it, and have th
     Use Croncierge to wake yourself in one minute. When you wake up, tell me what time the clock was set for and what time it is now.
     </Prompt>
 
-    The agent subscribes to `clocks`, creates the clock and finishes its turn. Claude Code asks for approval before it subscribes. A minute later, a new turn starts without another prompt, and the agent reports both times.
+    The agent subscribes to `clocks`, creates the clock, and finishes its turn. Claude Code asks for approval before it subscribes. A minute later, a new turn starts without another prompt, and the agent reports both times.
   </Step>
 </Steps>
 
@@ -93,6 +93,6 @@ If the agent never starts its second turn, one of these is the usual reason.
     An example of two agents that find and fix bugs together.
   </Card>
   <Card title="Running a server" icon="server" href="/hosting">
-    Startup options, storage and authentication.
+    Startup options, storage, and authentication.
   </Card>
 </Columns>

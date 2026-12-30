@@ -63,7 +63,7 @@ class Broker:
         if scheduler not in ("local", "embedded", "dagster") and not isinstance(
             scheduler, DagsterDeployment
         ):
-            raise ValueError("Choose embedded, dagster or local scheduling.")
+            raise ValueError("Choose embedded, dagster, or local scheduling.")
         if scheduler != "local":
             self.polls = store
         if scheduler == "embedded":

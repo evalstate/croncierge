@@ -8,7 +8,7 @@ import Services from '/snippets/catalog/incidents.mdx'
 
 A code monitor is a Python function that reads a source and works out what has changed since the last time it looked. It runs without an AI model or an API key, and it keeps an exact record of what it has reported, so each item is sent once.
 
-Croncierge comes with [code monitors for common sources](#included-monitors), such as PyPI, GitHub and RSS feeds. Any other source can have one too.
+Croncierge comes with [code monitors for common sources](#included-monitors), such as PyPI, GitHub, and RSS feeds. Any other source can have one too.
 
 ## Writing a code monitor
 
@@ -88,7 +88,7 @@ uvx croncierge --enable pypi --enable articles
 | [Service incidents](/monitors/statuspage) | `statuspage` | A service such as GitHub or Cloudflare, or the address of its Statuspage site |
 | [Earthquakes](/monitors/earthquake) | `earthquake` | A minimum magnitude, such as 4.5 |
 | [Weather](/monitors/weather) | `weather` | A place in the US and a chance of rain |
-| [New articles](/monitors/articles) | `articles` | The address of an RSS feed, Atom feed or sitemap |
+| [New articles](/monitors/articles) | `articles` | The address of an RSS feed, Atom feed, or sitemap |
 | [Web checks](/monitors/web) | `uptime`, `json` | A site, and the HTTP status or JSON field to watch |
 | [Stock alerts](/monitors/stock) | `stock` | A ticker and a price, on a server with keys for Alpaca |
 | [X posts](/monitors/x) | `x` | A public username, on a server with a token for the X API |
@@ -127,7 +127,7 @@ If a source can’t be read, `poll` should raise an exception, and the next chec
 
 A monitor with one event type can return its payloads directly. With several types, each payload is wrapped with its name, such as `NamedEvent("wheel.built", WheelBuilt(file=name))`.
 
-Cursors, settings and payloads are all saved, so they shouldn’t contain credentials.
+Cursors, settings, and payloads are all saved, so they shouldn’t contain credentials.
 
 ## Configurable types
 
@@ -175,7 +175,7 @@ A monitor becomes `unavailable` if a new version of the code doesn’t accept it
 
 ## Monitor modules
 
-`--plugin` loads monitors as well as [plugins](/plugins). It takes a Python file or the name of an installed module, such as `my_package.monitors`, and can be used more than once. The module can define `monitors`, `monitor_types` or both. `monitors` can include an [`MCPMonitor`](#events-from-another-mcp-server) too. In Python, the module is an argument of the plugin.
+`--plugin` loads monitors as well as [plugins](/plugins). It takes a Python file or the name of an installed module, such as `my_package.monitors`, and can be used more than once. The module can define `monitors`, `monitor_types`, or both. `monitors` can include an [`MCPMonitor`](#events-from-another-mcp-server) too. In Python, the module is an argument of the plugin.
 
 ```python
 from croncierge import CodeMonitors, Croncierge

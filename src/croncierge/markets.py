@@ -35,7 +35,7 @@ _SYMBOL = TypeAdapter(Symbol)
 
 
 class StockConfig(BaseModel):
-    """US stock in USD. Choose above, below or a signed percent from the daily open.
+    """US stock in USD. Choose above, below, or a signed percent from the daily open.
     Alert on an initial match. Percent fires at most once per New York trading date.
     """
 

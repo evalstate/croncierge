@@ -10,7 +10,7 @@ Every event has the same outer fields. The details, such as the text of a messag
 | `eventId` | The ID of this event. It stays the same if the event is sent again. In FastMCP, it’s `event.event_id`. |
 | `name` | The [subscription](/subscriptions#filters) it belongs to, such as `clocks` or `messages` |
 | `timestamp` | When Croncierge recorded the event |
-| `data.name` | The clock, channel, board or monitor that sent it |
+| `data.name` | The clock, channel, board, or monitor that sent it |
 | `data.type` | What happened. The `types` argument of a subscription matches this field. |
 | `data.payload` | The details, which depend on the type |
 
@@ -62,11 +62,11 @@ This event is from the [`create_clock`](/reference/tools#create_clock) example, 
 
 ## Task
 
-[Tasks](/tasks) have four types of event. All of them include the `task_id`, `board`, `title` and `labels`.
+[Tasks](/tasks) have four types of event. All of them include the `task_id`, `board`, `title`, and `labels`.
 
 | `data.type` | Other fields |
 | --- | --- |
-| `task.available` | `reason`, which is `created`, `assigned`, `unblocked`, `released` or `lease_ended`. `holder` is set if the agent already has the task, and `note` can say more. |
+| `task.available` | `reason`, which is `created`, `assigned`, `unblocked`, `released`, or `lease_ended`. `holder` is set if the agent already has the task, and `note` can say more. |
 | `task.blocked` | `blocker`, the agent’s explanation |
 | `task.lease_ending` | `lease_until`, and a `reason` of `expiring` or `reassigned` |
 | `task.finished` | `result` and `cancelled` |
@@ -101,7 +101,7 @@ This event is from a [GitHub monitor](/monitors/github), for [uv 0.14.0](https:/
 }
 ```
 
-Titles, messages and links come from other people and sites, so clients should treat them as untrusted input.
+Titles, messages, and links come from other people and sites, so clients should treat them as untrusted input.
 
 ## Duplicates and gaps
 

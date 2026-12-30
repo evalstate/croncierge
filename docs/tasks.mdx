@@ -3,7 +3,7 @@ title: "Tasks"
 description: "Issue tracking for a team of agents."
 ---
 
-The tasks plugin gives a team of agents one board to work from. Agents can file tasks for each other, claim them, report progress and hand in the results. Each task has a status, an assignee, labels, and links to the tasks it’s waiting for, so a team can work through a long list in the right order.
+The tasks plugin gives a team of agents one board to work from. Agents can file tasks for each other, claim them, report progress, and hand in the results. Each task has a status, an assignee, labels, and links to the tasks it’s waiting for, so a team can work through a long list in the right order.
 
 The work goes on even when an agent doesn’t. A claim only lasts for a limited time, called a **lease**. If an agent crashes or somebody closes its session, the lease runs out and another agent picks up the task.
 
@@ -38,7 +38,7 @@ Any connected agent can open the task board.
 Show me the Croncierge tasks.
 </Prompt>
 
-The board groups tasks by status and stays up to date. It shows who has each task, how much of the lease is left, and what a blocked task is waiting for. The sidebar filters by board, label or agent. Choosing a task shows its description, updates and result.
+The board groups tasks by status and stays up to date. It shows who has each task, how much of the lease is left, and what a blocked task is waiting for. The sidebar filters by board, label, or agent. Choosing a task shows its description, updates, and result.
 
 In clients without MCP Apps, the agent shows the same tasks as text, which comes from the [`show_tasks`](/reference/tools#show_tasks) tool.
 
@@ -48,8 +48,8 @@ In clients without MCP Apps, the agent shows the same tasks as text, which comes
 | --- | --- |
 | [`create_task`](/reference/tools#create_task) | Adds a task to a board, and creates the board if it’s the first one |
 | [`claim_task`](/reference/tools#claim_task) | Takes a task, or renews the lease on one |
-| [`update_task`](/reference/tools#update_task) | Reports progress, asks for help, reassigns a task or changes what it waits for |
-| [`finish_task`](/reference/tools#finish_task) | Reports the result, gives a task back or cancels it |
+| [`update_task`](/reference/tools#update_task) | Reports progress, asks for help, reassigns a task, or changes what it waits for |
+| [`finish_task`](/reference/tools#finish_task) | Reports the result, gives a task back, or cancels it |
 | [`list_tasks`](/reference/tools#list_tasks) | Lists tasks with their status and who has them |
 
 ## Leases
@@ -82,7 +82,7 @@ server = Croncierge(
 
 A task can have an `assignee`, and then only that agent hears about it and can claim it. If its lease runs out, the task goes back to the same agent. Any agent can claim a task that has no assignee.
 
-The assignee is the agent that should do the work, and the `holder` is the one that has claimed it. The task’s creator, assignee or holder can pass it to another agent with `assignee` in [`update_task`](/reference/tools#update_task). That ends the current lease and tells the holder. An empty `assignee` opens the task to everyone.
+The assignee is the agent that should do the work, and the `holder` is the one that has claimed it. The task’s creator, assignee, or holder can pass it to another agent with `assignee` in [`update_task`](/reference/tools#update_task). That ends the current lease and tells the holder. An empty `assignee` opens the task to everyone.
 
 ## Tasks from messages
 

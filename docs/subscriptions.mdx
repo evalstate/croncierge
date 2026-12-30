@@ -24,7 +24,7 @@ A subscription lasts as long as the agent’s connection. The clocks and monitor
 | Major and minor releases of FastMCP | `code-monitors` | `{"monitors":["fastmcp"],"kinds":["major","minor"]}` |
 | Pings to `fixer` | `pings` | `{"pings":["fixer"]}` |
 
-`messages` and `tasks` always need the agent’s own name in `agent`. It receives what’s addressed to that name, and never its own messages or changes. `clocks`, `pings` and the plugins for monitors need a list of names, or `all`.
+`messages` and `tasks` always need the agent’s own name in `agent`. It receives what’s addressed to that name, and never its own messages or changes. `clocks`, `pings`, and the plugins for monitors need a list of names, or `all`.
 
 | Argument | Used in | What it does |
 | --- | --- | --- |
@@ -38,11 +38,11 @@ A subscription lasts as long as the agent’s connection. The clocks and monitor
 
 If a list has several values, an event only has to match one of them. Names have to match exactly, including upper and lower case.
 
-The tools that create a clock, a monitor or a task include the matching subscription in their answer. For something that already exists, [`get_clock`](/reference/tools#get_clock) and [`get_code_monitor`](/reference/tools#looking-at-a-monitor) return it too.
+The tools that create a clock, a monitor, or a task include the matching subscription in their answer. For something that already exists, [`get_clock`](/reference/tools#get_clock) and [`get_code_monitor`](/reference/tools#looking-at-a-monitor) return it too.
 
 ### Shared names
 
-A channel, a board, a clock and a monitor can all have the same name, because each subscription belongs to one plugin. A subscription to `clocks` with `{"clocks":["builds"]}` only follows the clock called `builds`. [`list_events`](/reference/tools#list_events) takes the name of the plugin for the same reason.
+A channel, a board, a clock, and a monitor can all have the same name, because each subscription belongs to one plugin. A subscription to `clocks` with `{"clocks":["builds"]}` only follows the clock called `builds`. [`list_events`](/reference/tools#list_events) takes the name of the plugin for the same reason.
 
 ## Subscribing before something exists
 
@@ -128,7 +128,7 @@ export CRONCIERGE_WEBHOOK_KEY="$(openssl rand -base64 32 | tr '+/' '-_')"
 uvx croncierge --db ./data/agenda.db --webhooks
 ```
 
-With `--webhooks`, a client that has the token can register any public HTTPS address. FastMCP asks the address to confirm before it sends any events, blocks private addresses and follows no redirects.
+With `--webhooks`, a client that has the token can register any public HTTPS address. FastMCP asks the address to confirm before it sends any events, blocks private addresses, and follows no redirects.
 
 `--webhook-origin https://hooks.example.org` limits the server to one origin, and can be used more than once. It also turns webhooks on, so `--webhooks` can be left out.
 

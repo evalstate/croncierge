@@ -6,7 +6,7 @@ Dagster processes, including reloaded locations and run workers, inherit
 the guard's process group, never the broker's MCP streams.
 
 Dagster decides when a check is due and records how it went. The check itself
-happens in the broker, which already has every monitor, setting and API key. A
+happens in the broker, which already has every monitor, setting, and API key. A
 run asks for it over a private Unix socket and waits for the result.
 
 Verified with Dagster 1.13.35. The private gRPC imports below are the same APIs
