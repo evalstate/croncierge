@@ -65,11 +65,15 @@ class Shown(BaseModel):
     clients: list[SeenClient]
 
 
+INSTRUCTIONS = """What is happening on this server: show_activity opens an app where a person
+can see every event and who is connected."""
+
+
 class Activity(Plugin):
     """A view of the whole server. It only reads, so watching wakes nobody."""
 
     def __init__(self) -> None:
-        super().__init__("activity")
+        super().__init__("activity", instructions=INSTRUCTIONS)
         page = self.page("Activity", *PAGE)
         self.tool(self.show_activity, annotations={"readOnlyHint": True}, meta=page)
 

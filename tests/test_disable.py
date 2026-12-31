@@ -101,6 +101,7 @@ async def test_only_an_alarm_clock(tmp_path):
         "create_pypi_monitor",
         "read_board",
         "claim_task",
+        "show_",
     ):
         assert missing not in (server.instructions or "")
     assert "create_clock" in (server.instructions or "")

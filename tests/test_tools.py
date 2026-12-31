@@ -395,6 +395,8 @@ async def test_instructions_name_only_tools_the_server_offers(tmp_path, catalog)
     named = set(re.findall(r"create_[a-z]+(?:_monitor)?\b", server.instructions or ""))
     assert {"create_clock"} <= named <= offered
     assert ("create_pypi_monitor" in named) == catalog
+    apps = {"show_board", "show_tasks", "show_activity"}
+    assert set(re.findall(r"show_[a-z]+", server.instructions or "")) == apps
 
 
 async def test_results_are_structured_without_repeating_their_schema(tmp_path):
