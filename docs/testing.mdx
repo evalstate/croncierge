@@ -7,10 +7,10 @@ The quickest way to try a server is to connect an agent to it from a terminal an
 
 ## With an agent
 
-This command opens a chat connected to a server on the default port. Use your configured model or choose one that supports tools when fast-agent asks. To test event delivery without an API key, use [passthrough](#without-a-model).
+fast-agent needs an API key for a model, for example in `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. This command opens a chat that’s connected to a server on the default port.
 
 ```bash
-uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp
+uvx fast-agent-mcp go --url http://127.0.0.1:8765/mcp --model gpt-6-luna
 ```
 
 The first run asks `Install the recommended fast-agent plugins? [Y/n]` before the chat opens. Croncierge works with either answer. A request in plain English is then enough to test a clock.
